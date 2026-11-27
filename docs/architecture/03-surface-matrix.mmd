@@ -1,0 +1,9 @@
+flowchart LR
+  cli["CLI: consilium"] -->|"parse flags"| app["application: Consilium.run"]
+  mcp["MCP: consilium_run"] -->|"tool call"| app
+  plugin["V2 plugin: consilium.run"] -->|"tool call"| app
+  lib["Library API"] -->|"import"| app
+  action["GitHub Action"] -->|"runs CLI"| app
+  app -->|"spawn"| opencode["OpenCode CLI"]
+  app -->|"save"| store["artifacts, reports, SARIF"]
+  opencode -->|"NDJSON"| models["model providers"]

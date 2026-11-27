@@ -1,0 +1,346 @@
+# CLI, reports and automation
+
+Documentation split from the v1.14.0 README (2026-11-27). Commands, flags and defaults are preserved; the landing page is [../README.md](../README.md).
+
+## CLI reference
+
+```text
+consilium [options] <task>
+consilium <task> -                  # read the task from stdin
+consilium init [--free|--local] [--dry-run] [--force] [--no-verify] [--native-v2]
+consilium models [--available] [--verify] [--limit N] [--refresh] [--json]
+consilium doctor
+consilium mcp [--install] [--global]
+consilium watch [--debounce <ms>] [task]
+consilium hooks install|uninstall
+consilium baseline accept <id|latest> [--dry-run]
+consilium baseline prune [--older-than <days>] [--all --yes]
+consilium eval [--fixtures <dir>] [--json] [--rounds <1|2>] [--compare-rounds] [--fail-under <pct>] [--max-cost <usd>]
+consilium history [--limit N] [--json]
+consilium stats [--json] [--html <file>]
+consilium presets [--json]
+consilium audit --since <ref> [--dry-run] [--fail-on <severity>] [--json]
+consilium sarif [--run <id|latest>] [--output <file>]
+```
+
+**Core**
+
+| Flag | Meaning |
+| --- | --- |
+| `-c, --config <file>` | Config file (otherwise auto-discovers) |
+| `-e, --experts a,b` | Subset of experts |
+| `--chair <agent>` | Chair agent name |
+| `--preset <name>` | `fast`, `deep`, `security`, `review`, `free`, or a custom preset from config |
+| `--deadline <ms>` | Expert-phase wall-clock budget; stragglers are cancelled and the chair synthesizes partial results (max 24 h) |
+| `--rounds <1\|2>` | `2` adds an anonymized peer-review round; applies to run/watch/eval and doubles model calls (default 1) |
+| `--compare-rounds` | `eval`: run every fixture with one and two rounds and print the delta table |
+| `--local-only` | Require an explicit local model for every agent; reject non-local providers before running |
+| `--read-only` | Experts and chair may only read/glob/grep; write/edit/patch/shell/webfetch/subagent/MCP tools are denied |
+| `--allow-write` | Opt out of read-only (mutually exclusive with `--read-only`); `audit` is read-only by default |
+| `--isolate` | Run each agent in a Consilium-managed git worktree under `.consilium/worktrees`; requires a git repo, includes tracked changes, removes the worktree after the call |
+| `--expert-timeout`, `--chair-timeout` | Timeouts in ms (per attempt) |
+| `-r, --retries <n>` | Retry count (0 = single attempt) |
+| `-o, --output <file>` | Save the result (text/markdown/json by `-f`) |
+| `--no-save` | Never write a file |
+| `-f, --format <fmt>` | `text`, `markdown`, `json` (pure JSON on stdout) |
+| `--task-file <file>` | Read the task from a file (`-` = stdin) |
+| `-s, --silent` | Only the final result |
+| `-V, --verbose` | Raw progress events |
+| `-v, --version`, `-h, --help` | Version / help |
+
+**Analysis and budget**
+
+| Flag | Meaning |
+| --- | --- |
+| `--consensus` / `--no-consensus` | Lexical expert-agreement analysis (term overlap, Jaccard); summary into the chair prompt, full report into the result |
+| `--smart-experts` | Heuristically pick 2–3 relevant roles from the task/diff (dropped roles are logged) |
+| `--max-cost <usd>` | Cost limit; when exceeded before the chair, it is skipped (`COST_LIMIT`, partial result with consensus) |
+| `--fallback-models a,b` | On `RATE_LIMITED` / `MODEL_UNAVAILABLE` / `EMPTY_RESPONSE` retry the same expert on the next model (chain capped at 10) |
+| `--session <id>` | Base OpenCode session id; each agent gets `ses_<base>-<agent>` (parallel agents never share a session) |
+| `--variant <name>` | Model variant for all agents (`provider/model` → `provider/model#variant`); invalid variant exits 2 |
+| `--verify` / `--no-verify` | Probe models before selecting (`models` / `init --free`) |
+
+**Artifacts, reports, automation**
+
+| Flag | Meaning |
+| --- | --- |
+| `--artifacts` / `--no-artifacts` | Save / don't save run artifacts (off by default) |
+| `--artifacts-dir <path>` | Custom artifact directory (instead of `.consilium/runs/<id>/`) |
+| `--replay <id>` | Rerun a saved run (restores chair/expert models and consensus/smartExperts/fallbackModels/session flags) |
+| `--diff-runs <a> <b>` | Print a markdown comparison of two saved runs |
+| `--report <format>` | Report after the run: `html`, `pr`, `markdown`, `sarif`, `jira`, `linear` |
+| `--report-file <file>` | Write the report to a file (`.html` → html, `.md` → pr, `.sarif` → sarif, `.jira` → jira, `.linear` → linear) |
+| `--diff [--staged] [--base <ref>]` | Append the current git diff to the task |
+| `--debounce <ms>` | Watch-mode debounce delay (default 400) |
+| `watch [--debounce <ms>] [task]` | Watch the project and rerun on changes (until Ctrl+C) |
+| `hooks install\|uninstall` | Install/remove a git pre-commit hook (staged review before commit) |
+| `--native-v2` | Write native V2 config (`agents`/`system`) |
+| `--install`, `--global` | Register the MCP server in the project or global config |
+| `--findings` / `--no-findings` | Structured findings block in expert/chair answers (off by default) |
+| `--fail-on <severity>` | Exit `3` when new findings reach the threshold: `critical`, `high`, `medium`, `low`, `info`, `none`; also exit `3` when the gate is inconclusive (an expert failed or a findings block was not parsed) |
+| `--gate-allow-partial` | Do not fail an inconclusive gate: warn instead and let the exit code depend on the findings alone (off by default) |
+| `baseline accept\|prune` | Manage `.consilium/baseline.json` (accepted finding fingerprints) |
+| `--context <off\|auto>` | Add changed files, rules, related tests and commits to the task (`auto`; off by default) |
+| `eval [--fixtures <dir>]` | Run the planted-bug evaluation suite (default `eval/fixtures`) |
+| `--fail-under <pct>` | `eval` gate: exit `3` below the catch-rate percentage |
+| `--reliability` | `models`: print per-model success/latency from `.consilium/reliability.json` |
+| `history [--limit N]` | Recent runs from `.consilium/runs` |
+| `stats [--html <file>]` | Aggregate success/latency/cost/findings/per-model errors |
+| `presets [--json]` | List built-in and custom presets |
+| `models --local` / `--probe-local` | Local-only ranking and Ollama/LM Studio probe |
+| `audit --since <ref>` | Review `<ref>...HEAD` end-to-end; `--dry-run` builds without models |
+
+Exit codes: `0` success, `1` run failed, `2` usage error, `3` policy gate failed.
+
+```bash
+consilium -e arch,sec "Threat-model the file upload endpoint"
+consilium --preset deep "Design the migration plan"
+git diff --staged | consilium - --diff "Review these changes"
+consilium -f json "..." > council.json
+consilium --smart-experts --consensus "Design the subscriptions DB schema"
+consilium --artifacts --max-cost 0.5 "Design the migration plan"
+consilium --replay 20261108-101500-ab12
+consilium --diff-runs 20261108-101500-ab12 20261108-103000-cd34
+consilium --report pr --report-file review.md "Review the current changes"
+consilium --variant high "Design the subscriptions DB schema"
+consilium watch --debounce 500 "Review the current changes"
+consilium hooks install
+```
+
+## Artifacts, reports, watch, and git hooks
+
+```bash
+# HTML report to a file / PR markdown to stdout
+consilium --report html --report-file report.html "Review the current changes"
+consilium --report pr "Review the current changes"
+
+# --report-file infers the format: .html → html, .md → pr, .sarif → sarif,
+# .jira → jira, .linear → linear
+consilium --report-file notes.md "Design the subscriptions DB schema"
+
+# Rerun on file changes (ignores .git/node_modules/dist/.consilium/coverage/*.tmp/*.log,
+# 400 ms debounce, the current git diff is appended)
+consilium watch "Review the current changes"
+consilium watch --debounce 800
+
+# Pre-commit hook: reviews staged changes and blocks the commit on failure
+consilium hooks install
+consilium hooks uninstall   # removes only the managed block
+```
+
+- **Artifacts** are plain files, no database: `run.json`, `report.md`, `experts/<agent>.md` under `.consilium/runs/<id>/`.
+- **PR report** is GitHub-comment markdown with an `<!-- consilium:report -->` marker and collapsible `<details>` blocks; the HTML report is self-contained with escaped text.
+- **The hook** writes only its own block (`# >>> consilium >>>` … `# <<< consilium <<<`) into the git hooks directory (`.git/hooks`, `core.hooksPath`, worktrees) and preserves the rest.
+
+How the analysis flags behave:
+
+- `--consensus` computes lexical agreement (Jaccard over significant terms, RU+EN stopwords): per-pair scores, an average and an `agreement` level (`high`/`medium`/`low`). It is a deterministic count, not an LLM judgement. Summary → chair prompt; full report → result and `metadata.consensus`.
+- `--smart-experts` picks 2–3 roles with a heuristic (role lexicons over task and diff); the selection lands in `metadata.smartExperts`.
+- `--max-cost` tracks expert + chair spend. Over the limit before the chair → chair skipped, partial result with `errorCode: COST_LIMIT` and `metadata.cost` (`limit`/`spent`/`exceeded`/`byAgent`). It is a soft cap checked between phases: experts that are already running finish their calls, and providers that report no cost cannot be capped.
+- `--fallback-models` retries the same expert on the next model (up to the configured list, capped at 10), summing usage into `metadata.fallbackModels`.
+- `--session` gives the chair the base session and each expert `ses_<base>-<agent>`; unknown agents run on the default agent with `ses_<base>-default-<agent>`, so nobody else's session is polluted. Sessions are not hidden from `opencode session list` by design.
+
+## Prompt profiles
+
+The built-in prompts come in two profiles:
+
+| Profile | Used when | What experts are asked for |
+| --- | --- | --- |
+| `advice` | Plain questions (`consilium "Design a rate limiter"`) | A short opinion (3–5 sentences) without tools; the chair returns a plan |
+| `review` | Findings are on (`--findings`, `--fail-on`) or a diff is attached (`--diff`, `--staged`, `--base`, `audit`) | A code review: concrete defects with file, line and trigger scenario; reading files is allowed; no length cap; the chair returns a merge verdict with confirmed issues and rejected claims |
+
+`promptProfile` in `consilium.config.json` overrides the choice: `auto` (default), `advice` or `review`. Custom `experts[].prompt` values and chair templates are never replaced. The `review` prompts are in English and ask the model to answer in the language of the task; in this profile the chair receives at least 8000 characters of each expert answer (3000 in `advice`), so longer answers cost more chair input.
+
+## Findings and policy gate
+
+Review runs can return structured findings instead of prose only — opt in with `--findings`:
+
+```bash
+consilium --findings --artifacts -f json "Review the current changes" > run.json
+consilium --findings --fail-on high --diff "Review the current changes"
+```
+
+Each expert (and the chair) ends with one fenced `json` block:
+
+````markdown
+```json
+{
+  "findings": [
+    {
+      "severity": "high",
+      "category": "security",
+      "file": "src/auth.ts",
+      "line": 42,
+      "claim": "Deleting a project does not check ownership",
+      "evidence": "the handler calls remove() without authorize()",
+      "confidence": 0.9
+    }
+  ],
+  "rejected": [
+    { "claim": "Ownership is checked in middleware", "reason": "middleware is not mounted on this route" }
+  ]
+}
+```
+````
+
+- `severity`: `critical` | `high` | `medium` | `low` | `info`; `claim` is required, everything else is optional.
+- Experts report findings; the chair merges them and lists the positions it rejected in `rejected`.
+- Findings are deduplicated by a stable fingerprint (category + file + normalized claim, line excluded), so the same issue maps to one entry across runs; severity is the maximum reported.
+- `metadata.findings` = `{ items, counts, rejected, parseErrors }`; HTML and PR reports render the table plus a collapsible dissent ledger.
+- Missing or malformed JSON never fails the run: prose is kept and the problem lands in `parseErrors`.
+
+Baseline and gate:
+
+```bash
+consilium baseline accept latest           # accept the findings of the newest run
+consilium baseline accept <runId> --dry-run
+consilium baseline prune --older-than 90    # or --all --yes
+consilium --findings --fail-on high --diff "Review the current changes"
+```
+
+`--fail-on` gates on **new** findings: fingerprints present in `.consilium/baseline.json` are ignored. Exit code `3` means the gate failed. `--fail-on` without `--findings` is a usage error. The baseline file is project-local and can be committed to share accepted findings with the team.
+
+**The gate fails closed (behavior change).** With `--fail-on` other than `none`, the gate is *inconclusive* when the review was incomplete: a configured expert returned no usable answer (error, timeout, empty response, rate limit) or a findings block could not be parsed. An inconclusive gate exits `3` and prints `policy gate inconclusive: <agent: reason; …>` to stderr — agent names and machine codes only, never model output. Earlier versions exited `0` in this case, which reported success for a review that did not happen. `--gate-allow-partial` opts out: the inconclusive gate becomes a warning on stderr and in the report, and the exit code depends on the findings alone. The state is recorded in `metadata.policyGate` (`passed` / `failed` / `inconclusive`, with reasons) and shown in the PR, HTML, Jira and Linear reports and in the SARIF run properties. Without `--fail-on` nothing changes. A diff cut at the 60 000-character limit also makes the gate inconclusive, because the rest of the change was not reviewed; it is recorded in `metadata.diff` and in the reports. An empty diff exits `0` without calling any model.
+
+For a focused logic review, use the ready-made task template in [`examples/logic-review/task.md`](../examples/logic-review/task.md); the recipe, checks and limitations are in [`docs/logic-review.md`](logic-review.md).
+
+## SARIF and code scanning
+
+```bash
+consilium --findings --report sarif --report-file consilium.sarif "Review the current changes"
+```
+
+`--report sarif` writes SARIF 2.1.0 for GitHub code scanning and other SARIF viewers: one result per finding, `critical`/`high` → `error`, `medium` → `warning`, `low`/`info` → `note`, file/line locations, stable fingerprints and one rule per category. `--report-file` infers the format from `.sarif`/`.sarif.json`. Upload it with `github/codeql-action/upload-sarif` in CI; findings that were already accepted in the baseline still appear in the file unless you filter them.
+
+Already have artifacts? Export the newest run without re-running the council:
+
+```bash
+consilium sarif --run latest --output consilium.sarif
+consilium sarif --run 20260115-100000-ab12   # JSON on stdout
+```
+
+
+## Ticket-ready reports
+
+```bash
+consilium --report jira --report-file ticket.jira "Review the current changes"
+consilium --report linear --report-file ticket.md "Review the current changes"
+```
+
+`jira` renders Jira wiki markup (`h2.`, `||...||` tables, `{code}` blocks) and `linear` renders clean Markdown. Both include the verdict, models, cost, duration, a findings table (severity, category, file:line, claim, evidence, contested) and rejected positions/parse errors; runs without findings produce a valid “no findings” report. `.jira` and `.linear` are inferred by `--report-file`; an explicit `--report` works with any filename.
+
+## Deadlines and partial synthesis
+
+Long free-model runs should not stall CI or a pre-commit hook:
+
+```bash
+consilium --deadline 180000 --diff "Review the current changes"
+```
+
+`--deadline <ms>` caps the expert phase (max 24 h; `deadlineMs` in config). When it fires, in-flight experts are cancelled, finished answers are kept, and the chair synthesizes them with an explicit note: how many experts finished and which roles are missing. `metadata.deadline` = `{ limitMs, hit, completed, missing }`. If no expert finished, the chair is skipped and the run fails with `errorCode: DEADLINE` (exit 1); a partial run with at least one expert succeeds.
+
+## Debate rounds
+
+`--rounds 2` adds a second expert round: each expert sees anonymized peer answers (A/B/C), critiques errors and omissions, and states a final position. The chair receives the final positions plus a note listing which experts changed their position; `metadata.debate = { rounds, participants, changed }`.
+
+```bash
+consilium --rounds 2 --preset deep "Design the migration plan"
+```
+
+Round 2 doubles model calls, so it is opt-in and skipped when fewer than two experts succeeded, when the deadline has fired, or when `--max-cost` is already exceeded. Round 2 continues each expert's session and findings are collected from the final answers. The first-round answer is included for the expert in its own second-round prompt; peer answers are anonymized and marked as data.
+
+## Evaluation harness (`consilium eval`)
+
+Measure what the council catches on planted bugs, deterministically. Whether it beats a single model has not been measured yet; compare with a single-expert run (`consilium eval -e sec`) on your own models. Besides catch and false-positive rates the summary reports `precision` — the share of reported findings that match an expectation — and the number of `unexpected` findings, so invented issues are visible:
+
+```bash
+consilium eval --fixtures eval/fixtures --json
+consilium eval --fail-under 70        # exit 3 below 70% catch rate
+consilium eval --max-cost 0.50        # stop when the budget is exhausted
+```
+
+Each fixture is a task, a small diff with a planted bug, and an `expected.json` (`mustFind` / `mustNotFind` claim substrings, optional `file`, `category`, `minSeverity`). Matching is a normalized claim substring check — no LLM judge — so results are reproducible. The report shows per-fixture caught/missed/false positives, aggregate catch and FP rates, p50 latency and cost. **Twenty-two seed fixtures** ship in [`eval/fixtures`](../eval/fixtures), covering injection, authorization, concurrency, reliability, SSRF/path traversal, data integrity, pagination/caching and prompt injection; add your own next to them.
+
+The corpus is production; benchmark numbers must come from a real model run (CI has no model credentials). [`eval/README.md`](../eval/README.md#results) documents the exact commands and deliberately ships no invented table; [`docs/eval-results.md`](eval-results.md) is the reporting template for a measured run. Generate the report from recorded JSON with:
+
+```bash
+npm run eval:report -- --compare eval-compare.json --date 2026-11-10 --commit <sha>
+```
+
+Compare a single pass with debate rounds on the same fixtures:
+
+```bash
+consilium eval --compare-rounds
+consilium eval --rounds 2 --json
+```
+
+`--compare-rounds` runs every fixture twice (one and two rounds) and prints a delta table for catch rate, false-positive rate, p50 latency and total cost, with a verdict. `--fail-under` gates the debate catch rate; `--max-cost` covers both runs.
+
+## History and stats
+
+```bash
+consilium history --limit 10       # recent runs: success, cost, findings, agreement
+consilium stats                    # success rate, p50/p95, cost, per-model errors
+consilium stats --html stats.html  # self-contained static report
+```
+
+`history` reads `.consilium/runs/<id>/run.json` newest first (corrupt runs are skipped with a warning). `stats` aggregates success rate, latency percentiles, total cost, findings by severity and contested count, per-model attempts/errors and the top failure codes. Both support `--json`; `stats --html` writes an escaped, script-free page.
+
+## Auditing a commit range
+
+```bash
+consilium audit --since v1.7.0 --fail-on high
+consilium audit --since HEAD~5 --dry-run
+```
+
+`audit` builds an untrusted diff for `<ref>...HEAD`, runs the council on it, and reuses reports, artifacts and the policy gate. `--dry-run` prints the ref, file count and truncation flag without calling models; `--since` is required and validated (no shell metacharacters). Schedule it from cron, Task Scheduler or CI — there is no built-in daemon.
+
+## Running on a schedule
+
+[`docs/scheduling.md`](scheduling.md) has ready recipes for cron, Windows Task Scheduler, launchd and GitHub Actions, using `consilium audit --since <ref>` with `--deadline` and `--max-cost`. Runnable wrappers live in [`examples/consilium-audit.sh`](../examples/consilium-audit.sh), [`examples/consilium-audit.ps1`](../examples/consilium-audit.ps1) and [`examples/consilium-audit-nightly.yml`](../examples/consilium-audit-nightly.yml). The workflow example is deliberately outside `.github/workflows/`, so nothing runs automatically in this repository.
+
+
+## Presets
+
+| Preset | Experts | Behaviour |
+| --- | --- | --- |
+| `fast` | arch, sec | 3 min expert timeout, no retries |
+| `deep` | all four | doubled timeouts, retries enabled |
+| `security` | sec, arch, ba | security-focused review |
+| `review` | arch, sec, ux | code review |
+| `free` | all four | for a free-model bootstrap |
+
+Custom presets live in `consilium.config.json` and merge over the built-ins:
+
+```json
+{
+  "presets": {
+    "docs": { "description": "Documentation review", "experts": ["arch", "ba"] }
+  }
+}
+```
+
+`consilium presets` lists the merged set (`--json` for scripts); `--preset docs` works in the CLI, MCP `consilium_run` and the V2 plugin. A custom preset can override a built-in name; its fields replace the built-in ones.
+
+
+## Context pack (`--context auto`)
+
+Experts normally see only the task and the diff. `--context auto` adds the changed files, project rules, related tests and recent commits:
+
+```bash
+consilium --context auto --diff "Review the current changes"
+```
+
+Priority and budget: rules → changed files → related tests → commits; 48k chars total, 12k per file, 20 files. Binary, lock and generated files are skipped; every section is wrapped in `<untrusted-*>` markers so repo text cannot masquerade as instructions. `--context off` (default) keeps the old behavior.
+
+## How it works
+
+For every expert and the chair, Consilium spawns:
+
+```text
+opencode run --standalone --format json [--auto] [--agent=NAME] [--model=provider/model]
+```
+
+The prompt goes to the child's **stdin** (UTF-8), so arbitrary task text is safe and never hits shell or command-line limits. NDJSON events are decoded incrementally (`text`, `step_finish` usage/cost, `error` with `type`/`status`/`retryAfterMs`). The model is always passed as `--model`, so behavior is identical on V1 and V2 where `--agent` does not apply the configured model. Exit codes, stderr tails and structured errors become typed `errorCode`s (`RATE_LIMITED`, `MODEL_UNAVAILABLE`, `AGENT_NOT_FOUND`, …). If an agent name is missing, the call is retried once with the same model on the default agent — the run keeps working without persona agents. Read-only runs temporarily add a project `.opencode/opencode.json` layer with deny permissions; isolated runs execute the child with the cwd set to a managed worktree.
+
+

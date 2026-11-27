@@ -1,3 +1,25 @@
+# Agent entry
+
+## Start here
+
+This block is added by the repository documentation standard; the rules below are unchanged.
+
+1. [`README.md`](README.md) — product, status, quick start, surfaces.
+2. [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — layers, run pipeline, artifacts, failure modes.
+3. [`docs/README.md`](docs/README.md) — documentation index.
+4. Code entry points: `src/interfaces/cli/main.ts`, `src/application/consilium.ts`,
+   `src/application/run.ts`, `src/infrastructure/opencode/`, `src/domain/`.
+
+Commands: `npm install`, `npm run build`, `npm test`, `npm run typecheck`,
+`python -m unittest discover -s python/tests`, `python -m build` (from `python/`).
+
+Invariants: strict layers `shared ← domain ← application ← infrastructure/interfaces`; no runtime
+dependencies; Node >= 18; `.js` suffixes in relative imports; public subpaths additive only;
+project config untrusted without `-c`; version single-sourced; never commit `dist/`,
+`python/dist/`, `node_modules/` or `.consilium/`. Brain project: `opencode-consilium`.
+
+---
+
 # Agent notes
 
 Consilium is a TypeScript ESM CLI/library plus a thin Python launcher. Keep the

@@ -1,0 +1,6 @@
+flowchart TD
+  interfaces["interfaces: CLI, MCP, plugin"] -->|calls| application["application: Consilium, run"]
+  interfaces -->|adapters| infrastructure["infrastructure: opencode, config, store"]
+  application -->|policies| domain["domain: council, findings, artifacts"]
+  infrastructure -->|types| domain
+  domain -->|primitives| shared["shared: fs, errors, paths"]

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "diagrams": {
+    "run-pipeline": {
+      "index": "01",
+      "title": "Run pipeline",
+      "slug": "run-pipeline",
+      "hash": "f5ac3f7bfa87c600",
+      "updatedAt": "2026-11-27",
+      "png": true,
+      "svg": true
+    },
+    "layer-graph": {
+      "index": "02",
+      "title": "Layer graph",
+      "slug": "layer-graph",
+      "hash": "52ec0b57172bd41c",
+      "updatedAt": "2026-11-27",
+      "png": true,
+      "svg": true
+    },
+    "surface-matrix": {
+      "index": "03",
+      "title": "Surface matrix",
+      "slug": "surface-matrix",
+      "hash": "6323205a89b34e3a",
+      "updatedAt": "2026-11-27",
+      "png": true,
+      "svg": true
+    }
+  }
+}

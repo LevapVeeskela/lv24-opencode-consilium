@@ -1,0 +1,40 @@
+# Security and safe runs
+
+Documentation split from the v1.14.0 README (2026-11-27). Commands, flags and defaults are preserved; the landing page is [../README.md](../README.md).
+
+## Read-only and isolated runs
+
+Review tasks should not be able to modify the repository. `--read-only` restricts every expert and the chair to `read`, `glob` and `grep`; `write`, `edit`, `patch`, `shell`, `webfetch`, `websearch`, `subagent`, `question`, MCP tools and external-directory access are denied. `.env` files stay unreadable (`.env.example` is allowed).
+
+```bash
+consilium --read-only "Review the authentication design"
+consilium audit --since origin/main --fail-on high   # audit is read-only by default
+consilium audit --since origin/main --allow-write   # explicit opt-out
+```
+
+The restriction is enforced through a temporary `.opencode/opencode.json` layer, which OpenCode loads after the direct project config. Consilium takes a lock, backs up an existing layer, merges V2 `agents.<name>.permissions` and V1 `agent.<name>.tools`, and restores the original bytes in `finally` (including cancellation). A stale lock is recovered on the next run; an unreadable layer or an existing `.opencode/opencode.jsonc` fails closed instead of silently running without enforcement. With `--isolate --read-only`, the `.jsonc` check runs before any worktree or agent and exits `2`; rename it to `.opencode/opencode.json` or use `--allow-write`. While a read-only run is active, other interactive OpenCode sessions in the same project see the temporary restrictions.
+
+`--isolate` creates a managed git worktree per agent under `.consilium/worktrees`, based on HEAD plus tracked working-tree changes (`git stash create`). Untracked files are not copied. With `--read-only`, the deny overlay is applied inside each worktree; the main project is never used as the agent cwd. Worktrees are removed after every call (success, error or cancellation), and a conservative stale cleanup handles crashed runs. A non-git project fails before any model call.
+
+Both flags are recorded in `metadata.safety` (`readOnly`, `isolate`) and in the run artifacts. The GitHub Action enables `read-only` by default and exposes `read-only: false` for opt-out.
+
+
+## Security
+
+- Task text is never interpolated into a shell command — it is passed via stdin.
+- Agent names and model IDs are validated before use.
+- **Project config is untrusted by default.** A repo's `consilium.config.json` may define models, experts, prompts and presets, but process/path keys — `opencodePath`, `opencodeArgs`, `autoApprove`, `cwd`, `opencodeConfigPath`, string `output.file`, `reportFile`, string `artifacts` — are ignored with a warning. Pass the file explicitly with `-c` to trust it.
+- **Read-only runs** write a temporary `.opencode/opencode.json` layer with deny permissions, hold `.consilium/read-only.lock`, and restore the original bytes on success, error, cancellation and `process.exit`. Invalid JSON, an existing `.opencode/opencode.jsonc`, or a symlinked layer fails closed. Other interactive sessions in the same project see the temporary restrictions while the run is active.
+- **`--isolate`** creates a managed git worktree per agent under `.consilium/worktrees`, includes tracked uncommitted changes, does not copy untracked files, and removes the worktree after the call; read-only rules are applied inside each worktree. A conservative stale cleanup handles crashed runs.
+- **Windows:** `.cmd`/`.bat` shims run through `cmd.exe` only after every argument passes a strict allowlist (no quotes, `%`, `!`, `^`, `&`, `|`, `<`, `>`, whitespace); `.exe` and POSIX binaries are spawned directly.
+- **MCP:** `tools/call` requires an `id`, the queue is capped at 16, `output_file` and artifact paths are confined to the workspace, and `consilium_init_free` writes `.bak` files and requires `confirm: true` together with `force`.
+- `autoApprove` (auto-approve permissions) is **off** by default; never enable it for untrusted prompts or tools.
+- `--standalone` isolates the child server; no port takeover.
+- Results are redacted before any output: token prefixes, PEM private keys, JWTs and quoted JSON secret fields are masked in stdout/JSON, `-o`, PR/HTML/SARIF/Jira/Linear reports, MCP and plugin results; artifacts additionally mask `key=value` assignments. Redaction is pattern-based and cannot catch every secret. `.consilium/.gitignore` is created automatically, so runs are not committed by accident.
+- **What leaves your machine.** The task, the diff and (with `--context auto`) file contents are sent to the model providers configured in OpenCode. Free and stealth/alpha models may log or train on prompts under terms Consilium does not control; use `--local-only` for code that must not leave the machine.
+- **Read-only is enforced by OpenCode, not by Consilium.** Consilium writes the deny rules and OpenCode applies them. On OpenCode V1 the fallback disables `write`, `edit`, `patch`, `bash`, `webfetch` and `task` only, and the `.env` rule covers the `read` tool. The test suite uses a fake OpenCode binary, so check the restrictions on your OpenCode version before relying on them.
+- **The project `opencode.json` is loaded by OpenCode itself.** Read-only does not restrict its `mcp`, `plugins` or `provider` sections; a read-only run warns when they are present. Review those keys before running the council on a repository you do not trust.
+- API keys are never printed or written by Consilium; `doctor` only checks whether expected environment variables are present, and OpenCode handles auth.
+- `doctor` warns about missing keys and risky configuration.
+
+

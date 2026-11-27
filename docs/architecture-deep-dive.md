@@ -1,4 +1,4 @@
-# Architecture
+# Architecture deep dive
 
 `lv24-opencode-consilium` is a TypeScript ESM package (`module`/`moduleResolution`
 set to `NodeNext`), so every relative import ends in `.js`. Source lives in

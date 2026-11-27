@@ -103,14 +103,23 @@ Version: 1.14.0 · License: Apache-2.0 · Node: >= 18 · Runtime dependencies: n
 ## Docs
 
 - README: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/README.md
+- Documentation index: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/README.md
+- System design (layers, pipeline, surfaces, failures): https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/ARCHITECTURE.md
+- Install and first run: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/install.md
+- CLI reference and automation: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/cli.md
+- MCP, V2 plugin and GitHub Action: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/mcp.md
+- Configuration and library API: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/config.md
+- Security and safe runs: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/security.md
 - Russian: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/README.ru.md
 - Chinese: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/README.zh.md
 - Sessions and plugin internals: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/session-and-plugin.md
-- Architecture (layers, barrels, extension guides): https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/architecture.md
+- Architecture deep dive (layers, barrels, extension guides): https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/architecture-deep-dive.md
 - Scheduling: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/scheduling.md
 - Logic review playbook: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/logic-review.md
 - Eval results template: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/eval-results.md
 - PyPI publishing and wrapper: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/docs/pypi.md
+- Changelog: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/CHANGELOG.md
+- Contributing: https://github.com/LevapVeeskela/lv24-opencode-consilium/blob/master/CONTRIBUTING.md
 - npm: https://www.npmjs.com/package/lv24-opencode-consilium
 - PyPI: https://pypi.org/project/lv24-opencode-consilium/
 - Container: https://github.com/LevapVeeskela/lv24-opencode-consilium/pkgs/container/lv24-opencode-consilium

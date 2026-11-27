@@ -1,0 +1,6 @@
+flowchart LR
+  task["Task + options"] -->|"validate + resolve"| experts["resolve models and agents"]
+  experts -->|"bounded concurrency"| chair["chair synthesis"]
+  chair -->|"write + report"| out["artifacts, report, exit code"]
+  flags["optional: consensus, debate, gate, SARIF"] -.->|"enable"| experts
+  flags -.->|"gate or budget"| chair
