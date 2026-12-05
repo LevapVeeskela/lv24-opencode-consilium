@@ -121,6 +121,23 @@ test('consilium_run: local_only отклоняет облачные модели
   });
 });
 
+test('consilium_run: cannot downgrade configured localOnly and rejects cloud fallback', async t => {
+  const dir = tempDir('mcp-local-sticky');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeConfig(dir, {
+    localOnly: true,
+    experts: [{ name: 'arch', model: 'ollama/qwen' }],
+    chair: { agent: 'consilium', model: 'lmstudio/qwen' }
+  });
+  await withCwd(dir, async () => {
+    const response = await callTool('consilium_run', {
+      task: 'private', local_only: false, fallback_models: ['openrouter/cloud-model']
+    });
+    assert.equal(response.result.isError, true);
+    assert.match(response.result.content[0].text, /openrouter\/cloud-model/);
+  });
+});
+
 test('consilium_run: local_only требует явную модель у каждого агента', async t => {
   const dir = tempDir('mcp-local-missing');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -170,9 +187,14 @@ test('consilium_run: custom preset из конфига распознаётся,
 
     const custom = await callTool('consilium_run', {
       task: 'проверь пресеты',
-      preset: 'docs'
+      preset: 'docs',
+      local_only: true,
+      fallback_models: ['openrouter/cloud-model']
     });
+    // The known preset reaches deterministic policy validation, not a live OpenCode call.
+    assert.equal(custom.result.isError, true);
     assert.doesNotMatch(custom.result.content[0].text, /Unknown preset/);
+    assert.match(custom.result.content[0].text, /openrouter\/cloud-model/);
   });
 });
 

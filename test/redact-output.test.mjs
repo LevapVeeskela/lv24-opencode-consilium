@@ -176,6 +176,47 @@ test('артефакт: metadata.findings маскируется в run.json', (
   }
 });
 
+test('Consilium hooks and progress redact model outputs before exposing copies', async () => {
+  const body = `emit('answer with ' + ['sk', '${'a1B2c3D4'.repeat(4)}'].join('-'));`;
+  const fake = createFakeOpenCode(body);
+  try {
+    const seen = [];
+    const council = new Consilium(createFakeConfig(fake.opencodePath, fake.dir, {
+      hooks: {
+        onStart: task => seen.push(task),
+        onExpertStart: (_agent, task) => seen.push(task),
+        onExpertEnd: result => seen.push(result.text),
+        onChairStart: (task, experts) => seen.push(task, ...experts.map(e => e.text)),
+        onChairEnd: result => seen.push(result.text),
+        onEnd: result => seen.push(result.text)
+      }
+    }));
+    council.onProgress(event => { if (event.data) seen.push(JSON.stringify(event.data)); });
+    const result = await council.run('Review ' + SECRETS.openai);
+    assert.equal(result.success, true);
+    assert.ok(seen.length >= 8);
+    assert.ok(seen.some(value => value.includes('sk-***')));
+    assert.ok(seen.every(value => !value.includes(SECRETS.openai)));
+  } finally { cleanupDir(fake.dir); }
+});
+
+test('Consilium error callbacks and progress do not expose raw error secrets', async () => {
+  const fake = createFakeOpenCode("emit('unused');");
+  try {
+    const seen = [];
+    const council = new Consilium(createFakeConfig(fake.opencodePath, fake.dir, {
+      hooks: {
+        onStart: () => { throw new Error('test failure ' + SECRETS.openai); },
+        onError: (error, context) => seen.push(error.message, JSON.stringify(context))
+      }
+    }));
+    council.onProgress(event => { if (event.type === 'error') seen.push(event.data.message); });
+    await assert.rejects(() => council.run('Review ' + SECRETS.openai), /test failure/);
+    assert.equal(seen.length, 3);
+    assert.ok(seen.every(value => !value.includes(SECRETS.openai)));
+  } finally { cleanupDir(fake.dir); }
+});
+
 test('Consilium.run: секрет из ответа модели маскируется в результате', async () => {
   const body = `emit('answer with ' + ['sk', '${'a1B2c3D4'.repeat(4)}'].join('-'));`;
   const { dir, opencodePath } = createFakeOpenCode(body);

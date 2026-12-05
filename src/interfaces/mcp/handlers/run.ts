@@ -93,7 +93,8 @@ export async function toolConsiliumRun(
   if (artifacts !== undefined) config.artifacts = artifacts;
   if (deadlineMs !== undefined) config.deadlineMs = deadlineMs;
   if (rounds !== undefined) config.rounds = rounds;
-  if (localOnly !== undefined) config.localOnly = localOnly;
+  // A tool caller can tighten, but cannot downgrade the configured privacy policy.
+  if (localOnly === true) config.localOnly = true;
   if (readOnly !== undefined) config.readOnly = readOnly;
   if (isolate !== undefined) config.isolate = isolate;
   if (outputPath.value !== undefined) {
@@ -103,8 +104,12 @@ export async function toolConsiliumRun(
   if (config.localOnly === true) {
     const audit = auditLocalOnly([
       ...config.experts.map(expert => ({ label: expert.name, model: expert.model })),
-      { label: config.chair.agent, model: config.chair.model }
+      { label: config.chair.agent, model: config.chair.model },
+      ...(config.fallbackModels ?? []).map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
     ]);
+    if ((config.opencodeArgs?.length ?? 0) > 0) {
+      return toolError('Local-only mode disallows arbitrary opencodeArgs');
+    }
     if (audit.missing.length > 0) {
       return toolError(
         'Local-only mode requires an explicit local model for every agent. ' +

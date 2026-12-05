@@ -61,6 +61,15 @@ test('applyReplayPlan переносит план в конфигурацию (�
   assert.equal(filtered.emptySelection, false);
 });
 
+test('replay preserves localOnly and cannot relax it', () => {
+  const cloudConfig = mergeWithDefaults({ localOnly: false });
+  applyReplayPlan(cloudConfig, makeRun({ metadata: { localOnly: true } }));
+  assert.equal(cloudConfig.localOnly, true);
+  const localConfig = mergeWithDefaults({ localOnly: true });
+  applyReplayPlan(localConfig, makeRun({ metadata: { localOnly: false } }));
+  assert.equal(localConfig.localOnly, true);
+});
+
 test('полные метаданные: все поля плана и пустые warnings', () => {
   const plan = planReplay(makeRun({ chairAgent: 'consilium' }));
   assert.equal(plan.task, 'Explain X');

@@ -92,6 +92,13 @@ export function isLocalModel(modelId: string): boolean {
   return LOCAL_PROVIDER_SET.has(providerFromModelId(modelId));
 }
 
+/** Strict model reference for execution (catalog provider matching alone is insufficient). */
+export function isExplicitLocalModel(modelId: string): boolean {
+  const model = modelId.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9._:@\/-]*\/[A-Za-z0-9._:@/#+-]+$/.test(model) &&
+    isLocalModel(model);
+}
+
 /** Оставляет только локальные модели, сохраняя исходный порядок */
 export function filterLocalModels<T extends LocalModelLike | string>(
   models: readonly T[]
@@ -150,7 +157,7 @@ export function auditLocalOnly(entries: readonly LocalOnlyEntry[]): LocalOnlyAud
       models.push(model);
     }
   }
-  return { missing, nonLocal: findNonLocalModels(models) };
+  return { missing, nonLocal: models.filter(model => !isExplicitLocalModel(model)) };
 }
 
 /** Приводит таймаут к безопасному неотрицательному целому */

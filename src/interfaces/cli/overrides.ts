@@ -103,8 +103,12 @@ export function applyCliOverrides(config: ConsiliumConfig, options: CLIOptions):
   if (options.localOnly === true || result.localOnly === true) {
     const audit = auditLocalOnly([
       ...result.experts.map(expert => ({ label: `эксперт ${expert.name}`, model: expert.model })),
-      { label: `председатель ${result.chair.agent}`, model: result.chair.model }
+      { label: `председатель ${result.chair.agent}`, model: result.chair.model },
+      ...(result.fallbackModels ?? []).map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
     ]);
+    if ((result.opencodeArgs?.length ?? 0) > 0) {
+      throw new UsageError('Режим --local-only не допускает произвольные opencodeArgs');
+    }
     if (audit.missing.length > 0) {
       throw new UsageError(
         'Режим --local-only требует явную локальную модель для каждого агента. ' +

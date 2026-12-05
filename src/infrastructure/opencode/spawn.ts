@@ -11,6 +11,8 @@ import type { AgentErrorCode, AgentResult, ConsiliumConfig } from '../../domain/
 import { isTrustedProjectConfig } from '../config/load.js';
 import { createEventDecoder, type ParsedStream, type StreamError } from './stream.js';
 import { buildRunArgs, validateWindowsArg } from './args.js';
+import { isExplicitLocalModel } from '../local-models.js';
+import { redactDeep, redactHighConfidenceSecrets } from '../../shared/redact.js';
 export { UnsafeWindowsArgumentError, validateWindowsArg } from './args.js';
 import {
   getControllerState,
@@ -28,7 +30,7 @@ export function errorToMessage(error: unknown): string {
 
 export function logWarn(config: ConsiliumConfig, message: string): void {
   try {
-    config.hooks?.onLog?.('warn', message);
+    config.hooks?.onLog?.('warn', redactHighConfidenceSecrets(message));
   } catch {
     // Хук логов не должен ломать запуск
   }
@@ -54,7 +56,7 @@ export async function invokeErrorHook(
   const hook = isChair ? config.hooks?.onChairError : config.hooks?.onExpertError;
   if (!hook) return;
   try {
-    await hook(result);
+    await hook(redactDeep(result, redactHighConfidenceSecrets));
   } catch (error) {
     logWarn(
       config,
@@ -495,6 +497,15 @@ export async function runAgentProcess(options: ProcessCallOptions): Promise<Agen
     session: options.session,
     config: options.config
   }).concat(extraArgs);
+
+  // Fail closed at the execution boundary, including retries and fallback calls.
+  if (options.config.localOnly === true) {
+    const model = options.model?.trim();
+    if (!model || !isExplicitLocalModel(model) ||
+        !args.includes(`--model=${model}`) || extraArgs.length > 0) {
+      throw new Error('localOnly requires an explicit local model and disallows arbitrary opencodeArgs');
+    }
+  }
 
   const outcome = await executeOpenCode({
     opencodePath: resolveOpenCodePath(options.config),

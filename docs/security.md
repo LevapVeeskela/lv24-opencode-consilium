@@ -19,6 +19,12 @@ The restriction is enforced through a temporary `.opencode/opencode.json` layer,
 Both flags are recorded in `metadata.safety` (`readOnly`, `isolate`) and in the run artifacts. The GitHub Action enables `read-only` by default and exposes `read-only: false` for opt-out.
 
 
+## Local-only model selection
+
+`--local-only` / `localOnly: true` requires explicit `provider/model` references from the local-provider allowlist for every configured expert, chair and fallback, including run-time overrides. The execution boundary checks the effective model again before starting OpenCode. Arbitrary `opencodeArgs` are rejected in this mode because they can override the model or attach another server. New run artifacts preserve the local-only flag for replay; replay never relaxes an existing local-only policy. MCP calls cannot downgrade a configured local-only policy.
+
+This is a **model selection policy, not network isolation**. A provider with a local-looking ID can point to a remote endpoint or proxy; OpenCode tools, plugins and MCP servers can also use the network. For confidential code, independently verify provider endpoints and use a trusted config and OS/container network restrictions. Older artifacts without the local-only flag must be replayed with an explicitly trusted local-only config.
+
 ## Security
 
 - Task text is never interpolated into a shell command — it is passed via stdin.
@@ -30,8 +36,8 @@ Both flags are recorded in `metadata.safety` (`readOnly`, `isolate`) and in the 
 - **MCP:** `tools/call` requires an `id`, the queue is capped at 16, `output_file` and artifact paths are confined to the workspace, and `consilium_init_free` writes `.bak` files and requires `confirm: true` together with `force`.
 - `autoApprove` (auto-approve permissions) is **off** by default; never enable it for untrusted prompts or tools.
 - `--standalone` isolates the child server; no port takeover.
-- Results are redacted before any output: token prefixes, PEM private keys, JWTs and quoted JSON secret fields are masked in stdout/JSON, `-o`, PR/HTML/SARIF/Jira/Linear reports, MCP and plugin results; artifacts additionally mask `key=value` assignments. Redaction is pattern-based and cannot catch every secret. `.consilium/.gitignore` is created automatically, so runs are not committed by accident.
-- **What leaves your machine.** The task, the diff and (with `--context auto`) file contents are sent to the model providers configured in OpenCode. Free and stealth/alpha models may log or train on prompts under terms Consilium does not control; use `--local-only` for code that must not leave the machine.
+- Results are redacted before public output: token prefixes, PEM private keys, JWTs and quoted JSON secret fields are masked in stdout/JSON, `-o`, PR/HTML/SARIF/Jira/Linear reports, MCP and plugin results. Model outputs and error messages are also redacted before lifecycle hooks and progress events receive copies. Trusted application callbacks and configuration are not a security sandbox; the original task still goes to the configured model. Artifacts additionally mask `key=value` assignments. Redaction is pattern-based and cannot catch every secret. `.consilium/.gitignore` is created automatically, so runs are not committed by accident.
+- **What leaves your machine.** The task, the diff and (with `--context auto`) file contents are sent to the model providers configured in OpenCode. Free and stealth/alpha models may log or train on prompts under terms Consilium does not control; use `--local-only` together with verified local endpoints and independent network restrictions for code that must not leave the machine.
 - **Read-only is enforced by OpenCode, not by Consilium.** Consilium writes the deny rules and OpenCode applies them. On OpenCode V1 the fallback disables `write`, `edit`, `patch`, `bash`, `webfetch` and `task` only, and the `.env` rule covers the `read` tool. The test suite uses a fake OpenCode binary, so check the restrictions on your OpenCode version before relying on them.
 - **The project `opencode.json` is loaded by OpenCode itself.** Read-only does not restrict its `mcp`, `plugins` or `provider` sections; a read-only run warns when they are present. Review those keys before running the council on a repository you do not trust.
 - API keys are never printed or written by Consilium; `doctor` only checks whether expected environment variables are present, and OpenCode handles auth.

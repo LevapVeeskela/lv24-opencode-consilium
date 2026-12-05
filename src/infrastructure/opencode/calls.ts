@@ -10,6 +10,7 @@ import type {
   ExpertConfig
 } from '../../domain/types.js';
 import { resolveOpenCodeAgent } from '../config/config.js';
+import { redactDeep, redactHighConfidenceSecrets } from '../../shared/redact.js';
 import { buildFallbackChain, shouldFallback } from '../../domain/council/fallback.js';
 import {
   appendFindingsInstruction,
@@ -396,7 +397,7 @@ export async function callAgent(
 
   const onLog = (level: 'info' | 'warn', message: string): void => {
     try {
-      config.hooks?.onLog?.(level, message);
+      config.hooks?.onLog?.(level, redactHighConfidenceSecrets(message));
     } catch {
       // Хук логов не должен ломать запуск
     }
@@ -553,7 +554,7 @@ export async function callExpertsParallel(
 
       await invokeHook(
         config,
-        () => config.hooks?.onExpertStart?.(expert.name, task),
+        () => config.hooks?.onExpertStart?.(expert.name, redactHighConfidenceSecrets(task)),
         'onExpertStart'
       );
 
@@ -567,7 +568,7 @@ export async function callExpertsParallel(
 
       await invokeHook(
         config,
-        () => config.hooks?.onExpertEnd?.(result),
+        () => config.hooks?.onExpertEnd?.(redactDeep(result, redactHighConfidenceSecrets)),
         'onExpertEnd'
       );
 
@@ -583,7 +584,7 @@ export async function callExpertsParallel(
 
       await invokeHook(
         config,
-        () => config.hooks?.onExpertError?.(result),
+        () => config.hooks?.onExpertError?.(redactDeep(result, redactHighConfidenceSecrets)),
         'onExpertError'
       );
 
@@ -650,7 +651,9 @@ export async function callChair(
 
   await invokeHook(
     config,
-    () => config.hooks?.onChairStart?.(task, expertResults),
+    () => config.hooks?.onChairStart?.(
+      redactHighConfidenceSecrets(task), redactDeep(expertResults, redactHighConfidenceSecrets)
+    ),
     'onChairStart'
   );
 
@@ -662,7 +665,7 @@ export async function callChair(
     controller: options.controller
   });
 
-  await invokeHook(config, () => config.hooks?.onChairEnd?.(result), 'onChairEnd');
+  await invokeHook(config, () => config.hooks?.onChairEnd?.(redactDeep(result, redactHighConfidenceSecrets)), 'onChairEnd');
 
   return result;
 }

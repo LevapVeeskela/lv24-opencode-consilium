@@ -20,6 +20,8 @@ export interface ReplayPlan {
   options: {
     consensus?: boolean;
     smartExperts?: boolean;
+    /** Local-only is sticky: replay may tighten but never relax the current policy. */
+    localOnly?: boolean;
     fallbackModels?: string[];
     session?: string;
     artifacts?: boolean | string;
@@ -116,6 +118,7 @@ export function planReplay(
     // отсутствие ключа не должно перекрывать конфиг.
     if (metadata['consensus'] !== undefined) options.consensus = true;
     if (metadata['smartExperts'] !== undefined) options.smartExperts = true;
+    if (metadata['localOnly'] === true) options.localOnly = true;
   }
   if (fallbackModels !== undefined) {
     options.fallbackModels = fallbackModels;

@@ -75,6 +75,7 @@ export function applyReplayPlan(
   }
   if (plan.options.consensus !== undefined) config.consensus = plan.options.consensus;
   if (plan.options.smartExperts !== undefined) config.smartExperts = plan.options.smartExperts;
+  if (plan.options.localOnly === true) config.localOnly = true;
   if (plan.options.fallbackModels !== undefined) {
     config.fallbackModels = plan.options.fallbackModels;
   }

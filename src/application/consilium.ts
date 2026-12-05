@@ -22,6 +22,7 @@ import {
   type RunController
 } from '../infrastructure/opencode/agents.js';
 import { resolveCwd } from '../infrastructure/opencode/spawn.js';
+import { redactDeep, redactHighConfidenceSecrets } from '../shared/redact.js';
 import {
   findProjectConfigRisks,
   formatProjectConfigRisks
@@ -226,16 +227,23 @@ export class Consilium {
       delete runConfig.deadlineMs;
     }
 
-    // Гарантия приватности на уровне library/plugin/MCP, а не только CLI:
-    // в localOnly каждый агент обязан иметь явную локальную модель.
+    // Model selection policy, not a network sandbox.
     if (runConfig.localOnly === true) {
+      if (options.chair !== undefined && options.chair !== runConfig.chair.agent) {
+        throw new Error('localOnly requires an explicitly configured model for the requested chair');
+      }
       const audit = auditLocalOnly([
         ...runConfig.experts.map(expert => ({
           label: `эксперт ${expert.name}`,
           model: expert.model
         })),
-        { label: `председатель ${runConfig.chair.agent}`, model: runConfig.chair.model }
+        { label: `председатель ${runConfig.chair.agent}`, model: runConfig.chair.model },
+        ...fallbackModels.map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
       ]);
+      // Raw CLI arguments could override the model or attach a remote server.
+      if ((runConfig.opencodeArgs?.length ?? 0) > 0) {
+        throw new Error('localOnly не допускает произвольные opencodeArgs');
+      }
       if (audit.missing.length > 0) {
         throw new Error(
           'localOnly требует явную локальную модель для каждого агента. ' +
@@ -253,6 +261,9 @@ export class Consilium {
     const baseHooks = runConfig.hooks ?? {};
     runConfig.hooks = {
       ...baseHooks,
+      onLog: (level, message, data) => baseHooks.onLog?.(
+        level, redactHighConfidenceSecrets(message), redactDeep(data, redactHighConfidenceSecrets)
+      ),
       onExpertStart: async (expert: string, expertTask: string) => {
         this.emitProgress({
           type: 'expert_start',
@@ -357,7 +368,7 @@ export class Consilium {
         });
       }
 
-      await hooks.onStart?.(task, runConfig);
+      await hooks.onStart?.(redactHighConfidenceSecrets(task), runConfig);
 
       let councilExperts = selectedExperts;
       let smartSelection: ReturnType<typeof selectSmartExperts> | undefined;
@@ -485,12 +496,14 @@ export class Consilium {
             safety
           ),
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
-          ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {})
+          ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
+          localOnly: runConfig.localOnly === true
         };
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
-        await hooks.onEnd?.(result);
+        redactResultSecrets(result);
+        await hooks.onEnd?.(redactDeep(result, redactHighConfidenceSecrets));
         return result;
       }
 
@@ -576,12 +589,14 @@ export class Consilium {
             safety
           ),
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
-          ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {})
+          ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
+          localOnly: runConfig.localOnly === true
         };
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
-        await hooks.onEnd?.(result);
+        redactResultSecrets(result);
+        await hooks.onEnd?.(redactDeep(result, redactHighConfidenceSecrets));
         return result;
       }
 
@@ -592,10 +607,11 @@ export class Consilium {
         chair: chairResult,
         parallelTime,
         startTime: this.startTime,
-        metadata:
-          debate !== undefined
-            ? { ...options.metadata, debate: debate.metadata }
-            : options.metadata,
+        metadata: {
+          ...options.metadata,
+          ...(debate !== undefined ? { debate: debate.metadata } : {}),
+          localOnly: runConfig.localOnly === true
+        },
         cost: costTracker.report(),
         costExceeded,
         consensusEnabled,
@@ -645,12 +661,18 @@ export class Consilium {
 
       saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
 
-      await hooks.onEnd?.(result);
+      redactResultSecrets(result);
+      await hooks.onEnd?.(redactDeep(result, redactHighConfidenceSecrets));
       return result;
     } catch (error) {
       this.status = 'failed';
       try {
-        await hooks?.onError?.(error as Error, { task, options });
+        const safeError = new Error(redactHighConfidenceSecrets(error instanceof Error ? error.message : String(error)));
+        if (error instanceof Error) {
+          safeError.name = redactHighConfidenceSecrets(error.name);
+          safeError.stack = error.stack === undefined ? undefined : redactHighConfidenceSecrets(error.stack);
+        }
+        await hooks?.onError?.(safeError, redactDeep({ task, options }, redactHighConfidenceSecrets));
       } catch {
         // Ошибка в хуке не должна маскировать исходную
       }
@@ -659,7 +681,7 @@ export class Consilium {
         status: 'failed',
         progress: 0,
         timestamp: Date.now(),
-        data: error
+        data: new Error(redactHighConfidenceSecrets(error instanceof Error ? error.message : String(error)))
       });
       throw error;
     } finally {
@@ -728,7 +750,7 @@ export class Consilium {
   private emitProgress(event: ProgressEvent): void {
     for (const callback of this.progressCallbacks) {
       try {
-        callback(event);
+        callback(redactDeep(event, redactHighConfidenceSecrets));
       } catch {
         // Ошибки подписчиков не влияют на запуск
       }
