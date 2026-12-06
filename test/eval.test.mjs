@@ -11,6 +11,113 @@ import {
   runEvalSuite
 } from '../dist/application/eval.js';
 
+import { runBenchmark } from '../dist/application/eval.js';
+import { createBenchmarkRunner, commandEval } from '../dist/interfaces/cli/commands/eval.js';
+import { createFakeOpenCode, createFakeConfig, cleanupDir } from './helpers/fake-opencode.mjs';
+
+const plan = {model:'ollama/qwen', repeats:2, seed:0, deadlineMs:5000};
+const benchFixtures = [
+  {name:'a',task:'review a',diff:'+ change a',expected:{mustFind:[{claimIncludes:'filter by owner'}],mustNotFind:[]}},
+  {name:'b',task:'review b',expected:{mustFind:[{claimIncludes:'filter by owner'}],mustNotFind:[]}}
+];
+
+test('benchmark: paired rotation, no expected labels, provenance and stable hashes', async () => {
+  const calls = [];
+  const runner = async (fixture,arm,settings) => {
+    assert.equal('expected' in fixture,false);
+    assert.ok(Object.isFrozen(fixture));
+    calls.push([fixture.name,arm]);
+    return {findings:arm==='single-agent'?[]:[finding()],latencyMs:20,
+      attempts:[{sequence:1,phase:'expert',agent:'build',retry:0,requestedModel:settings.model,
+        success:true,durationMs:20,usage:{cost:0.01,inputTokens:10,outputTokens:5}}]};
+  };
+  const result = await runBenchmark(benchFixtures,plan,runner);
+  assert.equal(result.complete,true);
+  assert.equal(result.rows.length,12);
+  assert.deepEqual(calls.slice(0,6),[['a','single-agent'],['a','council'],['a','debate'],['b','council'],['b','debate'],['b','single-agent']]);
+  assert.deepEqual(result.summaries.map(x=>x.recall),[0,1,1]);
+  assert.deepEqual(result.comparisons.map(x=>x.wins),[4,4]);
+  assert.ok(result.rows.every(r=>r.costComplete && r.tokensComplete));
+  assert.equal(result.corpusHash,(await runBenchmark(benchFixtures,plan,runner)).corpusHash);
+  assert.notEqual(result.corpusHash,(await runBenchmark([{...benchFixtures[0],task:'changed'}],plan,runner)).corpusHash);
+});
+
+test('benchmark: unknown spend stops budgeted run, skipped cells stay in denominator', async () => {
+  let calls=0;
+  const result=await runBenchmark(benchFixtures,{...plan,maxCost:1},async()=>{
+    calls++;
+    return {findings:[finding()],latencyMs:10,attempts:[]};
+  });
+  assert.equal(calls,1);
+  assert.equal(result.complete,false);
+  assert.equal(result.rows.filter(r=>r.status==='skipped').length,11);
+  assert.equal(result.comparisons[0].pairedCompleted,0);
+  assert.equal(result.comparisons[0].meanRecallDelta,null);
+});
+
+test('benchmark: remaining budget is passed to runner, errors cannot disappear', async () => {
+  const caps=[];
+  const result=await runBenchmark(benchFixtures,{...plan,repeats:1,maxCost:0.15,armCost:0.1},async(_f,_a,p)=>{
+    caps.push(p.armCost);
+    return {findings:[],latencyMs:5,error:'failed',attempts:[{usage:{cost:0.1}}]};
+  });
+  assert.equal(caps.length,2);
+  assert.ok(Math.abs(caps[1]-0.05)<1e-9);
+  assert.equal(result.rows.filter(r=>r.status==='error').length,2);
+  assert.equal(result.rows.filter(r=>r.status==='skipped').length,4);
+  assert.equal(result.complete,false);
+});
+
+test('benchmark: real runner path uses 1, 3, 5 model calls; scores final answer only', async () => {
+  const f=createFakeOpenCode("emit('review\\n' + '\\x60\\x60\\x60json\\n' + JSON.stringify({findings:agent==='general'?[]:[{claim:'does not filter by owner',severity:'high',category:'security',evidence:'changed lookup'}],rejected:[]}) + '\\n\\x60\\x60\\x60'); console.log(JSON.stringify({type:'step_finish',part:{cost:0,tokens:{input:10,output:5}}}));");
+  try {
+    const runner=createBenchmarkRunner(createFakeConfig(f.opencodePath,f.dir,{variant:'high'}));
+    const report=await runBenchmark([benchFixtures[0]],{...plan,repeats:1},runner);
+    assert.equal(report.complete,true,JSON.stringify(report.rows.map(r=>r.error)));
+    assert.deepEqual(report.rows.map(r=>r.attempts.length),[1,3,5]);
+    assert.deepEqual(report.rows.map(r=>r.knownTokens),[15,45,75]);
+    assert.deepEqual(report.rows.map(r=>r.caught),[1,0,0], 'Only final answer is scored');
+    assert.ok(report.rows.every(r=>r.attempts.every(a=>a.requestedModel===plan.model)));
+  } finally {cleanupDir(f.dir);}
+});
+
+test('benchmark CLI: JSON includes runtime and exits nonzero for incomplete budget', async t => {
+  const root=makeTemp();
+  t.after(()=>cleanup(root));
+  const fixtures=join(root,'fixtures');
+  writeFixture(fixtures,'a',benchFixtures[0].expected);
+  const lines=[];
+  t.mock.method(console,'log',(...args)=>lines.push(args.join(' ')));
+  const result=await commandEval({task:'',command:'eval',fixtures:'fixtures',benchmarkModel:'ollama/qwen',maxCost:0}, {
+    cwd:root, benchmarkRunner:async()=>{throw new Error('should not dispatch');}
+  });
+  assert.equal(result,1);
+  const report=JSON.parse(lines.join('\n'));
+  assert.equal(report.complete,false);
+  assert.equal(report.runtime.injected,true);
+  assert.equal(report.rows.length,3);
+  assert.ok(report.rows.every(r=>r.status==='skipped'));
+  assert.match(report.runtimeHash,/^[0-9a-f]{64}$/);
+});
+
+test('benchmark CLI: non-injected fake executable emits engine fingerprint and valid report', async t => {
+  const f=createFakeOpenCode("emit('review\\n' + '\\x60\\x60\\x60json\\n' + JSON.stringify({findings:[],rejected:[]}) + '\\n\\x60\\x60\\x60'); console.log(JSON.stringify({type:'step_finish',part:{cost:0,tokens:{input:10,output:5}}}));");
+  t.after(()=>cleanupDir(f.dir));
+  const configPath=join(f.dir,'config.json');
+  writeFileSync(configPath,JSON.stringify(createFakeConfig(f.opencodePath,f.dir,{variant:'high'})));
+  writeFixture(join(f.dir,'fixtures'),'a',benchFixtures[0].expected);
+  const logs=[];
+  t.mock.method(console,'log',(...args)=>logs.push(args.join(' ')));
+  const code=await commandEval({task:'',command:'eval',config:configPath,fixtures:'fixtures',benchmarkModel:plan.model,runDeadlineMs:8000}, {cwd:f.dir});
+  const report=JSON.parse(logs.join('\n'));
+  assert.equal(code,0,JSON.stringify(report.rows.map(r=>r.error)));
+  assert.match(report.runtime.engineHash,/^[0-9a-f]{64}$/);
+  assert.match(report.runtime.explicitConfigHash,/^[0-9a-f]{64}$/);
+  assert.equal(report.runtime.opencode,'fake-opencode 1.0.0');
+  assert.deepEqual(report.rows.map(r=>r.attempts.length),[1,3,5]);
+  assert.ok(report.rows.every(r=>r.attempts.every(a=>a.requestedModel===plan.model)));
+});
+
 function finding(overrides = {}) {
   return {
     fingerprint: 'f_aaaaaaaa',

@@ -4,11 +4,26 @@
  * @module lv24-opencode-consilium/cli/commands/eval
  */
 
-import { existsSync, statSync } from 'fs';
+import { existsSync, statSync, mkdtempSync, rmSync, readFileSync, readdirSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
+import { cloneConfig } from '../../../infrastructure/config/config.js';
+import { callAgent, createRunController } from '../../../infrastructure/opencode/agents.js';
+import { resolveOpenCodePath } from '../../../infrastructure/opencode/spawn.js';
+import { getOpenCodeVersion } from '../../../infrastructure/opencode/version.js';
+import { assertExecutionPolicy } from '../../../infrastructure/opencode/project-config-risk.js';
+import { applyReadOnlyOverlay } from '../../../infrastructure/opencode/read-only.js';
+import { buildExpertPrompt } from '../../../domain/council/prompts.js';
+import { collectFindings } from '../../../application/findings.js';
+import { createCostTracker } from '../../../domain/council/fallback.js';
+import { isValidModelName } from '../../../infrastructure/opencode/args.js';
+import { redactDeep, redactHighConfidenceSecrets } from '../../../shared/redact.js';
+import type { ModelAttempt } from '../../../domain/types.js';
 import { resolve } from 'path';
 import { fileURLToPath } from 'url';
 import type { CLIOptions, ConsiliumConfig } from '../../../domain/types.js';
 import {
+  runBenchmark, loadEvalFixtures, benchmarkDigest, type BenchmarkRunner, type BenchmarkPlan,
   formatEvalComparison,
   formatEvalSummary,
   runEvalComparison,
@@ -27,6 +42,7 @@ import { log } from '../output.js';
 export interface EvalCommandDependencies {
   /** Готовый runner; по умолчанию — реальный Consilium */
   runner?: EvalRunner;
+  benchmarkRunner?: BenchmarkRunner;
   /** Рабочая директория (по умолчанию process.cwd()) */
   cwd?: string;
 }
@@ -95,6 +111,118 @@ export function resolveEvalRunner(options: CLIOptions): EvalRunner {
     }
     return output;
   };
+}
+
+
+/** Fixed topology and fresh workspace per cell; score the final answer only. */
+export function createBenchmarkRunner(base: ConsiliumConfig): BenchmarkRunner {
+  return async (fixture, arm, plan) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'consilium-bench-'));
+    const start = performance.now();
+    const config = cloneConfig(base);
+    const model = plan.model;
+    const attempts: ModelAttempt[] = [];
+    const task = fixture.diff ? fixture.task + '\n\n' + fixture.diff : fixture.task;
+    const expert = { name: 'build', model };
+    Object.assign(config, {
+      cwd, standalone: true, readOnly: true, isolate: false, autoApprove: false,
+      autoDiscoverAgents: false, smartExperts: false, consensus: false,
+      findings: true, promptProfile: 'review', artifacts: false, fallbackModels: [],
+      session: undefined, variant: undefined, deadlineMs: undefined, runDeadlineMs: plan.deadlineMs,
+      maxCost: plan.armCost, opencodeArgs: [], plugins: [], hooks: {},
+      experts: [expert, { name: 'plan', model }], chair: { agent: 'general', model },
+      timeouts: { ...config.timeouts, expert: plan.deadlineMs, chair: plan.deadlineMs },
+      retry: { ...config.retry, expertRetries: 0, chairRetries: 0, maxConcurrency: 2 },
+      output: { ...config.output, file: false, progress: false, logLevel: 'silent' }
+    });
+    try {
+      assertExecutionPolicy(config, cwd);
+      if (arm !== 'single-agent') {
+        const result = await new Consilium(config).run(task, { rounds: arm === 'debate' ? 2 : 1 });
+        const final = collectFindings([], result.chair);
+        return { findings: result.chair.success ? final.items : [], attempts: result.metadata?.modelAttempts ?? [],
+          latencyMs: result.totalTime, error: !result.success ? (result.chair.errorCode ?? 'run failed') :
+            final.parseErrors.length ? final.parseErrors.join('; ') :
+            (result.experts.some(e=>!e.success) ? 'incomplete expert phase' : undefined) };
+      }
+      const controller = createRunController();
+      let expired = false;
+      const timer = setTimeout(() => { expired = true; controller.cancel(); }, plan.deadlineMs);
+      const overlay = await applyReadOnlyOverlay({ cwd, agents: [expert.name] }).catch(error => { clearTimeout(timer); throw error; });
+      try {
+        const result = await callAgent(expert.name, buildExpertPrompt(expert, task, true, 'review'), config, {
+          model, retries: 0, controller, modelAttempts: attempts, costTracker: createCostTracker(plan.armCost)
+        });
+        const final = collectFindings([result]);
+        return { findings: result.success && !expired ? final.items : [], attempts,
+          latencyMs: Math.round(performance.now()-start),
+          error: expired ? 'DEADLINE' : !result.success ? (result.errorCode ?? 'run failed') :
+            final.parseErrors.length ? final.parseErrors.join('; ') : undefined };
+      } finally {
+        clearTimeout(timer);
+        overlay.restore();
+      }
+    } finally {
+      rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  };
+}
+
+/** Fingerprint shipped JS, including local unreleased builds with the same version. */
+function engineFingerprint(): string {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const entries: Array<[string,string]> = [];
+  function walk(directory: string, prefix: string): void {
+    for (const entry of readdirSync(directory,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)) {
+      const path = join(directory,entry.name);
+      const name = prefix + entry.name;
+      if (entry.isDirectory()) walk(path,name+'/');
+      else if (entry.isFile() && name.endsWith('.js')) entries.push([name,benchmarkDigest(readFileSync(path,'utf8'))]);
+    }
+  }
+  walk(root,'');
+  return benchmarkDigest(entries);
+}
+
+async function commandBenchmark(options: CLIOptions, fixturesDir: string, deps: EvalCommandDependencies): Promise<number> {
+  if (options.compareRounds || options.rounds !== undefined || options.failUnder !== undefined) {
+    throw new UsageError('--benchmark is independent of --compare-rounds, --rounds and --fail-under');
+  }
+  const model = options.benchmarkModel!;
+  if (!model.includes('/') || !isValidModelName(model)) throw new UsageError('--benchmark requires an explicit provider/model');
+  const plan: BenchmarkPlan = {
+    model, repeats: options.benchmarkRepeats ?? 1, seed: options.benchmarkSeed ?? 0,
+    deadlineMs: options.runDeadlineMs ?? 180000, armCost: options.benchmarkArmCost, maxCost: options.maxCost
+  };
+  const fixtures = loadEvalFixtures(fixturesDir);
+  let runner = deps.benchmarkRunner;
+  let runtime: Record<string, unknown> = { node: process.version, platform: process.platform, arch: process.arch, injected: Boolean(runner) };
+  if (!runner) {
+    const config = loadConfig(options.config, { trustProjectConfig: options.config !== undefined }).config;
+    // All roles use the explicit benchmark model; do not silently substitute a configured model.
+    config.experts = [{name:'build', model}, {name:'plan', model}];
+    config.chair = {agent:'general', model};
+    config.fallbackModels = [];
+    if (config.opencodeArgs?.length) throw new UsageError('Benchmark rejects arbitrary opencodeArgs');
+    const base = applyCliOverrides(config, {task:'',localOnly:options.localOnly});
+    base.opencodePath = resolveOpenCodePath(base);
+    const probeDir = mkdtempSync(join(tmpdir(), 'consilium-bench-probe-'));
+    let version: string | null;
+    try {
+      assertExecutionPolicy({ ...base, standalone: true, readOnly: true }, probeDir);
+      version = await getOpenCodeVersion({ ...base, cwd: probeDir });
+    } finally { rmSync(probeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }
+    if (version === null) throw new UsageError('Benchmark requires an available OpenCode executable');
+    runtime = { ...runtime, opencode: version,
+      engineHash: engineFingerprint(),
+      engine: JSON.parse(readFileSync(new URL('../../../../package.json', import.meta.url),'utf8')).version,
+      topology: { experts: ['build','plan'], chair: 'general' }, localOnly: base.localOnly === true,
+      explicitConfigHash: options.config ? benchmarkDigest(readFileSync(resolve(options.config),'utf8')) : null };
+    runner = createBenchmarkRunner(base);
+  }
+  const report = await runBenchmark(fixtures, plan, runner);
+  console.log(JSON.stringify(redactDeep({...report, runtime, runtimeHash: benchmarkDigest(runtime)},redactHighConfidenceSecrets),null,2));
+  return report.complete ? EXIT_CODES.success : EXIT_CODES.runFailed;
 }
 
 function nonNegativeCost(value: number | undefined): number {
@@ -182,6 +310,7 @@ export async function commandEval(
     );
   }
 
+  if (options.benchmarkModel !== undefined) return commandBenchmark(options, fixturesDir, dependencies);
   const baseRunner = dependencies.runner ?? resolveEvalRunner(options);
   const budgetRunner = createBudgetRunner(baseRunner, options.maxCost);
 

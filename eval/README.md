@@ -158,6 +158,20 @@ Record the date, fixture count, configured experts and model ids next to the
 JSON output. Re-run on the target machine instead of reusing another machine's
 numbers.
 
+## Paired three-arm benchmark (fixed model)
+
+The new benchmark is independent of the legacy `--compare-rounds` mode (whose `single` arm is a council with one expert round, **not a single agent**).
+
+```bash
+node bin/cli.js eval --benchmark ollama/qwen --local-only --benchmark-repeats 3 --benchmark-seed 0 --run-deadline 180000 > benchmark.json
+```
+
+Choose an installed, explicit model ID. All roles use that same model: Single Agent = one build review; Council = build + plan + general chair; Debate = the same council with a second peer-review round. Retries and fallback models are disabled; every cell starts in a fresh temporary workspace, with read-only rules and no requested session continuation. Only the final answer is scored (the chair for both council arms). The runner receives the task and diff, not the expected findings. OpenCode permissions are not an OS sandbox; use trusted configuration and independent isolation for confidential data.
+
+`--benchmark-repeats` accepts 1–100 repetitions. `--benchmark-seed` rotates arm order across fixture/repetition blocks; it is not a model sampling seed. `--run-deadline` is a per-cell execution budget (default 180000 ms). `--benchmark-arm-cost` sets an optional soft per-cell USD cap; `--max-cost` sets an optional soft experiment cap. Remaining experiment budget limits the next cell. Missing cost telemetry stops a globally budgeted experiment rather than assuming zero. In-flight calls can overshoot soft caps.
+
+Output is versioned JSON with corpus/plan/runtime hashes, engine build fingerprint, OpenCode version, explicit config fingerprint where provided, paired rows, final-answer recall and precision, known spend and input/output token totals, telemetry completeness, latency and model-attempt history. Skips and errors remain in planned denominators. Paired recall deltas use only successful pairs and explicitly report coverage. Incomplete experiments exit 1. The 22-fixture corpus is a smoke set, not an adequately powered efficacy study. This is a fixed-model topology comparison with equal deadline and optional cost ceilings, **not compute-matched evidence**: nominal call counts are 1/3/5 and actual tokens differ. Do not claim statistical superiority from the descriptive paired deltas. Record hardware, provider settings, model weights/revision and sampling parameters separately; runtime metadata does not verify these. The legacy report generator does not yet ingest the new schema.
+
 ## Generating the report
 
 [`scripts/eval-report.mjs`](../scripts/eval-report.mjs) turns those JSON files

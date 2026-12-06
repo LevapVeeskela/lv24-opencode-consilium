@@ -45,6 +45,10 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
 
   --expert-timeout <мс>   Таймаут экспертов (по умолчанию: 300000)
   --chair-timeout <мс>    Таймаут председателя (по умолчанию: 600000)
+  --benchmark <model>     Eval: Single Agent / Council / Debate, фиксированная модель
+  --benchmark-repeats <n>  Eval: число повторов (1–100)
+  --benchmark-seed <n>     Eval: порядок парных прогонов
+  --benchmark-arm-cost <usd>  Eval: мягкий бюджет одного прогона
   --run-deadline <мс>     Дедлайн всего запуска, включая председателя
   --deadline <мс>         Общий дедлайн экспертной фазы (не больше 24 часов)
   --rounds <1|2>          Раундов дебатов: 1 — обычный, 2 — анонимное peer-review

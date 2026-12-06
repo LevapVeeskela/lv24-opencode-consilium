@@ -506,6 +506,11 @@ export interface CLIOptions {
   rounds?: 1 | 2;
   /** (eval) Сравнить прогоны с rounds=1 и rounds=2 */
   compareRounds?: boolean;
+  /** Three-arm, fixed-model paired benchmark. */
+  benchmarkModel?: string;
+  benchmarkRepeats?: number;
+  benchmarkSeed?: number;
+  benchmarkArmCost?: number;
   /** Git ref, с которого начинается аудит изменений */
   since?: string;
   /** Разрешить только локальные модели */

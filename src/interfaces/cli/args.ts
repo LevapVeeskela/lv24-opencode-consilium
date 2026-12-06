@@ -179,6 +179,18 @@ export function parseArgs(argv: string[]): CLIOptions {
         options.rounds = value === '2' ? 2 : 1;
         break;
       }
+      case '--benchmark':
+        options.benchmarkModel = requireValue(argv, ++i, arg);
+        break;
+      case '--benchmark-repeats':
+        options.benchmarkRepeats = parsePositiveInt(requireNumericValue(argv, ++i, arg), arg);
+        break;
+      case '--benchmark-seed':
+        options.benchmarkSeed = parseNonNegativeInt(requireNumericValue(argv, ++i, arg), arg);
+        break;
+      case '--benchmark-arm-cost':
+        options.benchmarkArmCost = parseNonNegativeFloat(requireNumericValue(argv, ++i, arg), arg);
+        break;
       case '--compare-rounds':
         options.compareRounds = true;
         break;
@@ -482,6 +494,10 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.init && options.command === undefined) options.command = 'init';
   if (options.command === 'init' && options.free === true && options.local === true) {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
+  }
+  const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined;
+  if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
+    throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');
   }
   return options;
 }

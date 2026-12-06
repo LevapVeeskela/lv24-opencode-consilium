@@ -6,6 +6,9 @@
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { createHash } from 'node:crypto';
+import type { ModelAttempt } from '../domain/types.js';
+import { redactDeep, redactHighConfidenceSecrets } from '../shared/redact.js';
 import { normalizeClaim } from '../domain/council/findings.js';
 import type { FindingSeverity } from '../domain/council/findings.js';
 import { matchFindings } from '../domain/eval/matcher.js';
@@ -518,3 +521,151 @@ function describeExpected(target: ExpectedFinding): string {
 function cell(value: string): string {
   return value.replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim();
 }
+
+
+export const BENCHMARK_ARMS = ['single-agent', 'council', 'debate'] as const;
+export type BenchmarkArm = typeof BENCHMARK_ARMS[number];
+export interface BenchmarkPlan {
+  model: string;
+  repeats: number;
+  seed: number;
+  deadlineMs: number;
+  armCost?: number;
+  maxCost?: number;
+}
+export interface BenchmarkOutput {
+  findings: EvalFixtureResult['findings'];
+  latencyMs: number;
+  attempts: ModelAttempt[];
+  error?: string;
+}
+export type BenchmarkRunner = (
+  fixture: Readonly<Pick<EvalFixture, 'name' | 'task' | 'diff'>>,
+  arm: BenchmarkArm,
+  plan: Readonly<BenchmarkPlan>
+) => Promise<BenchmarkOutput>;
+export interface BenchmarkRow {
+  fixture: string;
+  repeat: number;
+  arm: BenchmarkArm;
+  status: 'ok' | 'error' | 'skipped';
+  caught: number;
+  expected: number;
+  findings: number;
+  unexpected: number;
+  falsePositives: number;
+  latencyMs: number;
+  knownCost: number;
+  costComplete: boolean;
+  knownTokens: number;
+  tokensComplete: boolean;
+  attempts: ModelAttempt[];
+  error?: string;
+}
+
+/** Hash semantic fixtures, not machine-specific paths or line endings. */
+export function benchmarkDigest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function knownNonnegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0;
+}
+
+/** Paired, rotated arm order; failures and budget skips are explicit, never dropped. */
+export async function runBenchmark(fixtures: readonly EvalFixture[], plan: BenchmarkPlan, runner: BenchmarkRunner) {
+  if (!Number.isSafeInteger(plan.repeats) || plan.repeats < 1 || plan.repeats > 100 ||
+      !Number.isSafeInteger(plan.seed) || plan.seed < 0 ||
+      !Number.isSafeInteger(plan.deadlineMs) || plan.deadlineMs < 1 || plan.deadlineMs > 86400000 ||
+      !plan.model.includes('/') ||
+      (plan.armCost !== undefined && !knownNonnegative(plan.armCost)) ||
+      (plan.maxCost !== undefined && !knownNonnegative(plan.maxCost))) throw new Error('Invalid benchmark plan');
+  if (fixtures.length === 0 || new Set(fixtures.map(f => f.name)).size !== fixtures.length) {
+    throw new Error('Benchmark requires nonempty unique fixtures');
+  }
+  const snapshot = structuredClone(fixtures);
+  const settings = Object.freeze({ ...plan });
+  const corpusHash = benchmarkDigest(snapshot);
+  const rows: BenchmarkRow[] = [];
+  let spent = 0;
+  let stop: string | undefined;
+  for (let repeat = 0; repeat < plan.repeats; repeat++) {
+    for (let index = 0; index < snapshot.length; index++) {
+      const fixture = snapshot[index];
+      const offset = ((plan.seed % 3) + repeat + index) % 3;
+      for (let step = 0; step < 3; step++) {
+        const arm = BENCHMARK_ARMS[(offset + step) % 3];
+        if (plan.maxCost !== undefined && spent >= plan.maxCost) stop ??= 'total cost limit reached';
+        const row: BenchmarkRow = {
+          fixture: fixture.name, repeat, arm, status: stop ? 'skipped' : 'error',
+          caught: 0, expected: fixture.expected.mustFind.length, findings: 0, unexpected: 0,
+          falsePositives: 0, latencyMs: 0, knownCost: 0, costComplete: false,
+          knownTokens: 0, tokensComplete: false, attempts: []
+        };
+        if (stop) row.error = stop;
+        else {
+          try {
+            // Never expose ground-truth expectations to the runner.
+            const remaining = settings.maxCost === undefined ? undefined : Math.max(0, settings.maxCost - spent);
+            const effective = Object.freeze({ ...settings, armCost: remaining === undefined ? settings.armCost : Math.min(settings.armCost ?? remaining, remaining) });
+            const output = await runner(Object.freeze({ name: fixture.name, task: fixture.task, diff: fixture.diff }), arm, effective);
+            const match = matchFindings(output.findings, fixture.expected);
+            row.status = output.error ? 'error' : 'ok';
+            row.error = output.error;
+            row.caught = match.caught.length;
+            row.findings = output.findings.length;
+            row.unexpected = match.unexpected.length;
+            row.falsePositives = match.falsePositives.length;
+            row.latencyMs = output.latencyMs;
+            row.attempts = structuredClone(output.attempts);
+            row.costComplete = row.attempts.length > 0 && row.attempts.every(a => knownNonnegative(a.usage?.cost));
+            row.tokensComplete = row.attempts.length > 0 && row.attempts.every(a => knownNonnegative(a.usage?.inputTokens) && knownNonnegative(a.usage?.outputTokens));
+            for (const attempt of row.attempts) {
+              const u = attempt.usage;
+              if (knownNonnegative(u?.cost)) row.knownCost += u.cost;
+              if (knownNonnegative(u?.inputTokens)) row.knownTokens += u.inputTokens;
+              if (knownNonnegative(u?.outputTokens)) row.knownTokens += u.outputTokens;
+            }
+            spent += row.knownCost;
+          } catch (error) {
+            row.error = errorMessage(error);
+          }
+          // Missing spend telemetry is not free: a budgeted run stops conservatively.
+          if (plan.maxCost !== undefined && !row.costComplete) stop = 'incomplete cost telemetry';
+        }
+        rows.push(redactDeep(row, redactHighConfidenceSecrets));
+      }
+    }
+  }
+  const summaries = BENCHMARK_ARMS.map(arm => {
+    const cells = rows.filter(r => r.arm === arm);
+    const caught = cells.reduce((sum, r) => sum + r.caught, 0);
+    const expected = cells.reduce((sum, r) => sum + r.expected, 0);
+    const findings = cells.reduce((sum, r) => sum + r.findings, 0);
+    return { arm, planned: cells.length, ok: cells.filter(r => r.status === 'ok').length,
+      errors: cells.filter(r => r.status === 'error').length, skipped: cells.filter(r => r.status === 'skipped').length,
+      caught, expected, findings, recall: rateForBenchmark(caught, expected), precision: rateForBenchmark(caught, findings),
+      knownCost: cells.reduce((s,r)=>s+r.knownCost,0),
+      costComplete: cells.every(r=>r.costComplete), knownTokens: cells.reduce((s,r)=>s+r.knownTokens,0),
+      tokensComplete: cells.every(r=>r.tokensComplete),
+      p50LatencyMs: median(cells.filter(r=>r.status!=='skipped').map(r=>r.latencyMs)) };
+  });
+  const comparisons = (['council', 'debate'] as const).map(arm => {
+    const baseline = rows.filter(r=>r.arm==='single-agent');
+    const target = new Map(rows.filter(r=>r.arm===arm).map(r=>[JSON.stringify([r.fixture,r.repeat]),r]));
+    const deltas: number[] = [];
+    for (const base of baseline) {
+      const other = target.get(JSON.stringify([base.fixture,base.repeat]));
+      if (base.status !== 'ok' || other?.status !== 'ok') continue;
+      deltas.push(rateForBenchmark(other.caught,other.expected)-rateForBenchmark(base.caught,base.expected));
+    }
+    return { arm, pairedCompleted: deltas.length, planned: baseline.length,
+      meanRecallDelta: deltas.length ? deltas.reduce((a,b)=>a+b,0)/deltas.length : null,
+      wins: deltas.filter(d=>d>0).length, ties: deltas.filter(d=>d===0).length, losses: deltas.filter(d=>d<0).length };
+  });
+  return { schemaVersion: 1, scoringVersion: 'one-to-one-v1', corpusHash,
+    planHash: benchmarkDigest(settings), plan: settings, rows, summaries, comparisons,
+    complete: rows.every(r=>r.status==='ok'), knownCost: spent };
+}
+
+function rateForBenchmark(n: number, d: number): number { return d > 0 ? n/d : 0; }
