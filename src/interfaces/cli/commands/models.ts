@@ -6,6 +6,7 @@
 import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildModelIntelligence } from '../../../domain/models/intelligence.js';
+import { parseRoutingPolicy, recommendModel } from '../../../domain/models/router.js';
 import { isExplicitLocalModel } from '../../../infrastructure/local-models.js';
 import { UsageError } from '../args.js';
 import type { CLIOptions } from '../../../domain/types.js';
@@ -62,6 +63,21 @@ function commandIntelligence(options: CLIOptions,deps: ModelsCommandDependencies
     return JSON.parse(data.replace(/^\uFEFF/,''));
   });
   const registry=buildModelIntelligence(reports);
+  if(options.routePolicy!==undefined){
+    const path=resolve(cwd,options.routePolicy);
+    const info=statSync(path);
+    if(!info.isFile()||info.size>64*1024)throw new UsageError('Routing policy must be a regular JSON file up to 64 KiB');
+    const policy=parseRoutingPolicy(JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,'')));
+    const decision=recommendModel(registry,{...policy,localOnly:policy.localOnly||options.localOnly===true||options.local===true},isExplicitLocalModel);
+    if(options.json)console.log(JSON.stringify(decision,null,2));
+    else {
+      console.log('Advisory routing: '+decision.status+' · '+(decision.selectedModel??'no selection'));
+      console.log(decision.explanation);
+      console.log('Comparison cohorts: '+(decision.comparisonHashes.join(', ')||'none'));
+      for(const c of decision.candidates)console.log(c.model+' | '+(c.reasons.length?c.reasons.join(', '):'eligible · F1 '+c.metrics!.f1.toFixed(3)+' · worst ms '+c.metrics!.maxLatencyMs));
+    }
+    return decision.status==='recommended'?0:1;
+  }
   const profiles=(options.local||options.localOnly)?registry.profiles.filter(p=>isExplicitLocalModel(p.requestedModel)):registry.profiles;
   const visible=profiles.slice(0,options.limit??profiles.length);
   const reliability=options.reliability?(deps.loadReliabilityStore??loadReliability)(cwd):undefined;
@@ -87,6 +103,7 @@ export async function commandModels(
   deps: ModelsCommandDependencies = {}
 ): Promise<number> {
   if(options.intelligenceFiles !== undefined) return commandIntelligence(options,deps);
+  if(options.routePolicy!==undefined)throw new UsageError('--route-policy requires --intelligence');
   const cwd = deps.cwd ?? process.cwd();
   const fetchModels = deps.fetchModels ?? fetchFreeModels;
   const result = await fetchModels({

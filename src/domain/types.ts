@@ -579,6 +579,8 @@ export interface CLIOptions {
   reliability?: boolean;
   /** Explicit offline benchmark inputs for the intelligence registry. */
   intelligenceFiles?: string[];
+  /** Explicit JSON policy for advisory model routing. */
+  routePolicy?: string;
   /** Порог политики: завершиться с кодом 3 при находках не ниже уровня */
   failOn?: FailOnLevel;
   /** Не считать неполную проверку (сбой эксперта, ошибка разбора) провалом гейта */

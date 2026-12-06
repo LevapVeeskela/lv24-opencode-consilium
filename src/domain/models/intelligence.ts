@@ -4,7 +4,8 @@ import { isRecord } from '../../shared/record.js';
 
 const BASE = ['single-agent','council','debate'] as const;
 const EXTENDED = [...BASE,'skeptic-judge','revision-loop'] as const;
-type Arm = typeof EXTENDED[number];
+export type IntelligenceArm = typeof EXTENDED[number];
+type Arm = IntelligenceArm;
 type RuntimeTrust = 'injected' | 'runtime-reported' | 'unknown';
 const PHASES = ['expert','debate','skeptic','chair','judge','revision'] as const;
 type Phase = typeof PHASES[number];
@@ -37,7 +38,12 @@ export interface CompetencyEvidence {
   recall:number|null; precision:number|null;
   knownCost:number; knownTokens:number; costComplete:boolean; tokensComplete:boolean;
   meanLatencyMs:number|null;
+  maxLatencyMs:number|null;
+  maxKnownCost:number;
+  maxKnownTokens:number;
   matchingIdentityAttempts:number; mismatchingIdentityAttempts:number; unknownIdentityAttempts:number;
+  cellsWithoutAttempts:number;
+  missingRequestedModelAttempts:number;
   phases:Array<{phase:Phase;attempts:number;successes:number;meanLatencyMs:number|null}>;
 }
 export interface ModelStudy {
@@ -46,6 +52,9 @@ export interface ModelStudy {
   planHash:string;
   runtimeHash:string|null;
   runtimeTrust:RuntimeTrust;
+  /** Exact corpus, runtime and settings except requested model. */
+  comparisonHash:string;
+  distinctFixtures:number;
   schemaVersion:1|2;
   repeats:number;
   deadlineMs:number;
@@ -114,7 +123,9 @@ function summarize(arm:Arm,cells:Cell[],model:string):CompetencyEvidence{
     caught:sum('caught'),expected:sum('expected'),findings:sum('findings'),unexpected:sum('unexpected'),falsePositives:sum('falsePositives'),
     recall:rate(sum('caught'),sum('expected')),precision:rate(sum('caught'),sum('findings')),
     knownCost:sum('knownCost'),knownTokens:sum('knownTokens'),costComplete:cells.every(r=>r.costComplete),tokensComplete:cells.every(r=>r.tokensComplete),
-    meanLatencyMs:rate(dispatched.reduce((s,r)=>s+r.latencyMs,0),dispatched.length),matchingIdentityAttempts,mismatchingIdentityAttempts,unknownIdentityAttempts,
+    meanLatencyMs:rate(dispatched.reduce((s,r)=>s+r.latencyMs,0),dispatched.length),maxLatencyMs:dispatched.length?dispatched.reduce((m,r)=>Math.max(m,r.latencyMs),0):null,maxKnownCost:cells.reduce((m,r)=>Math.max(m,r.knownCost),0),maxKnownTokens:cells.reduce((m,r)=>Math.max(m,r.knownTokens),0),matchingIdentityAttempts,mismatchingIdentityAttempts,unknownIdentityAttempts,
+    cellsWithoutAttempts:cells.filter(c=>c.attempts.length===0).length,
+    missingRequestedModelAttempts:attempts.filter(a=>a.requestedModel===undefined).length,
     phases:PHASES.flatMap(phase=>{const a=attempts.filter(x=>x.phase===phase);return a.length?[{phase,attempts:a.length,successes:a.filter(x=>x.success).length,meanLatencyMs:rate(a.reduce((s,x)=>s+x.durationMs,0),a.length)}]:[];})};
 }
 
@@ -149,7 +160,9 @@ function parseStudy(value:unknown):{model:string;study:ModelStudy}{
   // content, not a proof of an independent trial or authentic provider telemetry.
   cells.sort((a,b)=>compare(a.fixture,b.fixture)||a.repeat-b.repeat||compare(a.arm,b.arm));
   const evidenceId=digest({corpusHash:v.corpusHash,planHash:v.planHash,runtimeHash,cells});
-  return {model:plan.model,study:{evidenceId,corpusHash:v.corpusHash,planHash:v.planHash,runtimeHash,runtimeTrust,schemaVersion:v.schemaVersion,repeats:plan.repeats,deadlineMs:plan.deadlineMs,complete:v.complete,evidence:arms.map(arm=>summarize(arm,cells.filter(c=>c.arm===arm),plan.model as string))}};
+  const comparablePlan=Object.fromEntries(Object.entries(plan).filter(([k])=>k!=='model').sort(([a],[b])=>compare(a,b)));
+  const comparisonHash=digest({corpusHash:v.corpusHash,schemaVersion:v.schemaVersion,runtimeHash,plan:comparablePlan});
+  return {model:plan.model,study:{evidenceId,corpusHash:v.corpusHash,planHash:v.planHash,runtimeHash,runtimeTrust,comparisonHash,distinctFixtures:expected.size,schemaVersion:v.schemaVersion,repeats:plan.repeats,deadlineMs:plan.deadlineMs,complete:v.complete,evidence:arms.map(arm=>summarize(arm,cells.filter(c=>c.arm===arm),plan.model as string))}};
 }
 
 /** Import explicitly supplied benchmark reports, no file access and no mutation. */

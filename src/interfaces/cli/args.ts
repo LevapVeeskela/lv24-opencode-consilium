@@ -332,6 +332,9 @@ export function parseArgs(argv: string[]): CLIOptions {
         options.context = mode;
         break;
       }
+      case '--route-policy':
+        options.routePolicy = requireValue(argv, ++i, arg);
+        break;
       case '--intelligence':
         (options.intelligenceFiles ??= []).push(requireValue(argv, ++i, arg));
         if (options.intelligenceFiles.length > 16) throw new UsageError('--intelligence supports at most 16 reports');
@@ -525,6 +528,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   }
   if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
   if (options.intelligenceFiles !== undefined && !options.help && !options.version && options.command !== 'models') throw new UsageError('--intelligence requires models');
+  if (options.routePolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length)) throw new UsageError('--route-policy requires models --intelligence <benchmark.json>');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');

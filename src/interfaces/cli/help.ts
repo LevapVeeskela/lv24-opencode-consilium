@@ -12,7 +12,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   consilium <задача> -              задача читается из stdin
   consilium init [--free | --local]
   consilium models [--available] [--local] [--probe-local] [--json] [--reliability]
-  consilium models --intelligence <benchmark.json> [--intelligence <file>] [--json]
+  consilium models --intelligence <benchmark.json> [--intelligence <file>] [--route-policy <policy.json>] [--json]
   consilium presets [--json]
   consilium doctor
   consilium mcp

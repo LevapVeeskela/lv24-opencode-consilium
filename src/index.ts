@@ -6,3 +6,4 @@ export * from './domain/council/skeptic.js';
 export * from './domain/council/judge.js';
 export * from './domain/council/revision.js';
 export * from './domain/models/intelligence.js';
+export * from './domain/models/router.js';

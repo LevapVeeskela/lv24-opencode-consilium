@@ -422,3 +422,36 @@ Profiles use the exact requested provider/model/variant ID. Each study retains i
 The optional reliability table is the existing project-local operational history, not a measure of reasoning quality. The local filter checks requested provider labels only, not the physical location of inference. The command rejects catalog/probe/verify options in intelligence mode. Inputs must be explicit regular JSON files, at most 32 MiB each and 64 MiB total. Plan/runtime hashes are checked against the supplied objects, but the registry does not authenticate the benchmark or prove that independent trials occurred. Review source files and do not import untrusted reports as production routing policy.
 
 The JSON output is an offline snapshot intended for later adaptive routing. No automatic model selection, persistent registry mutation, competency ranking across different corpora, or implicit import is enabled yet.
+
+
+## Advisory Adaptive Router
+
+Use the offline registry with an explicit JSON routing policy:
+
+```bash
+consilium models --intelligence benchmark-qwen.json --intelligence benchmark-glm.json --route-policy routing-policy.json --local-only --json
+```
+
+Example policy (replace the placeholder with the actual 64-character corpus SHA-256 from the registry; choose installed model IDs):
+
+```json
+{
+  "corpusHash": "<actual corpus SHA-256>",
+  "arm": "council",
+  "allowedModels": ["ollama/qwen", "ollama/glm"],
+  "objective": "cost",
+  "minRecall": 0.8,
+  "minPrecision": 0.8,
+  "minFixtures": 4,
+  "maxCostPerCell": 0.05,
+  "maxLatencyMs": 120000,
+  "localOnly": true,
+  "allowUnknownIdentity": false
+}
+```
+
+The objectives are quality (worst-study F1), cost, latency or tokens (minimize worst observed per-cell resource use, with quality as a tie-breaker). Resource objectives require explicit minimum recall and precision. Optional maxTokensPerCell limits observed tokens. Every comparable study of a candidate must satisfy the policy: the router rejects incomplete arms, missing attempts, missing requested model IDs, identity mismatches, undefined quality, and insufficient distinct fixtures (four by default, not four repeats of one fixture). Unknown observed identity is excluded unless explicitly allowed; that opt-in does not permit mismatches. Missing cost/token telemetry excludes candidates when the corresponding resource is constrained or optimized.
+
+A comparisonHash identifies a cohort with identical corpus, schema, runtime hash and plan settings except the requested model. When multiple cohorts exist the router abstains until the policy explicitly selects one of the returned comparisonHashes. This intentionally conservative rule can exclude valid experiments whose explicit configuration fingerprints differ. Test/injected and unknown runtime records are not eligible. The comparison is conditional on the supplied data; runtime reports and hashes do not authenticate the evidence. Repeated studies are not pooled or cherry-picked: all included studies must pass, and conservative worst observed metrics are reported. This is not a statistical confidence bound.
+
+The decision lists the selected model, evidence IDs, reasons for excluded candidates and comparison cohort. A recommendation exits 0; ambiguity or no eligible model exits 1. CLI --local or --local-only can tighten the policy, never relax it; provider labels do not establish network isolation. The explicit allowedModels list is a candidate allowlist, not a live availability check. The router does not read historical operational reliability into its quality score or infer task complexity automatically; the caller explicitly selects the relevant corpus and topology. It does not execute, switch, or install models, change configuration, or substitute a fallback. Observed resource maxima do not guarantee future budget or latency. Actual execution must still enforce the runtime's independent safety and budget controls.
