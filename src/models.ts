@@ -2,3 +2,4 @@
 // and src/infrastructure/models/sources.ts
 export * from './domain/models/models.js';
 export * from './infrastructure/models/sources.js';
+export * from './domain/models/intelligence.js';

@@ -3,6 +3,11 @@
  * @module lv24-opencode-consilium/cli/commands/models
  */
 
+import { readFileSync, statSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { buildModelIntelligence } from '../../../domain/models/intelligence.js';
+import { isExplicitLocalModel } from '../../../infrastructure/local-models.js';
+import { UsageError } from '../args.js';
 import type { CLIOptions } from '../../../domain/types.js';
 import { fetchFreeModels } from '../../../infrastructure/models/sources.js';
 import {
@@ -41,10 +46,47 @@ function reliabilityRows(store: ReliabilityStore): ReliabilityRow[] {
     .map(([model, entry]) => ({ model, ...entry }));
 }
 
+/** Explicit offline registry; never fetches a catalog or probes a provider. */
+function commandIntelligence(options: CLIOptions,deps: ModelsCommandDependencies): number {
+  if(options.verify||options.refresh||options.probeLocal||options.available) throw new UsageError('--intelligence cannot be combined with provider/catalog operations');
+  const cwd=deps.cwd??process.cwd();
+  const files=options.intelligenceFiles!;
+  if(files.length===0||files.length>16) throw new UsageError('--intelligence requires 1..16 benchmark files');
+  let total=0;
+  const reports=files.map(file=>{
+    const path=resolve(cwd,file);
+    const info=statSync(path);
+    total+=info.size;
+    if(!info.isFile()||info.size>32*1024*1024||total>64*1024*1024)throw new UsageError('Intelligence inputs must be regular files; max 32 MiB each, 64 MiB total');
+    const data=readFileSync(path,'utf8');
+    return JSON.parse(data.replace(/^\uFEFF/,''));
+  });
+  const registry=buildModelIntelligence(reports);
+  const profiles=(options.local||options.localOnly)?registry.profiles.filter(p=>isExplicitLocalModel(p.requestedModel)):registry.profiles;
+  const visible=profiles.slice(0,options.limit??profiles.length);
+  const reliability=options.reliability?(deps.loadReliabilityStore??loadReliability)(cwd):undefined;
+  const payload={...registry,profiles:visible,matchedProfiles:profiles.length,
+    ...(reliability===undefined?{}:{operationalReliability:reliabilityRows(reliability).filter(r=>visible.some(p=>p.requestedModel===r.model))})};
+  if(options.json){console.log(JSON.stringify(payload,null,2));return 0;}
+  console.log('Model intelligence: '+visible.length+' profiles; '+registry.uniqueReports+' unique reports; '+registry.duplicateReports+' duplicates.');
+  console.log('Reference scores are corpus/topology-specific; requested model identity is not independently verified.');
+  const pct=(v:number|null)=>v===null?'unknown':(v*100).toFixed(1)+'%';
+  for(const p of visible){
+    console.log('\n'+p.requestedModel);
+    for(const s of p.studies){
+      console.log('  corpus '+s.corpusHash.slice(0,12)+' · plan '+s.planHash.slice(0,12)+' · runtime '+(s.runtimeHash?.slice(0,12)??'unknown')+' · '+s.runtimeTrust+' · '+(s.complete?'complete':'incomplete'));
+      for(const a of s.evidence)console.log('  '+[a.arm,a.completed+'/'+a.planned+' OK','recall '+pct(a.recall),'precision '+pct(a.precision),'tokens '+a.knownTokens+(a.tokensComplete?'':' partial'),'USD '+a.knownCost.toFixed(4)+(a.costComplete?'':' partial'),'identity match/mismatch/unknown '+[a.matchingIdentityAttempts,a.mismatchingIdentityAttempts,a.unknownIdentityAttempts].join('/')].join(' | '));
+    }
+  }
+  if(reliability!==undefined){console.log('\nHistorical operational reliability (separate from quality):');console.log(formatReliabilityTable({version:1,models:Object.fromEntries(payload.operationalReliability!.map(({model,...entry})=>[model,entry]))}));}
+  return 0;
+}
+
 export async function commandModels(
   options: CLIOptions,
   deps: ModelsCommandDependencies = {}
 ): Promise<number> {
+  if(options.intelligenceFiles !== undefined) return commandIntelligence(options,deps);
   const cwd = deps.cwd ?? process.cwd();
   const fetchModels = deps.fetchModels ?? fetchFreeModels;
   const result = await fetchModels({

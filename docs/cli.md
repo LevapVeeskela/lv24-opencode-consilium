@@ -406,3 +406,19 @@ A candidate replaces the original only if the repeat judge recommends accept, ev
 ### Evidence reports
 
 The autonomous HTML report now includes a collapsible argument graph when `metadata.evidenceGraph` is present: claims, assertion-to-source relationships, requested/observed models, evidence status, exact objections, ambiguous and unresolved objections, excluded responses and truncation warnings. Skeptic and judge assessments are displayed alongside revision history (original answer and each candidate, selected round and missing original claim IDs). It uses no scripts or external resources, escapes displayed strings and bounds the archived projection. It is an audit view, not a proof of correctness. Older reports without these metadata fields retain the previous layout. Raw artifacts and JSON remain the authoritative source for full text and attempt history.
+
+
+## Offline Model Intelligence Registry
+
+`models --intelligence <benchmark.json>` builds a versioned evidence registry from explicitly supplied fixed-model benchmark reports (schemas 1 and 2). Repeat the flag for up to 16 reports. The command does not download catalogs, probe endpoints, execute models or change the configured council.
+
+```bash
+consilium models --intelligence benchmark-qwen.json --intelligence benchmark-glm.json --json > model-intelligence.json
+consilium models --intelligence benchmark-qwen.json --local --reliability
+```
+
+Profiles use the exact requested provider/model/variant ID. Each study retains its corpus, plan, runtime and evidence hashes, schema version, completion status and separate topology statistics. Quality metrics are recomputed from validated paired rows; reported summary fields are not used. Missing denominators produce null, rather than a fictitious zero quality score. Errors and skips remain in planned counts. The registry also exposes known token/cost totals and their completeness, phase-level operational outcomes, and counts of matching, mismatching and unknown model identity telemetry. A missing variant identifier is unknown; neither matching telemetry nor a runtime-reported flag proves the actual model weights. Injected test runs and absent runtime metadata are explicitly marked. Identical projected evidence (including reordered copies of the rows) is deduplicated; different studies remain separate, not automatically pooled.
+
+The optional reliability table is the existing project-local operational history, not a measure of reasoning quality. The local filter checks requested provider labels only, not the physical location of inference. The command rejects catalog/probe/verify options in intelligence mode. Inputs must be explicit regular JSON files, at most 32 MiB each and 64 MiB total. Plan/runtime hashes are checked against the supplied objects, but the registry does not authenticate the benchmark or prove that independent trials occurred. Review source files and do not import untrusted reports as production routing policy.
+
+The JSON output is an offline snapshot intended for later adaptive routing. No automatic model selection, persistent registry mutation, competency ranking across different corpora, or implicit import is enabled yet.

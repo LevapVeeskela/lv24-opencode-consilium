@@ -577,6 +577,8 @@ export interface CLIOptions {
   context?: 'off' | 'auto';
   /** Показать статистику надёжности моделей */
   reliability?: boolean;
+  /** Explicit offline benchmark inputs for the intelligence registry. */
+  intelligenceFiles?: string[];
   /** Порог политики: завершиться с кодом 3 при находках не ниже уровня */
   failOn?: FailOnLevel;
   /** Не считать неполную проверку (сбой эксперта, ошибка разбора) провалом гейта */
