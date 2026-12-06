@@ -45,6 +45,10 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
 
   --expert-timeout <мс>   Таймаут экспертов (по умолчанию: 300000)
   --chair-timeout <мс>    Таймаут председателя (по умолчанию: 600000)
+  relay-review            Явное внешнее ревью через LV24 Agent Bus
+  --relay-command <path>  Абсолютный путь к доверенному relay-mcp executable
+  --relay-arg <arg>       Аргумент relay-mcp (повторяемый)
+  --relay-reviewer <id>   Метка независимого reviewer
   --benchmark <model>     Eval: Single Agent / Council / Debate, фиксированная модель
   --benchmark-repeats <n>  Eval: число повторов (1–100)
   --benchmark-seed <n>     Eval: порядок парных прогонов

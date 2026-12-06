@@ -1,0 +1,63 @@
+import { spawn } from 'node:child_process';
+import { isAbsolute } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
+import { isRecord } from '../../shared/record.js';
+import type { RelayTransport } from '../../application/relay-review.js';
+import { buildSpawnSpec } from './spawn.js';
+
+/** Explicitly configured local relay-mcp executable; no gateway credentials. */
+export function createRelayStdioTransport(command: string, args: readonly string[] = []): RelayTransport {
+  if (!isAbsolute(command) || args.length > 16 || args.some(a=>a.length>4096)) throw new Error('Relay requires an explicit absolute executable path and bounded arguments');
+  const spec = buildSpawnSpec(command,[...args]);
+  return (tool, input, timeoutMs) => new Promise((resolve,reject)=>{
+    const child = spawn(spec.command,spec.args,{stdio:['pipe','pipe','ignore'],windowsHide:true,shell:false,windowsVerbatimArguments:spec.windowsVerbatimArguments});
+    const decoder = new StringDecoder('utf8');
+    let buffer = '', bytes = 0, phase = 0, settled = false;
+    const finish = (error?: Error, value?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdin.destroy();
+      child.stdout.destroy();
+      child.kill();
+      if(error) reject(error); else resolve(value);
+    };
+    const timer = setTimeout(()=>finish(new Error('Relay stdio request timed out')),Math.max(1,Math.min(timeoutMs,25000)));
+    const send = (value: unknown) => child.stdin.write(JSON.stringify(value)+'\n');
+    child.on('error',()=>finish(new Error('Relay executable could not be started')));
+    child.stdin.on('error',()=>finish(new Error('Relay stdin failed')));
+    child.stdout.on('error',()=>finish(new Error('Relay stdout failed')));
+    child.on('close',()=>finish(new Error('Relay executable closed before response')));
+    child.stdout.on('data',(chunk: Buffer)=>{
+      if(settled) return;
+      bytes += chunk.length;
+      if(bytes>1024*1024) {finish(new Error('Relay response exceeds limit'));return;}
+      buffer += decoder.write(chunk);
+      for (;;) {
+        const end = buffer.indexOf('\n');
+        if(end<0) break;
+        const line=buffer.slice(0,end).trim(); buffer=buffer.slice(end+1);
+        if(!line) continue;
+        try {
+          const response: unknown = JSON.parse(line);
+          if(!isRecord(response) || response.jsonrpc!=='2.0') throw new Error('protocol');
+          if(response.id===undefined) continue;
+          if(response.error!==undefined || !isRecord(response.result)) throw new Error('RPC failure');
+          if(phase===0 && response.id===1) {
+            if(response.result.protocolVersion!=='2024-11-05') throw new Error('protocol version');
+            phase=1;
+            send({jsonrpc:'2.0',method:'notifications/initialized'});
+            send({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:tool,arguments:input}});
+          } else if(phase===1 && response.id===2) {
+            const result=response.result;
+            if(result.isError===true) throw new Error('tool failed');
+            if(!Array.isArray(result.content)||result.content.length!==1||!isRecord(result.content[0])||typeof result.content[0].text!=='string') throw new Error('tool content');
+            finish(undefined,JSON.parse(result.content[0].text));
+            return;
+          } else throw new Error('unexpected response ID');
+        } catch {finish(new Error('Relay MCP protocol/tool failure'));return;}
+      }
+    });
+    send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'lv24-opencode-consilium',version:'1'}}});
+  });
+}

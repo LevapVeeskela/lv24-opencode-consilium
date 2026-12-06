@@ -21,6 +21,7 @@ import { commandWatch } from './commands/watch.js';
 import { commandHooks } from './commands/hooks.js';
 import { commandBaseline } from './commands/baseline.js';
 import { commandEval } from './commands/eval.js';
+import { commandRelayReview } from './commands/relay-review.js';
 import { commandHistory, commandStats } from './commands/history.js';
 import { commandPresets } from './commands/presets.js';
 import { commandAudit } from './commands/audit.js';
@@ -80,6 +81,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await commandHooks(options);
       case 'baseline':
         return await commandBaseline(options);
+      case 'relay-review':
+        return await commandRelayReview(options);
       case 'eval':
         return await commandEval(options);
       case 'history':

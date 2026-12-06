@@ -419,6 +419,7 @@ export interface CLIOptions {
     | 'hooks'
     | 'baseline'
     | 'eval'
+    | 'relay-review'
     | 'history'
     | 'stats'
     | 'presets'
@@ -511,6 +512,9 @@ export interface CLIOptions {
   benchmarkRepeats?: number;
   benchmarkSeed?: number;
   benchmarkArmCost?: number;
+  relayCommand?: string;
+  relayArgs?: string[];
+  relayReviewer?: string;
   /** Git ref, с которого начинается аудит изменений */
   since?: string;
   /** Разрешить только локальные модели */

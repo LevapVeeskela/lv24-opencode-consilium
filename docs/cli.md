@@ -352,3 +352,18 @@ The prompt goes to the child's **stdin** (UTF-8), so arbitrary task text is safe
 `--run-deadline <ms>` (`runDeadlineMs` in config/API, `run_deadline_ms` in MCP run/replay) starts counting at run entry and cancels OpenCode subprocesses when the total budget expires. Completed experts remain available, the chair is skipped or cancelled, and the result fails with `DEADLINE` and `metadata.runDeadline`. An expert-phase deadline cannot reset an expired total deadline. Cooperative shutdown, synchronous preparation, arbitrary plugin/hook code and file persistence can take additional time; this is not a hard OS-level wall-clock kill guarantee.
 
 `metadata.modelAttempts` records dispatch order, phase, agent, retry index, requested model, duration, outcome and available usage for each attempted call. `observedModels` is populated only from assistant-message model identifiers emitted by OpenCode; absent telemetry stays unknown. The legacy `model` field is the requested model, not independently verified identity. The ledger does not prove what an upstream proxy actually executed. Budget-skipped calls are not provider attempts.
+
+
+## Independent review through LV24 Agent Bus
+
+The optional `relay-review` command sends **only the explicitly selected text file** through the installed LV24-RDC relay MCP stdio helper. There is no automatic upload of council prompts, repository files, findings, or artifacts. It refuses `localOnly` (including a configured local-only policy). Review the file before sending: secret redaction is best-effort, not a confidentiality guarantee.
+
+```powershell
+node bin/cli.js relay-review --relay-command "C:\path\to\lv24-relay-mcp.cmd" --relay-reviewer local:codex --task-file review.txt --run-deadline 120000
+```
+
+Use the absolute path of the trusted installed helper (on POSIX, the executable `lv24-relay-mcp`). Alternatively specify a trusted absolute Node executable with repeated `--relay-arg` values for the device-agent CLI script and `relay-mcp`. The helper must have access to the running, enrolled device-agent. Consilium does not acquire or store gateway credentials.
+
+The command creates a short-lived thread (six turns), posts a `review` request from `local:consilium`, polls for a `review` or `result` addressed back to that label, and accepts only the requested reviewer label and matching `replyTo` ID. It attempts to close the thread even on failure. A returned JSON result includes thread/request/reply IDs, the review text, status and cleanup status. Noncompleted review or unconfirmed cleanup exits nonzero. On an ambiguous transport failure, a thread may remain until TTL; check the Agent Bus monitor rather than replaying writes automatically.
+
+The receiving agent must already be running or be separately dispatched, read the thread and reply with the exact request message ID. This command does not start remote models or execute instructions in replies. Participant labels are routing labels, not cryptographic proof of agent identity. Gateway authentication, account isolation and redaction are provided by LV24-RDC. The helper starts a fresh bounded stdio process for each RPC; polling is bounded by the configured deadline, with a separate five-second cleanup allowance.

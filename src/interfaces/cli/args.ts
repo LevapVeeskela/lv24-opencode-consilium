@@ -19,6 +19,7 @@ export const COMMANDS = new Set([
   'hooks',
   'baseline',
   'eval',
+  'relay-review',
   'history',
   'stats',
   'presets',
@@ -35,6 +36,7 @@ const COMMANDS_WITH_POSITIONAL_ARGS = new Set(['run', 'watch', 'hooks', 'baselin
 const START_ONLY_COMMANDS = new Set([
   'baseline',
   'eval',
+  'relay-review',
   'history',
   'stats',
   'presets',
@@ -179,6 +181,15 @@ export function parseArgs(argv: string[]): CLIOptions {
         options.rounds = value === '2' ? 2 : 1;
         break;
       }
+      case '--relay-command':
+        options.relayCommand = requireValue(argv, ++i, arg);
+        break;
+      case '--relay-arg':
+        (options.relayArgs ??= []).push(requireValue(argv, ++i, arg));
+        break;
+      case '--relay-reviewer':
+        options.relayReviewer = requireValue(argv, ++i, arg);
+        break;
       case '--benchmark':
         options.benchmarkModel = requireValue(argv, ++i, arg);
         break;
@@ -495,6 +506,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.command === 'init' && options.free === true && options.local === true) {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
   }
+  if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');
