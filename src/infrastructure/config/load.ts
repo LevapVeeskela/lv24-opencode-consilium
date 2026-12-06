@@ -314,6 +314,9 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     warnings.push('maxCost должен быть числом >= 0 (USD).');
   }
 
+  if (config.skepticModel !== undefined && (typeof config.skepticModel !== 'string' || !isValidModelId(config.skepticModel) || !config.skepticModel.includes('/'))) {
+    warnings.push('skepticModel requires explicit provider/model.');
+  }
   if (config.findings !== undefined && typeof config.findings !== 'boolean') {
     warnings.push('findings должен быть boolean.');
   }
@@ -440,7 +443,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];

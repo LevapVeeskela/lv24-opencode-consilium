@@ -89,6 +89,9 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'Collect structured findings (severity, category, file, line, claim, evidence, confidence) into metadata.findings.'
         },
+        skeptic_model: {
+          type: 'string', description: 'Optional explicit provider/model for skeptical review; requires findings and read_only.'
+        },
         smart_experts: {
           type: 'boolean',
           description: 'Pick 2-3 relevant experts for the task instead of running all enabled experts.'
