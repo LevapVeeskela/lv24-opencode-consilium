@@ -12,6 +12,7 @@ import { isTrustedProjectConfig } from '../config/load.js';
 import { createEventDecoder, type ParsedStream, type StreamError } from './stream.js';
 import { buildRunArgs, validateWindowsArg } from './args.js';
 import { isExplicitLocalModel } from '../local-models.js';
+import { assertExecutionPolicy } from './project-config-risk.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../../shared/redact.js';
 export { UnsafeWindowsArgumentError, validateWindowsArg } from './args.js';
 import {
@@ -507,6 +508,7 @@ export async function runAgentProcess(options: ProcessCallOptions): Promise<Agen
     }
   }
 
+  assertExecutionPolicy(options.config, resolveCwd(options.config, options.cwdOverride));
   const outcome = await executeOpenCode({
     opencodePath: resolveOpenCodePath(options.config),
     args,

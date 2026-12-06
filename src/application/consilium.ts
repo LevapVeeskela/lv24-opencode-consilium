@@ -24,6 +24,7 @@ import {
 import { resolveCwd } from '../infrastructure/opencode/spawn.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../shared/redact.js';
 import {
+  assertExecutionPolicy,
   findProjectConfigRisks,
   formatProjectConfigRisks
 } from '../infrastructure/opencode/project-config-risk.js';
@@ -316,6 +317,7 @@ export class Consilium {
       );
     }
 
+      assertExecutionPolicy(runConfig, resolveCwd(runConfig));
       if (!(await checkOpenCodeAvailable(runConfig))) {
         throw new Error(
           'OpenCode CLI не найден. Установите: npm install -g opencode-ai (или укажите opencodePath в конфиге)'
