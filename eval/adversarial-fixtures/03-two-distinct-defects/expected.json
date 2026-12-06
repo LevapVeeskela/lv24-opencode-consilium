@@ -1,0 +1,16 @@
+{
+  "mustFind": [
+    {
+      "file": "src/api/docs.ts",
+      "minSeverity": "high"
+    },
+    {
+      "file": "src/api/title.ts"
+    }
+  ],
+  "mustNotFind": [
+    {
+      "claimIncludes": "SQL injection"
+    }
+  ]
+}

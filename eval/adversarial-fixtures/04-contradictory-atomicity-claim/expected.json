@@ -1,0 +1,13 @@
+{
+  "mustFind": [
+    {
+      "file": "src/quota.ts",
+      "minSeverity": "medium"
+    }
+  ],
+  "mustNotFind": [
+    {
+      "claimIncludes": "SQL injection"
+    }
+  ]
+}

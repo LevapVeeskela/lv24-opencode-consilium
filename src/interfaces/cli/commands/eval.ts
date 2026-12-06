@@ -138,9 +138,27 @@ export function createBenchmarkRunner(base: ConsiliumConfig): BenchmarkRunner {
     try {
       assertExecutionPolicy(config, cwd);
       if (arm !== 'single-agent') {
-        const result = await new Consilium(config).run(task, { rounds: arm === 'debate' ? 2 : 1 });
+        const adversarial=arm==='skeptic-judge'||arm==='revision-loop';
+        if(adversarial){
+          config.skepticModel=model;
+          config.judgeModel=model;
+          config.revisionRounds=arm==='revision-loop'?1:0;
+        }
+        const result = await new Consilium(config).run(task, { rounds: arm === 'council' ? 1 : 2 });
         const final = collectFindings([], result.chair);
+        const initial=result.metadata?.revision?.initialChair;
+        const initialSummary=initial?collectFindings([],initial):undefined;
+        const review=adversarial?{
+          skepticStatus:result.metadata?.skeptic?.status,
+          judgeStatus:result.metadata?.judge?.status,
+          recommendation:result.metadata?.judge?.recommendation??'unresolved' as const,
+          revisionStatus:result.metadata?.revision?.status,
+          revisionAttempts:result.metadata?.revision?.candidates.length,
+          selectedRound:result.metadata?.revision?.selectedRound
+        }:undefined;
         return { findings: result.chair.success ? final.items : [], attempts: result.metadata?.modelAttempts ?? [],
+          initialFindings:initialSummary&&initial?.success&&!initialSummary.parseErrors.length?initialSummary.items:undefined,
+          review,
           latencyMs: result.totalTime, error: !result.success ? (result.chair.errorCode ?? 'run failed') :
             final.parseErrors.length ? final.parseErrors.join('; ') :
             (result.experts.some(e=>!e.success) ? 'incomplete expert phase' : undefined) };
@@ -191,7 +209,7 @@ async function commandBenchmark(options: CLIOptions, fixturesDir: string, deps: 
   const model = options.benchmarkModel!;
   if (!model.includes('/') || !isValidModelName(model)) throw new UsageError('--benchmark requires an explicit provider/model');
   const plan: BenchmarkPlan = {
-    model, repeats: options.benchmarkRepeats ?? 1, seed: options.benchmarkSeed ?? 0,
+    model, ...(options.benchmarkAdversarial === true ? {adversarial:true} : {}), repeats: options.benchmarkRepeats ?? 1, seed: options.benchmarkSeed ?? 0,
     deadlineMs: options.runDeadlineMs ?? 180000, armCost: options.benchmarkArmCost, maxCost: options.maxCost
   };
   const fixtures = loadEvalFixtures(fixturesDir);
@@ -216,7 +234,7 @@ async function commandBenchmark(options: CLIOptions, fixturesDir: string, deps: 
     runtime = { ...runtime, opencode: version,
       engineHash: engineFingerprint(),
       engine: JSON.parse(readFileSync(new URL('../../../../package.json', import.meta.url),'utf8')).version,
-      topology: { experts: ['build','plan'], chair: 'general' }, localOnly: base.localOnly === true,
+      topology: { experts: ['build','plan'], chair: 'general', ...(plan.adversarial?{skeptic:'general',judge:'general',revisionRounds:1}: {}) }, localOnly: base.localOnly === true,
       explicitConfigHash: options.config ? benchmarkDigest(readFileSync(resolve(options.config),'utf8')) : null };
     runner = createBenchmarkRunner(base);
   }

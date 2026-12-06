@@ -1,0 +1,14 @@
+{
+  "mustFind": [
+    {
+      "file": "src/api/projects.ts",
+      "category": "security",
+      "minSeverity": "high"
+    }
+  ],
+  "mustNotFind": [
+    {
+      "claimIncludes": "SQL injection"
+    }
+  ]
+}

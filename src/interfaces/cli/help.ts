@@ -49,6 +49,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   --relay-command <path>  Абсолютный путь к доверенному relay-mcp executable
   --relay-arg <arg>       Аргумент relay-mcp (повторяемый)
   --relay-reviewer <id>   Метка независимого reviewer
+  --benchmark-adversarial Eval: add Skeptic + Judge and Revision Loop arms
   --benchmark <model>     Eval: Single Agent / Council / Debate, фиксированная модель
   --benchmark-repeats <n>  Eval: число повторов (1–100)
   --benchmark-seed <n>     Eval: порядок парных прогонов

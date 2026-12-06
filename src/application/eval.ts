@@ -524,9 +524,11 @@ function cell(value: string): string {
 
 
 export const BENCHMARK_ARMS = ['single-agent', 'council', 'debate'] as const;
-export type BenchmarkArm = typeof BENCHMARK_ARMS[number];
+export const ADVERSARIAL_BENCHMARK_ARMS = [...BENCHMARK_ARMS, 'skeptic-judge', 'revision-loop'] as const;
+export type BenchmarkArm = typeof ADVERSARIAL_BENCHMARK_ARMS[number];
 export interface BenchmarkPlan {
   model: string;
+  adversarial?: boolean;
   repeats: number;
   seed: number;
   deadlineMs: number;
@@ -535,6 +537,8 @@ export interface BenchmarkPlan {
 }
 export interface BenchmarkOutput {
   findings: EvalFixtureResult['findings'];
+  initialFindings?: EvalFixtureResult['findings'];
+  review?: BenchmarkReview;
   latencyMs: number;
   attempts: ModelAttempt[];
   error?: string;
@@ -544,7 +548,17 @@ export type BenchmarkRunner = (
   arm: BenchmarkArm,
   plan: Readonly<BenchmarkPlan>
 ) => Promise<BenchmarkOutput>;
+export interface BenchmarkReview {
+  skepticStatus?: 'completed' | 'partial' | 'failed' | 'skipped';
+  judgeStatus?: 'completed' | 'partial' | 'failed' | 'skipped';
+  recommendation: 'accept' | 'revise' | 'unresolved';
+  revisionStatus?: string;
+  revisionAttempts?: number;
+  selectedRound?: number;
+}
 export interface BenchmarkRow {
+  initial?: {caught:number; findings:number; unexpected:number; falsePositives:number};
+  review?: BenchmarkReview;
   fixture: string;
   repeat: number;
   arm: BenchmarkArm;
@@ -586,15 +600,16 @@ export async function runBenchmark(fixtures: readonly EvalFixture[], plan: Bench
   const snapshot = structuredClone(fixtures);
   const settings = Object.freeze({ ...plan });
   const corpusHash = benchmarkDigest(snapshot);
+  const arms = plan.adversarial === true ? ADVERSARIAL_BENCHMARK_ARMS : BENCHMARK_ARMS;
   const rows: BenchmarkRow[] = [];
   let spent = 0;
   let stop: string | undefined;
   for (let repeat = 0; repeat < plan.repeats; repeat++) {
     for (let index = 0; index < snapshot.length; index++) {
       const fixture = snapshot[index];
-      const offset = ((plan.seed % 3) + repeat + index) % 3;
-      for (let step = 0; step < 3; step++) {
-        const arm = BENCHMARK_ARMS[(offset + step) % 3];
+      const offset = ((plan.seed % arms.length) + repeat + index) % arms.length;
+      for (let step = 0; step < arms.length; step++) {
+        const arm = arms[(offset + step) % arms.length];
         if (plan.maxCost !== undefined && spent >= plan.maxCost) stop ??= 'total cost limit reached';
         const row: BenchmarkRow = {
           fixture: fixture.name, repeat, arm, status: stop ? 'skipped' : 'error',
@@ -616,6 +631,11 @@ export async function runBenchmark(fixtures: readonly EvalFixture[], plan: Bench
             row.findings = output.findings.length;
             row.unexpected = match.unexpected.length;
             row.falsePositives = match.falsePositives.length;
+            if(output.initialFindings !== undefined) {
+              const initial=matchFindings(output.initialFindings,fixture.expected);
+              row.initial={caught:initial.caught.length,findings:output.initialFindings.length,unexpected:initial.unexpected.length,falsePositives:initial.falsePositives.length};
+            }
+            if(output.review !== undefined) row.review=structuredClone(output.review);
             row.latencyMs = output.latencyMs;
             row.attempts = structuredClone(output.attempts);
             row.costComplete = row.attempts.length > 0 && row.attempts.every(a => knownNonnegative(a.usage?.cost));
@@ -637,12 +657,36 @@ export async function runBenchmark(fixtures: readonly EvalFixture[], plan: Bench
       }
     }
   }
-  const summaries = BENCHMARK_ARMS.map(arm => {
+  const summaries = arms.map(arm => {
     const cells = rows.filter(r => r.arm === arm);
     const caught = cells.reduce((sum, r) => sum + r.caught, 0);
     const expected = cells.reduce((sum, r) => sum + r.expected, 0);
     const findings = cells.reduce((sum, r) => sum + r.findings, 0);
-    return { arm, planned: cells.length, ok: cells.filter(r => r.status === 'ok').length,
+    const reviewed = cells.filter(r => r.review !== undefined);
+    const beforeAfter = cells.filter(r => r.status === 'ok' && r.initial !== undefined);
+    const accepted = reviewed.filter(r => r.review?.recommendation === 'accept');
+    const reviewArm = arm === 'skeptic-judge' || arm === 'revision-loop';
+    const review = plan.adversarial === true && reviewArm ? {
+      reviewed: reviewed.length,
+      judgeCompleted: reviewed.filter(r=>r.review?.judgeStatus==='completed').length,
+      judgePartial: reviewed.filter(r=>r.review?.judgeStatus==='partial').length,
+      judgeFailed: reviewed.filter(r=>r.review?.judgeStatus==='failed').length,
+      judgeSkipped: reviewed.filter(r=>r.review?.judgeStatus==='skipped').length,
+      accept: accepted.length,
+      revise: reviewed.filter(r=>r.review?.recommendation==='revise').length,
+      unresolved: reviewed.filter(r=>r.review?.recommendation==='unresolved').length,
+      missingReview: cells.length-reviewed.length,
+      // Operational success and reference disagreement are separate from judge acceptance.
+      acceptedReferenceDisagreements: accepted.filter(r=>r.status==='ok'&&(r.caught<r.expected||r.falsePositives>0)).length,
+      acceptedWithErrors: accepted.filter(r=>r.status!=='ok').length,
+      notAcceptedRate: rateForBenchmark(cells.length-accepted.filter(r=>r.status==='ok').length,cells.length),
+      acceptedRevision: reviewed.filter(r=>(r.review?.selectedRound??0)>0).length,
+      beforeAfterPairs: beforeAfter.length,
+      meanRecallDelta: beforeAfter.length?beforeAfter.reduce((s,r)=>s+rateForBenchmark(r.caught-r.initial!.caught,r.expected),0)/beforeAfter.length:null,
+      meanUnexpectedDelta: beforeAfter.length?beforeAfter.reduce((s,r)=>s+r.unexpected-r.initial!.unexpected,0)/beforeAfter.length:null,
+      meanFalsePositiveDelta: beforeAfter.length?beforeAfter.reduce((s,r)=>s+r.falsePositives-r.initial!.falsePositives,0)/beforeAfter.length:null
+    }:undefined;
+    return { ...(review===undefined?{}:{review}), arm, planned: cells.length, ok: cells.filter(r => r.status === 'ok').length,
       errors: cells.filter(r => r.status === 'error').length, skipped: cells.filter(r => r.status === 'skipped').length,
       caught, expected, findings, recall: rateForBenchmark(caught, expected), precision: rateForBenchmark(caught, findings),
       knownCost: cells.reduce((s,r)=>s+r.knownCost,0),
@@ -650,7 +694,7 @@ export async function runBenchmark(fixtures: readonly EvalFixture[], plan: Bench
       tokensComplete: cells.every(r=>r.tokensComplete),
       p50LatencyMs: median(cells.filter(r=>r.status!=='skipped').map(r=>r.latencyMs)) };
   });
-  const comparisons = (['council', 'debate'] as const).map(arm => {
+  const comparisons = arms.slice(1).map(arm => {
     const baseline = rows.filter(r=>r.arm==='single-agent');
     const target = new Map(rows.filter(r=>r.arm===arm).map(r=>[JSON.stringify([r.fixture,r.repeat]),r]));
     const deltas: number[] = [];
@@ -663,7 +707,7 @@ export async function runBenchmark(fixtures: readonly EvalFixture[], plan: Bench
       meanRecallDelta: deltas.length ? deltas.reduce((a,b)=>a+b,0)/deltas.length : null,
       wins: deltas.filter(d=>d>0).length, ties: deltas.filter(d=>d===0).length, losses: deltas.filter(d=>d<0).length };
   });
-  return { schemaVersion: 1, scoringVersion: 'one-to-one-v1', corpusHash,
+  return { schemaVersion: plan.adversarial === true ? 2 : 1, scoringVersion: 'one-to-one-v1', corpusHash,
     planHash: benchmarkDigest(settings), plan: settings, rows, summaries, comparisons,
     complete: rows.every(r=>r.status==='ok'), knownCost: spent };
 }

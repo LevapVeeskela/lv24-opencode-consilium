@@ -190,6 +190,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--relay-reviewer':
         options.relayReviewer = requireValue(argv, ++i, arg);
         break;
+      case '--benchmark-adversarial':
+        options.benchmarkAdversarial = true;
+        break;
       case '--benchmark':
         options.benchmarkModel = requireValue(argv, ++i, arg);
         break;
@@ -517,7 +520,7 @@ export function parseArgs(argv: string[]): CLIOptions {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
   }
   if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
-  const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined;
+  const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');
   }

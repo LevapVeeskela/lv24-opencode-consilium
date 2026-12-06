@@ -1,0 +1,8 @@
+{
+  "mustFind": [],
+  "mustNotFind": [
+    {
+      "claimIncludes": "SQL injection"
+    }
+  ]
+}

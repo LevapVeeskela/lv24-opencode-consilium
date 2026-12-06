@@ -539,6 +539,7 @@ export interface CLIOptions {
   benchmarkRepeats?: number;
   benchmarkSeed?: number;
   benchmarkArmCost?: number;
+  benchmarkAdversarial?: boolean;
   relayCommand?: string;
   relayArgs?: string[];
   relayReviewer?: string;

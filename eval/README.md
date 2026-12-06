@@ -172,6 +172,28 @@ Choose an installed, explicit model ID. All roles use that same model: Single Ag
 
 Output is versioned JSON with corpus/plan/runtime hashes, engine build fingerprint, OpenCode version, explicit config fingerprint where provided, paired rows, final-answer recall and precision, known spend and input/output token totals, telemetry completeness, latency and model-attempt history. Skips and errors remain in planned denominators. Paired recall deltas use only successful pairs and explicitly report coverage. Incomplete experiments exit 1. The 22-fixture corpus is a smoke set, not an adequately powered efficacy study. This is a fixed-model topology comparison with equal deadline and optional cost ceilings, **not compute-matched evidence**: nominal call counts are 1/3/5 and actual tokens differ. Do not claim statistical superiority from the descriptive paired deltas. Record hardware, provider settings, model weights/revision and sampling parameters separately; runtime metadata does not verify these. The legacy report generator does not yet ingest the new schema.
 
+## Adversarial five-arm benchmark
+
+Add `--benchmark-adversarial` to the existing fixed-model benchmark to compare five paired architectures. The original three-arm mode and its schema version 1 remain the default.
+
+| Arm | Expert rounds | Skeptic + judge | Revision | Nominal model calls |
+|---|---:|---|---|---:|
+| single-agent | 1 agent | No | No | 1 |
+| council | 1 | No | No | 3 |
+| debate | 2 | No | No | 5 |
+| skeptic-judge | 2 | Yes | No | Up to 7 |
+| revision-loop | 2 | Yes | 1 if requested | Up to 9 |
+
+All roles request the same explicit model. The extra arms isolate the effect of topology, not model diversity. Reviewer phases can be skipped if there are no claims, a failed earlier phase, or exhausted budget/deadline. Judge acceptance is not a ground-truth label. Schema version 2 adds review status, recommendation, revision history counters and initial chair scores. It reports accepted-reference disagreements (accepted successful cells with a missed expected or explicitly prohibited finding), acceptance on erroneous cells, missing reviews, and the fraction of planned cells not both operationally successful and accepted. Pre/post-revision deltas compare only successful cells with a parseable initial answer; unaccepted revisions retain their initial answer and are included as zero-change pairs. Recall for fixtures with no expected positive findings is zero by convention; use their false-positive counts, not recall, to assess them.
+
+Run on the original 22-case corpus by default, or select the separate four-case synthetic adversarial smoke corpus:
+
+```bash
+node bin/cli.js eval --benchmark ollama/qwen --benchmark-adversarial --fixtures eval/adversarial-fixtures --local-only --benchmark-repeats 3 --run-deadline 180000 > adversarial.json
+```
+
+The separate corpus covers misleading review comments, a false SQL-injection allegation against parameterized SQL (negative-only control), two distinct defects, and an incorrect atomicity argument. It contains four expected positive defects across four tasks, with explicit negative expectations. These are authored diagnostic cases, not a held-out or independently annotated research dataset; matching criteria remain heuristic. At three repeats it schedules 60 cells and at most 300 model calls (actual calls depend on execution and revision). The 22-case original corpus would schedule 330 cells and at most 1650 model calls at three repeats. No quality, statistical significance, or compute-matched superiority can be inferred from the smoke tests. Real model results, stronger negative controls, blinded annotations and a pre-registered compute-matched evaluation remain necessary. The legacy report generator does not yet read schema version 2.
+
 ## Generating the report
 
 [`scripts/eval-report.mjs`](../scripts/eval-report.mjs) turns those JSON files

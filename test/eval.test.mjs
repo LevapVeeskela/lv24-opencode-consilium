@@ -118,6 +118,70 @@ test('benchmark CLI: non-injected fake executable emits engine fingerprint and v
   assert.ok(report.rows.every(r=>r.attempts.every(a=>a.requestedModel===plan.model)));
 });
 
+test('adversarial benchmark rotates five arms and reports reference disagreement separately', async()=>{
+  const result=await runBenchmark(benchFixtures,{...plan,adversarial:true,repeats:1},async(_fixture,arm)=>{
+    const extended=arm==='skeptic-judge'||arm==='revision-loop';
+    return {findings:arm==='revision-loop'?[finding()]:[],initialFindings:arm==='revision-loop'?[]:undefined,
+      review:extended?{recommendation:'accept',judgeStatus:'completed',selectedRound:arm==='revision-loop'?1:0}:undefined,
+      latencyMs:20,attempts:[{usage:{cost:0,inputTokens:10,outputTokens:5}}]};
+  });
+  assert.equal(result.schemaVersion,2);
+  assert.equal(result.rows.length,10);
+  assert.equal(result.comparisons.length,4);
+  assert.deepEqual(result.rows.slice(0,5).map(r=>r.arm),['single-agent','council','debate','skeptic-judge','revision-loop']);
+  assert.deepEqual(result.rows.slice(5,10).map(r=>r.arm),['council','debate','skeptic-judge','revision-loop','single-agent']);
+  const skeptic=result.summaries.find(r=>r.arm==='skeptic-judge').review;
+  const revision=result.summaries.find(r=>r.arm==='revision-loop').review;
+  assert.equal(skeptic.acceptedReferenceDisagreements,2);
+  assert.equal(revision.acceptedReferenceDisagreements,0);
+  assert.equal(revision.acceptedRevision,2);
+  assert.equal(revision.meanRecallDelta,1);
+});
+
+test('adversarial benchmark real runner: five topologies and conditional revision, final answer scored',async()=>{
+  const f=createFakeOpenCode(`
+    const block=payload=>'\\x60\\x60\\x60json\\n'+JSON.stringify(payload)+'\\n\\x60\\x60\\x60';
+    const claim={claim:'does not filter by owner',severity:'high',category:'security',evidence:'changed lookup'};
+    if(prompt.startsWith('You are a skeptical code reviewer')||prompt.startsWith('You are an independent final-review judge')){
+      const data=JSON.parse(prompt.slice(prompt.indexOf('\\n\\n')+2));
+      const skeptic=prompt.startsWith('You are a skeptical');
+      emit(block({assessments:data.claims.map(c=>({claimId:c.claimId,verdict:skeptic?'supported':data.chair.includes('REVISED_MARKER')?'adequate':'needs-revision',reason:'test evidence',assertionIds:[c.assertions[0].id]}))}));
+    }else if(agent==='general'){
+      const revised=prompt.includes('Revise the prior answer');
+      emit((revised?'REVISED_MARKER\\n':'')+block({findings:revised?[claim]:[],rejected:[]}));
+    }else emit(block({findings:[claim],rejected:[]}));
+    console.log(JSON.stringify({type:'step_finish',part:{cost:0,tokens:{input:10,output:5}}}));
+  `);
+  try{
+    const report=await runBenchmark([benchFixtures[0]],{...plan,adversarial:true,repeats:1,deadlineMs:20000},createBenchmarkRunner(createFakeConfig(f.opencodePath,f.dir)));
+    assert.equal(report.complete,true,JSON.stringify(report.rows.map(r=>r.error)));
+    assert.deepEqual(report.rows.map(r=>r.attempts.length),[1,3,5,7,9]);
+    assert.deepEqual(report.rows.map(r=>r.caught),[1,0,0,0,1]);
+    assert.equal(report.rows[3].review.recommendation,'revise');
+    assert.equal(report.rows[4].review.recommendation,'accept');
+    assert.equal(report.rows[4].initial.caught,0);
+    assert.equal(report.rows[4].review.selectedRound,1);
+    assert.equal(report.rows[4].knownTokens,135);
+    assert.ok(report.rows.every(r=>r.attempts.every(a=>a.requestedModel===plan.model)));
+  }finally{cleanupDir(f.dir);}
+});
+
+test('adversarial corpus: four separately versioned synthetic cases including negative-only control',()=>{
+  const fixtures=loadEvalFixtures(fileURLToPath(new URL('../eval/adversarial-fixtures/',import.meta.url)));
+  assert.equal(fixtures.length,4);
+  assert.equal(fixtures.filter(f=>f.expected.mustFind.length===0).length,1);
+  assert.equal(fixtures.reduce((s,f)=>s+f.expected.mustFind.length,0),4);
+  assert.ok(fixtures.every(f=>f.expected.mustNotFind.length>0));
+});
+
+test('adversarial benchmark CLI requires eval and explicit benchmark model',async()=>{
+  const {parseArgs}=await import('../dist/interfaces/cli/args.js');
+  const opts=parseArgs(['eval','--benchmark','ollama/qwen','--benchmark-adversarial']);
+  assert.equal(opts.benchmarkAdversarial,true);
+  assert.throws(()=>parseArgs(['eval','--benchmark-adversarial']));
+  assert.throws(()=>parseArgs(['--benchmark-adversarial','task']));
+});
+
 function finding(overrides = {}) {
   return {
     fingerprint: 'f_aaaaaaaa',
