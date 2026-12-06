@@ -35,14 +35,30 @@ export interface AgentUsage {
   cost?: number;
 }
 
+/** Evidence emitted by OpenCode, not independent provider verification. */
+export interface ModelAttempt {
+  sequence: number;
+  phase: 'expert' | 'debate' | 'chair';
+  agent: string;
+  retry: number;
+  requestedModel?: string;
+  observedModels?: string[];
+  durationMs: number;
+  success: boolean;
+  errorCode?: AgentErrorCode;
+  usage?: AgentUsage;
+}
+
 /**
  * Результат одного агента
  */
 export interface AgentResult {
   /** Имя агента */
   agent: string;
-  /** Фактически использованная модель (provider/model) */
+  /** Requested model (provider/model); legacy field, not verified runtime identity. */
   model?: string;
+  /** Model identities reported by assistant-message telemetry, when available. */
+  observedModels?: string[];
   /** Текст ответа */
   text: string;
   /** Успешность выполнения */
@@ -69,6 +85,8 @@ export interface AgentResult {
  * Метаданные результата консилиума
  */
 export interface ConsiliumMetadata extends Record<string, unknown> {
+  modelAttempts?: ModelAttempt[];
+  runDeadline?: { limitMs: number; hit: boolean };
   /** Сводка структурированных находок (только при findings: true) */
   findings?: FindingsSummary;
   /** Фактически применённые ограничения безопасности запуска */
@@ -257,6 +275,8 @@ export interface ConsiliumConfig {
    * Положительное целое, не больше 24 часов; 0/отрицательное игнорируется.
    */
   deadlineMs?: number;
+  /** Total execution deadline, including expert and chair subprocesses (ms). */
+  runDeadlineMs?: number;
   /**
    * Число раундов дебатов: 1 (по умолчанию) или 2.
    * Значения, отличные от 2, трактуются как 1.
@@ -342,6 +362,8 @@ export interface RunOptions {
    * Положительное целое, не больше 24 часов; 0/отрицательное игнорируется.
    */
   deadlineMs?: number;
+  /** Total execution deadline, including expert and chair subprocesses (ms). */
+  runDeadlineMs?: number;
   /**
    * Число раундов дебатов: 1 (по умолчанию) или 2.
    * Значения, отличные от 2, трактуются как 1.
@@ -478,6 +500,8 @@ export interface CLIOptions {
   maxCost?: number;
   /** Дедлайн экспертной фазы, мс */
   deadlineMs?: number;
+  /** Total execution deadline, including expert and chair subprocesses (ms). */
+  runDeadlineMs?: number;
   /** Число раундов дебатов: 1 или 2 */
   rounds?: 1 | 2;
   /** (eval) Сравнить прогоны с rounds=1 и rounds=2 */

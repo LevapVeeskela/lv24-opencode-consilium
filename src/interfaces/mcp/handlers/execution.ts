@@ -70,6 +70,7 @@ export function formatConsiliumResult(result: ConsiliumResult, config: Consilium
     cost: result.metadata?.cost,
     models: collectResultModels(result),
     deadlineMs: config.deadlineMs ?? null,
+    runDeadlineMs: config.runDeadlineMs ?? null,
     deadline: result.metadata?.deadline,
     rounds: config.rounds ?? 1,
     debate: result.metadata?.debate,

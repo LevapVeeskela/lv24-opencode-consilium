@@ -16,6 +16,49 @@ import {
 import { Consilium } from '../dist/application/consilium.js';
 import { mergeWithDefaults } from '../dist/config.js';
 
+import { createFakeOpenCode as fake, createFakeConfig, cleanupDir } from './helpers/fake-opencode.mjs';
+import { parseArgs } from '../dist/interfaces/cli/args.js';
+import { getMcpTools } from '../dist/mcp.js';
+
+test('run deadline: CLI and MCP expose independent total deadline', () => {
+  const opts = parseArgs(['--deadline', '1000', '--run-deadline', '3000', 'task']);
+  assert.equal(opts.deadlineMs, 1000);
+  assert.equal(opts.runDeadlineMs, 3000);
+  for (const name of ['consilium_run', 'consilium_replay']) {
+    assert.equal(getMcpTools().find(t => t.name === name).inputSchema.properties.run_deadline_ms.type, 'integer');
+  }
+});
+
+test('run deadline: chair is stopped while completed experts are preserved', async () => {
+  const f = fake("if(agent === 'general') await new Promise(r => setTimeout(r, 15000)); emit('ok');");
+  try {
+    const c = new Consilium(createFakeConfig(f.opencodePath, f.dir, {
+      experts: [{name:'build'}], chair: {agent:'general',timeout:20000}
+    }));
+    const result = await c.run('task', {runDeadlineMs: 3500});
+    assert.equal(result.experts[0].success, true);
+    assert.equal(result.chair.errorCode, 'DEADLINE');
+    assert.equal(result.success, false);
+    assert.deepEqual(result.metadata.runDeadline, {limitMs:3500,hit:true});
+    assert.notEqual(result.metadata.cancelled, true);
+    const next = await c.run('task', {runDeadlineMs: 1});
+    assert.equal(next.chair.errorCode, 'DEADLINE');
+    assert.equal(next.experts[0].success, false);
+  } finally { cleanupDir(f.dir); }
+});
+
+test('run deadline: expert phase deadline must not reset an expired total deadline', async () => {
+  const f = fake("await new Promise(r => setTimeout(r, 15000)); emit('must not finish');");
+  try {
+    const c = new Consilium(createFakeConfig(f.opencodePath, f.dir, {experts:[{name:'build'}]}));
+    const result = await c.run('task', {deadlineMs:3000,runDeadlineMs:500});
+    assert.equal(result.success,false);
+    assert.equal(result.chair.errorCode,'DEADLINE');
+    assert.equal(result.metadata.runDeadline.hit,true);
+    assert.equal(result.experts[0].success,false);
+  } finally { cleanupDir(f.dir); }
+});
+
 const TRUSTED_PROJECT_CONFIG = Symbol.for('lv24-opencode-consilium.trustedProjectConfig');
 
 const failed = (agent, errorCode = 'CANCELLED') => ({

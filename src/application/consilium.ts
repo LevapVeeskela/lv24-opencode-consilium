@@ -7,6 +7,7 @@ import type {
   ConsiliumConfig,
   ConsiliumResult,
   AgentResult,
+  ModelAttempt,
   RunOptions,
   ProgressCallback,
   ProgressEvent,
@@ -173,11 +174,13 @@ export class Consilium {
     this.controller = controller;
     this.status = 'running_experts';
     this.startTime = Date.now();
+    const monotonicStart = performance.now();
     this.cancelRequested = false;
 
     let hooks: ConsiliumConfig['hooks'] | undefined;
     /** Временный read-only слой; восстанавливается на любом пути выхода */
     let readOnlyOverlay: ReadOnlyOverlay | undefined;
+    let runTimer: NodeJS.Timeout | undefined;
 
     try {
     let runConfig = cloneConfig(this.config);
@@ -207,6 +210,27 @@ export class Consilium {
     const fallbackModels = options.fallbackModels ?? runConfig.fallbackModels ?? [];
     const session = options.session ?? runConfig.session;
     const deadlineMs = sanitizeDeadlineMs(options.deadlineMs ?? runConfig.deadlineMs);
+    const runDeadlineMs = sanitizeDeadlineMs(options.runDeadlineMs ?? runConfig.runDeadlineMs);
+    let runDeadlineHit = false;
+    const expireRun = (): void => {
+      runDeadlineHit = true;
+      controller.cancel();
+    };
+    const checkRunDeadline = (): boolean => {
+      if (runDeadlineMs !== undefined && performance.now() - monotonicStart >= runDeadlineMs && !runDeadlineHit) expireRun();
+      return runDeadlineHit;
+    };
+    if (runDeadlineMs !== undefined) {
+      const remaining = runDeadlineMs - (performance.now() - monotonicStart);
+      if (remaining <= 0) expireRun();
+      else {
+        runTimer = setTimeout(expireRun, remaining);
+        runTimer.unref();
+      }
+    }
+    const totalDeadlineMetadata = () => runDeadlineMs === undefined ? {} : {
+      runDeadline: { limitMs: runDeadlineMs, hit: runDeadlineHit }
+    };
     const requestedRounds = options.rounds ?? runConfig.rounds;
     const rounds = normalizeDebateRounds(requestedRounds);
     const readOnly = options.readOnly ?? runConfig.readOnly === true;
@@ -318,7 +342,7 @@ export class Consilium {
     }
 
       assertExecutionPolicy(runConfig, resolveCwd(runConfig));
-      if (!(await checkOpenCodeAvailable(runConfig))) {
+      if (!checkRunDeadline() && !(await checkOpenCodeAvailable(runConfig, controller)) && !checkRunDeadline() && !this.cancelRequested) {
         throw new Error(
           'OpenCode CLI не найден. Установите: npm install -g opencode-ai (или укажите opencodePath в конфиге)'
         );
@@ -388,6 +412,7 @@ export class Consilium {
       }
 
       const costTracker = createCostTracker(maxCost);
+      const modelAttempts: ModelAttempt[] = [];
       const parallelStarted = Date.now();
       let expertResults: AgentResult[];
       let debate: DebateOutcome | undefined;
@@ -400,7 +425,8 @@ export class Consilium {
           async () => {
             const firstRound = await callExpertsParallel(councilExperts, task, runConfig, {
               controller,
-              costTracker
+              costTracker,
+              modelAttempts
             });
 
             const successful = firstRound.filter(result => result.success);
@@ -420,7 +446,8 @@ export class Consilium {
             const outcome = await runDebateRound(firstRound, task, runConfig, {
               rounds,
               controller,
-              costTracker
+              costTracker,
+              modelAttempts
             });
             return {
               results: outcome?.results ?? firstRound,
@@ -436,7 +463,7 @@ export class Consilium {
         const expertPhase = await runExpertPhaseWithDeadline(
           deadlineMs,
           controller,
-          () => callExpertsParallel(councilExperts, task, runConfig, { controller, costTracker })
+          () => callExpertsParallel(councilExperts, task, runConfig, { controller, costTracker, modelAttempts })
         );
         expertResults = expertPhase.value;
         deadlineHit = expertPhase.hit;
@@ -454,7 +481,7 @@ export class Consilium {
       // Дедлайн отменяет общий контроллер, чтобы завершить дочерние процессы,
       // но председатель должен получить шанс синтезировать частичный результат.
       // Пользовательскую отмену не сбрасываем.
-      if (deadlineHit && !this.cancelRequested) {
+      if (deadlineHit && !this.cancelRequested && !checkRunDeadline()) {
         controller.reset();
       }
 
@@ -467,7 +494,8 @@ export class Consilium {
         );
       }
 
-      if (this.cancelRequested || controller.isCancelled()) {
+      checkRunDeadline();
+      if (this.cancelRequested || (controller.isCancelled() && !runDeadlineHit)) {
         const result = createCancelledResult(
           expertResults,
           undefined,
@@ -488,6 +516,8 @@ export class Consilium {
           ),
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
+          ...totalDeadlineMetadata(),
+          modelAttempts,
           localOnly: runConfig.localOnly === true
         };
         redactResultSecrets(result);
@@ -502,7 +532,9 @@ export class Consilium {
       const chairAgent = selectChairAgent(runConfig, options.chair);
 
       let chairResult: AgentResult;
-      if (
+      if (checkRunDeadline()) {
+        chairResult = { agent: chairAgent, text: '[Дедлайн всего запуска]', success: false, errorCode: 'DEADLINE', errorMessage: `Run deadline ${runDeadlineMs} ms reached; chair not started` };
+      } else if (
         deadlineHit &&
         deadlineMs !== undefined &&
         deadlineSummary !== undefined &&
@@ -538,7 +570,7 @@ export class Consilium {
           );
         }
         try {
-          chairResult = await callChair(successfulResults, task, chairConfig, { controller, costTracker });
+          chairResult = await callChair(successfulResults, task, chairConfig, { controller, costTracker, modelAttempts });
           costExceeded = costTracker.exceeded();
         } catch (error) {
           // Ни один эксперт не ответил (или другая ошибка синтеза): сохраняем
@@ -555,11 +587,15 @@ export class Consilium {
         }
       }
 
+      if (checkRunDeadline() && !this.cancelRequested) {
+        chairResult = { ...chairResult, success: false, errorCode: 'DEADLINE', errorMessage: `Run deadline ${runDeadlineMs} ms reached`, text: '[Дедлайн всего запуска]' };
+      }
+      if (runTimer !== undefined) { clearTimeout(runTimer); runTimer = undefined; }
       const findingsSummary = findingsEnabled
         ? collectFindings(expertResults, chairResult)
         : undefined;
 
-      if (this.cancelRequested || controller.isCancelled()) {
+      if (this.cancelRequested || (controller.isCancelled() && !runDeadlineHit)) {
         const result = createCancelledResult(
           expertResults,
           chairResult,
@@ -580,6 +616,8 @@ export class Consilium {
           ),
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
+          ...totalDeadlineMetadata(),
+          modelAttempts,
           localOnly: runConfig.localOnly === true
         };
         redactResultSecrets(result);
@@ -600,6 +638,8 @@ export class Consilium {
         metadata: {
           ...options.metadata,
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
+          ...totalDeadlineMetadata(),
+          modelAttempts,
           localOnly: runConfig.localOnly === true
         },
         cost: costTracker.report(),
@@ -675,6 +715,7 @@ export class Consilium {
       });
       throw error;
     } finally {
+      if (runTimer !== undefined) clearTimeout(runTimer);
       // Снимаем временный слой до выхода из run: успех, ошибка и отмена.
       readOnlyOverlay?.restore();
       if (this.controller === controller) {

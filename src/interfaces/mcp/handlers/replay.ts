@@ -57,6 +57,7 @@ export async function toolConsiliumReplay(
   const outputFile = optionalString(args, 'output_file');
   const maxCost = optionalNonNegativeNumber(args, 'max_cost');
   const deadlineMs = optionalInteger(args, 'deadline_ms', 1, Number.MAX_SAFE_INTEGER);
+  const runDeadlineMs = optionalInteger(args, 'run_deadline_ms', 1, 86400000);
   const rounds = optionalInteger(args, 'rounds', 1, 2);
   const findings = optionalBoolean(args, 'findings');
   const session = optionalString(args, 'session');
@@ -108,6 +109,7 @@ export async function toolConsiliumReplay(
   if (findings !== undefined) config.findings = findings;
   if (maxCost !== undefined) config.maxCost = maxCost;
   if (deadlineMs !== undefined) config.deadlineMs = deadlineMs;
+  if (runDeadlineMs !== undefined) config.runDeadlineMs = runDeadlineMs;
   if (rounds !== undefined) config.rounds = rounds;
   if (session !== undefined) config.session = session;
   if (outputPath.value !== undefined) {

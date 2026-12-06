@@ -7,7 +7,8 @@ import type {
   AgentResult,
   AgentUsage,
   ConsiliumConfig,
-  ExpertConfig
+  ExpertConfig,
+  ModelAttempt
 } from '../../domain/types.js';
 import { resolveOpenCodeAgent } from '../config/config.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../../shared/redact.js';
@@ -95,6 +96,8 @@ interface AgentAttemptOptions {
   attempt: number;
   controller: RunController;
   costTracker?: CostTracker;
+  modelAttempts?: ModelAttempt[];
+  phase?: ModelAttempt['phase'];
   config: ConsiliumConfig;
   /** Рабочий каталог изолированного worktree для этого вызова */
   cwdOverride?: string;
@@ -158,9 +161,31 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
       return { agent: call.agentName, model: call.model, text: '', success: false,
         errorCode: 'COST_LIMIT', errorMessage: 'Run cost limit exceeded; model call skipped' };
     }
-    const result = await runAgentProcess(call);
-    options.costTracker?.add(result.agent, result.usage);
-    return result;
+    if (call.controller.isCancelled()) {
+      return cancelledResult(call.agentName, call.attempt, call.model);
+    }
+    const started = performance.now();
+    const entry: ModelAttempt = {
+      sequence: (options.modelAttempts?.length ?? 0) + 1,
+      phase: options.phase ?? (options.isChair ? 'chair' : 'expert'),
+      agent: call.agentName, retry: call.attempt, requestedModel: call.model,
+      durationMs: 0, success: false
+    };
+    options.modelAttempts?.push(entry);
+    try {
+      const result = await runAgentProcess(call);
+      options.costTracker?.add(result.agent, result.usage);
+      entry.observedModels = result.observedModels;
+      entry.success = result.success;
+      entry.errorCode = result.errorCode;
+      entry.usage = result.usage ? { ...result.usage } : undefined;
+      return result;
+    } catch (error) {
+      entry.errorCode = 'SPAWN_ERROR';
+      throw error;
+    } finally {
+      entry.durationMs = Math.round(performance.now() - started);
+    }
   };
   const agentName = options.agentName.trim();
   if (agentName.length > 0 && !isValidAgentName(agentName)) {
@@ -380,6 +405,8 @@ export async function callAgent(
     fallbackModels?: string[];
     controller?: RunController;
     costTracker?: CostTracker;
+    modelAttempts?: ModelAttempt[];
+    phase?: ModelAttempt['phase'];
   } = {}
 ): Promise<AgentResult> {
   const controller = options.controller ?? defaultController;
@@ -486,6 +513,8 @@ export async function callAgent(
         attempt,
         controller,
         costTracker: options.costTracker,
+        modelAttempts: options.modelAttempts,
+        phase: options.phase,
         config,
         cwdOverride: isolation?.path
       });
@@ -546,7 +575,7 @@ export async function callExpertsParallel(
   experts: ExpertConfig[],
   task: string,
   config: ConsiliumConfig,
-  options: { controller?: RunController; costTracker?: CostTracker } = {}
+  options: { controller?: RunController; costTracker?: CostTracker; modelAttempts?: ModelAttempt[] } = {}
 ): Promise<AgentResult[]> {
   const enabled = experts.filter(expert => expert.enabled !== false);
   const results: AgentResult[] = new Array<AgentResult>(enabled.length);
@@ -577,6 +606,7 @@ export async function callExpertsParallel(
         isChair: false,
         model: expert.model,
         costTracker: options.costTracker,
+        modelAttempts: options.modelAttempts,
         controller
       });
 
@@ -633,7 +663,7 @@ export async function callChair(
   expertResults: AgentResult[],
   task: string,
   config: ConsiliumConfig,
-  options: { controller?: RunController; costTracker?: CostTracker } = {}
+  options: { controller?: RunController; costTracker?: CostTracker; modelAttempts?: ModelAttempt[] } = {}
 ): Promise<AgentResult> {
   const successful = expertResults.filter(result => result.success);
 
@@ -677,7 +707,8 @@ export async function callChair(
     isChair: true,
     model: config.chair?.model,
     controller: options.controller,
-    costTracker: options.costTracker
+    costTracker: options.costTracker,
+    modelAttempts: options.modelAttempts
   });
 
   await invokeHook(config, () => config.hooks?.onChairEnd?.(redactDeep(result, redactHighConfidenceSecrets)), 'onChairEnd');

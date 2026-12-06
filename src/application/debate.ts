@@ -8,7 +8,8 @@ import type {
   AgentResult,
   AgentUsage,
   ConsiliumConfig,
-  ExpertConfig
+  ExpertConfig,
+  ModelAttempt
 } from '../domain/types.js';
 import type { CostTracker } from '../domain/council/fallback.js';
 import {
@@ -54,6 +55,7 @@ export interface DebateRoundOptions {
   rounds?: number;
   controller?: RunController;
   costTracker?: CostTracker;
+  modelAttempts?: ModelAttempt[];
   /** Переопределение callAgent в тестах */
   callAgent?: DebateCallAgent;
 }
@@ -185,7 +187,9 @@ export async function runDebateRound(
           model: expert.model,
           session: config.session,
           controller: options.controller,
-          costTracker: options.callAgent === undefined ? options.costTracker : undefined
+          costTracker: options.callAgent === undefined ? options.costTracker : undefined,
+          modelAttempts: options.modelAttempts,
+          phase: 'debate'
         });
         // Injected runners do not account for individual subprocess attempts.
         if (options.callAgent !== undefined) options.costTracker?.add(participant.agent, round2[index]?.usage);

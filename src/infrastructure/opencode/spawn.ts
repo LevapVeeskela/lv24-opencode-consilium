@@ -547,6 +547,7 @@ export async function runAgentProcess(options: ProcessCallOptions): Promise<Agen
   if (options.model !== undefined) {
     base.model = options.model;
   }
+  if (parsed.observedModels !== undefined) base.observedModels = parsed.observedModels;
   if (rateLimit?.retryAfterMs !== undefined) {
     base.retryAfterMs = rateLimit.retryAfterMs;
   }

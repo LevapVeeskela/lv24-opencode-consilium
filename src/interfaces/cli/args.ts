@@ -165,6 +165,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--chair-timeout':
         options.chairTimeout = parsePositiveInt(requireNumericValue(argv, ++i, arg), arg);
         break;
+      case '--run-deadline':
+        options.runDeadlineMs = parsePositiveInt(requireNumericValue(argv, ++i, arg), arg);
+        break;
       case '--deadline':
         options.deadlineMs = parsePositiveInt(requireNumericValue(argv, ++i, arg), arg);
         break;

@@ -199,6 +199,16 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     }
   }
 
+  if (config.runDeadlineMs !== undefined) {
+    const value = config.runDeadlineMs;
+    if (!Number.isInteger(value) || value <= 0) {
+      warnings.push('runDeadlineMs must be a positive integer; ignored.');
+      delete config.runDeadlineMs;
+    } else {
+      config.runDeadlineMs = sanitizeDeadlineMs(value);
+    }
+  }
+
   if (config.deadlineMs !== undefined) {
     const value = config.deadlineMs;
     if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {

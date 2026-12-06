@@ -35,6 +35,7 @@ export interface ParsedStream {
   eventCount: number;
   /** Идентификатор сессии OpenCode из событий */
   sessionID?: string;
+  observedModels?: string[];
 }
 
 /** Буферизованный декодер событий */
@@ -80,6 +81,7 @@ export function createEventDecoder(): EventDecoder {
   let sawText = false;
   let eventCount = 0;
   let sessionID: string | undefined;
+  const observedModels = new Set<string>();
 
   const segments: TextSegment[] = [];
   const segmentIndex = new Map<string, number>();
@@ -157,6 +159,18 @@ export function createEventDecoder(): EventDecoder {
       : isRecord(event.part)
         ? event.part
         : undefined;
+
+    if (type === 'message.updated') {
+      const info = isRecord(payload.info) ? payload.info : undefined;
+      if (info?.role === 'assistant') {
+        const provider = asString(info.providerID);
+        const model = asString(info.modelID);
+        if (provider && model && /^[A-Za-z0-9._:@-]+$/.test(provider) && /^[A-Za-z0-9._:@/#+-]+$/.test(model) && observedModels.size < 100) {
+          observedModels.add(`${provider}/${model}`);
+        }
+      }
+      return;
+    }
 
     if (type === 'text') {
       const text = part ? asString(part.text) : undefined;
@@ -238,6 +252,7 @@ export function createEventDecoder(): EventDecoder {
       eventCount
     };
     if (sessionID !== undefined) snapshot.sessionID = sessionID;
+    if (observedModels.size > 0) snapshot.observedModels = [...observedModels];
     return snapshot;
   }
 

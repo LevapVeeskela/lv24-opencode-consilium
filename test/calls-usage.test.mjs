@@ -9,6 +9,26 @@ import { Consilium } from '../dist/application/consilium.js';
 import { createFakeOpenCode, createFakeConfig, cleanupDir } from './helpers/fake-opencode.mjs';
 import { createCostTracker } from '../dist/domain/council/fallback.js';
 
+test('model provenance: records requested fallback and separately reported model', async () => {
+  const f = createFakeOpenCode(`if(args.includes('--model=ollama/primary')) { process.stderr.write('Model unavailable'); process.exitCode=1; } else { console.log(JSON.stringify({type:'message.updated',properties:{info:{role:'assistant',providerID:'ollama',modelID:'actual'}}})); emit('ok'); }`);
+  try {
+    const config = createFakeConfig(f.opencodePath, f.dir, {
+      experts:[{name:'build',model:'ollama/primary'}],
+      chair:{agent:'general',model:'ollama/chair'},fallbackModels:['ollama/backup']
+    });
+    const result = await new Consilium(config).run('trace');
+    assert.equal(result.success,true);
+    const entries = result.metadata.modelAttempts;
+    assert.deepEqual(entries.map(a=>a.sequence),[1,2,3]);
+    assert.deepEqual(entries.map(a=>a.phase),['expert','expert','chair']);
+    assert.deepEqual(entries.map(a=>a.requestedModel),['ollama/primary','ollama/backup','ollama/chair']);
+    assert.equal(entries[0].observedModels,undefined);
+    assert.equal(entries[0].success,false);
+    assert.deepEqual(entries[1].observedModels,['ollama/actual']);
+    assert.deepEqual(result.experts[0].observedModels,['ollama/actual']);
+  } finally { cleanupDir(f.dir); }
+});
+
 test('budget: stops queued experts and chair, records each completed call once', async () => {
   const fake = createFakeOpenCode(`emit('ok'); console.log(JSON.stringify({type:'step_finish',part:{cost:0.25,tokens:{input:10,output:5}}}));`);
   try {

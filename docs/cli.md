@@ -32,6 +32,7 @@ consilium sarif [--run <id|latest>] [--output <file>]
 | `--chair <agent>` | Chair agent name |
 | `--preset <name>` | `fast`, `deep`, `security`, `review`, `free`, or a custom preset from config |
 | `--deadline <ms>` | Expert-phase wall-clock budget; stragglers are cancelled and the chair synthesizes partial results (max 24 h) |
+| `--run-deadline <ms>` | Total execution deadline including expert rounds and chair (max 24 h); separate from `--deadline` |
 | `--rounds <1\|2>` | `2` adds an anonymized peer-review round; applies to run/watch/eval and doubles model calls (default 1) |
 | `--compare-rounds` | `eval`: run every fixture with one and two rounds and print the delta table |
 | `--local-only` | Require an explicit local model for every agent; reject non-local providers before running |
@@ -344,3 +345,10 @@ opencode run --standalone --format json [--auto] [--agent=NAME] [--model=provide
 The prompt goes to the child's **stdin** (UTF-8), so arbitrary task text is safe and never hits shell or command-line limits. NDJSON events are decoded incrementally (`text`, `step_finish` usage/cost, `error` with `type`/`status`/`retryAfterMs`). The model is always passed as `--model`, so behavior is identical on V1 and V2 where `--agent` does not apply the configured model. Exit codes, stderr tails and structured errors become typed `errorCode`s (`RATE_LIMITED`, `MODEL_UNAVAILABLE`, `AGENT_NOT_FOUND`, …). If an agent name is missing, the call is retried once with the same model on the default agent — the run keeps working without persona agents. Read-only runs temporarily add a project `.opencode/opencode.json` layer with deny permissions; isolated runs execute the child with the cwd set to a managed worktree.
 
 
+
+
+### Total execution deadline and model provenance
+
+`--run-deadline <ms>` (`runDeadlineMs` in config/API, `run_deadline_ms` in MCP run/replay) starts counting at run entry and cancels OpenCode subprocesses when the total budget expires. Completed experts remain available, the chair is skipped or cancelled, and the result fails with `DEADLINE` and `metadata.runDeadline`. An expert-phase deadline cannot reset an expired total deadline. Cooperative shutdown, synchronous preparation, arbitrary plugin/hook code and file persistence can take additional time; this is not a hard OS-level wall-clock kill guarantee.
+
+`metadata.modelAttempts` records dispatch order, phase, agent, retry index, requested model, duration, outcome and available usage for each attempted call. `observedModels` is populated only from assistant-message model identifiers emitted by OpenCode; absent telemetry stays unknown. The legacy `model` field is the requested model, not independently verified identity. The ledger does not prove what an upstream proxy actually executed. Budget-skipped calls are not provider attempts.

@@ -355,6 +355,7 @@ function redactAgentResult(result: AgentResult): AgentResult {
   return {
     ...result,
     text: redactHighConfidenceSecrets(result.text),
+    ...(result.observedModels === undefined ? {} : { observedModels: result.observedModels.map(redactHighConfidenceSecrets) }),
     ...(result.errorMessage === undefined
       ? {}
       : { errorMessage: redactHighConfidenceSecrets(result.errorMessage) })

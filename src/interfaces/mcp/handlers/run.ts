@@ -39,6 +39,7 @@ export async function toolConsiliumRun(
   const chair = optionalString(args, 'chair');
   const timeoutMs = optionalPositiveNumber(args, 'timeout_ms');
   const deadlineMs = optionalInteger(args, 'deadline_ms', 1, Number.MAX_SAFE_INTEGER);
+  const runDeadlineMs = optionalInteger(args, 'run_deadline_ms', 1, 86400000);
   const localOnly = optionalBoolean(args, 'local_only');
   const readOnly = optionalBoolean(args, 'read_only');
   const isolate = optionalBoolean(args, 'isolate');
@@ -92,6 +93,7 @@ export async function toolConsiliumRun(
   if (session !== undefined) config.session = session;
   if (artifacts !== undefined) config.artifacts = artifacts;
   if (deadlineMs !== undefined) config.deadlineMs = deadlineMs;
+  if (runDeadlineMs !== undefined) config.runDeadlineMs = runDeadlineMs;
   if (rounds !== undefined) config.rounds = rounds;
   // A tool caller can tighten, but cannot downgrade the configured privacy policy.
   if (localOnly === true) config.localOnly = true;

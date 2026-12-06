@@ -41,6 +41,10 @@ export const MCP_TOOLS: McpToolDef[] = [
           exclusiveMinimum: 0,
           description: 'Timeout per expert in milliseconds.'
         },
+        run_deadline_ms: {
+          type: 'integer', minimum: 1, maximum: 86400000,
+          description: 'Total execution deadline including chair (ms).'
+        },
         deadline_ms: {
           type: 'integer',
           minimum: 1,
@@ -156,6 +160,10 @@ export const MCP_TOOLS: McpToolDef[] = [
           type: 'number',
           minimum: 0,
           description: 'Maximum replay cost in USD. When exceeded, the chair is not started.'
+        },
+        run_deadline_ms: {
+          type: 'integer', minimum: 1, maximum: 86400000,
+          description: 'Total execution deadline including chair (ms).'
         },
         deadline_ms: {
           type: 'integer',
