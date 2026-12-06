@@ -48,6 +48,32 @@ test('matchFindings: выдуманные находки попадают в une
   assert.equal(result.precision, 1 / 3);
 });
 
+test('one-to-one: one finding cannot satisfy two expectations', () => {
+  const result = matchFindings([finding()], { mustFind: [{ category: 'security' }, { claimIncludes: 'filter by owner' }], mustNotFind: [] });
+  assert.equal(result.caught.length, 1);
+  assert.equal(result.missed.length, 1);
+  assert.equal(result.catchRate, 0.5);
+  assert.equal(result.precision, 1);
+});
+
+test('one-to-one: surplus duplicate findings reduce precision', () => {
+  const result = matchFindings([finding(), finding()], { mustFind: [{ claimIncludes: 'filter by owner' }], mustNotFind: [] });
+  assert.equal(result.caught.length, 1);
+  assert.equal(result.unexpected.length, 1);
+  assert.equal(result.precision, 0.5);
+});
+
+test('one-to-one: augmenting path recovers optimal assignment', () => {
+  const findings = ['alpha beta', 'alpha gamma', 'gamma delta'].map(claim => finding({ claim }));
+  const mustFind = [{ claimIncludes: 'alpha' }, { claimIncludes: ['alpha beta', 'gamma delta'] }, { claimIncludes: 'gamma' }];
+  const result = matchFindings(findings, { mustFind, mustNotFind: [] });
+  assert.equal(result.caught.length, 3);
+  assert.equal(new Set(result.caught.map(m => m.finding)).size, 3);
+  assert.equal(result.precision, 1);
+  assert.deepEqual(matchFindings(findings, { mustFind, mustNotFind: [] }), result);
+  assert.equal(matchFindings([...findings].reverse(), { mustFind: [...mustFind].reverse(), mustNotFind: [] }).caught.length, 3);
+});
+
 test('matchFindings: без находок precision равна 0, а не NaN', () => {
   const result = matchFindings([], { mustFind: [{ claimIncludes: 'x' }], mustNotFind: [] });
   assert.equal(result.precision, 0);

@@ -11,7 +11,7 @@ import type {
 } from '../../domain/types.js';
 import { resolveOpenCodeAgent } from '../config/config.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../../shared/redact.js';
-import { buildFallbackChain, shouldFallback } from '../../domain/council/fallback.js';
+import { buildFallbackChain, shouldFallback, type CostTracker } from '../../domain/council/fallback.js';
 import {
   appendFindingsInstruction,
   buildChairPrompt,
@@ -60,7 +60,8 @@ function recordAttemptBestEffort(
   errorCode: string | undefined,
   latencyMs: number
 ): void {
-  if (model === undefined || model.trim().length === 0) return;
+  // Budget-denied calls never reached a provider; do not penalize reliability.
+  if (errorCode === 'COST_LIMIT' || model === undefined || model.trim().length === 0) return;
   try {
     recordModelAttempt({
       model,
@@ -93,6 +94,7 @@ interface AgentAttemptOptions {
   timeoutMs: number;
   attempt: number;
   controller: RunController;
+  costTracker?: CostTracker;
   config: ConsiliumConfig;
   /** Рабочий каталог изолированного worktree для этого вызова */
   cwdOverride?: string;
@@ -151,6 +153,15 @@ export function buildConfiguredFallbackChain(
 
 /** Одна попытка вызова агента: fallback по моделям и при отсутствии агента */
 async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult> {
+  const invoke = async (call: Parameters<typeof runAgentProcess>[0]): Promise<AgentResult> => {
+    if (options.costTracker?.exceeded()) {
+      return { agent: call.agentName, model: call.model, text: '', success: false,
+        errorCode: 'COST_LIMIT', errorMessage: 'Run cost limit exceeded; model call skipped' };
+    }
+    const result = await runAgentProcess(call);
+    options.costTracker?.add(result.agent, result.usage);
+    return result;
+  };
   const agentName = options.agentName.trim();
   if (agentName.length > 0 && !isValidAgentName(agentName)) {
     return {
@@ -215,7 +226,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
 
   let effectiveAgentArg = agentArg;
   const startedAt = Date.now();
-  let result = await runAgentProcess({
+  let result = await invoke({
     agentName: options.agentName,
     agentArg: effectiveAgentArg,
     model,
@@ -239,7 +250,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     // Агент не найден: повторяем без --agent и с default-сессией.
     // Старую сессию не переиспользуем — OpenCode запомнил в ней несуществующего агента.
     const fallbackStartedAt = Date.now();
-    const fallback = await runAgentProcess({
+    const fallback = await invoke({
       agentName: options.agentName,
       agentArg: undefined,
       model,
@@ -273,7 +284,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     if (options.controller.isCancelled()) break;
 
     const candidateStartedAt = Date.now();
-    const attempt = await runAgentProcess({
+    const attempt = await invoke({
       agentName: options.agentName,
       agentArg: effectiveAgentArg,
       model: candidate,
@@ -368,6 +379,7 @@ export async function callAgent(
     session?: string;
     fallbackModels?: string[];
     controller?: RunController;
+    costTracker?: CostTracker;
   } = {}
 ): Promise<AgentResult> {
   const controller = options.controller ?? defaultController;
@@ -473,6 +485,7 @@ export async function callAgent(
         timeoutMs,
         attempt,
         controller,
+        costTracker: options.costTracker,
         config,
         cwdOverride: isolation?.path
       });
@@ -533,7 +546,7 @@ export async function callExpertsParallel(
   experts: ExpertConfig[],
   task: string,
   config: ConsiliumConfig,
-  options: { controller?: RunController } = {}
+  options: { controller?: RunController; costTracker?: CostTracker } = {}
 ): Promise<AgentResult[]> {
   const enabled = experts.filter(expert => expert.enabled !== false);
   const results: AgentResult[] = new Array<AgentResult>(enabled.length);
@@ -563,6 +576,7 @@ export async function callExpertsParallel(
         retries: expert.retries,
         isChair: false,
         model: expert.model,
+        costTracker: options.costTracker,
         controller
       });
 
@@ -619,7 +633,7 @@ export async function callChair(
   expertResults: AgentResult[],
   task: string,
   config: ConsiliumConfig,
-  options: { controller?: RunController } = {}
+  options: { controller?: RunController; costTracker?: CostTracker } = {}
 ): Promise<AgentResult> {
   const successful = expertResults.filter(result => result.success);
 
@@ -662,7 +676,8 @@ export async function callChair(
     retries: config.retry?.chairRetries,
     isChair: true,
     model: config.chair?.model,
-    controller: options.controller
+    controller: options.controller,
+    costTracker: options.costTracker
   });
 
   await invokeHook(config, () => config.hooks?.onChairEnd?.(redactDeep(result, redactHighConfidenceSecrets)), 'onChairEnd');

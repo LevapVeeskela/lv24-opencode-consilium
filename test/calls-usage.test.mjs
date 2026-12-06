@@ -5,6 +5,39 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { callAgent, sumUsagePair } from '../dist/infrastructure/opencode/calls.js';
 
+import { Consilium } from '../dist/application/consilium.js';
+import { createFakeOpenCode, createFakeConfig, cleanupDir } from './helpers/fake-opencode.mjs';
+import { createCostTracker } from '../dist/domain/council/fallback.js';
+
+test('budget: stops queued experts and chair, records each completed call once', async () => {
+  const fake = createFakeOpenCode(`emit('ok'); console.log(JSON.stringify({type:'step_finish',part:{cost:0.25,tokens:{input:10,output:5}}}));`);
+  try {
+    const config = createFakeConfig(fake.opencodePath, fake.dir, {
+      maxCost: 0.1, experts: [{name:'build'}, {name:'plan'}],
+      retry: {expertRetries:0,chairRetries:0,delay:1,maxConcurrency:1}
+    });
+    const result = await new Consilium(config).run('budget test');
+    assert.equal(result.experts[0].success, true);
+    assert.equal(result.experts[1].errorCode, 'COST_LIMIT');
+    assert.equal(result.chair.errorCode, 'COST_LIMIT');
+    assert.equal(result.metadata.cost.spent, 0.25);
+    assert.deepEqual(result.metadata.cost.byAgent, {build:0.25});
+  } finally { cleanupDir(fake.dir); }
+});
+
+test('budget: expensive failed attempt cannot dispatch fallback', async () => {
+  const fake = createFakeOpenCode(`console.log(JSON.stringify({type:'step_finish',part:{cost:0.25,tokens:{input:10,output:5}}})); if(args.includes('--model=ollama/primary')) { process.stderr.write('Model unavailable'); process.exitCode=1; } else { emit('fallback ran'); }`);
+  try {
+    const tracker = createCostTracker(0.1);
+    const config = createFakeConfig(fake.opencodePath, fake.dir, {fallbackModels:['ollama/backup']});
+    const result = await callAgent('build','budget test',config,{model:'ollama/primary',costTracker:tracker,retries:0});
+    assert.equal(result.errorCode,'COST_LIMIT');
+    assert.equal(result.success,false);
+    assert.equal(result.usage.cost,0.25);
+    assert.equal(tracker.report().spent,0.25);
+  } finally { cleanupDir(fake.dir); }
+});
+
 const TRUSTED_PROJECT_CONFIG = Symbol.for('lv24-opencode-consilium.trustedProjectConfig');
 
 function makeFakeOpenCode(dir, withCost) {

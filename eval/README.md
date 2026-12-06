@@ -124,8 +124,12 @@ not abort the suite. Exit code `3` is the eval policy gate; usage errors are
 
 For each fixture the matcher reports:
 
-- `caught` — `mustFind` entries with at least one matching finding.
-- `missed` — `mustFind` entries with no match.
+- `caught` — `mustFind` entries assigned one distinct matching finding by maximum-cardinality bipartite matching.
+- `missed` — unassigned `mustFind` entries, including ambiguous overlaps where a finding was assigned elsewhere.
+- `unexpected` — all unassigned findings, including surplus duplicates.
+- `precision` — `caught / findings`; `0` when there are no findings.
+
+The one-to-one matcher changes the scoring contract: earlier results may overstate catch rate or precision and must be recomputed before comparison. Negative expectations remain an independent diagnostic.
 - `falsePositives` — `mustNotFind` entries that a finding matched.
 - `catchRate` — `caught / (caught + missed)`; `0` when there is nothing to find.
 - `falsePositiveRate` — `falsePositives / (caught + falsePositives)`; `0` when the

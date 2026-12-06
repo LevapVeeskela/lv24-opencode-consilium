@@ -392,9 +392,6 @@ export class Consilium {
       let expertResults: AgentResult[];
       let debate: DebateOutcome | undefined;
       let deadlineHit: boolean;
-      // В режиме дебатов стоимость первого раунда учитывается до проверки лимита
-      // перед вторым раундом, поэтому отдельный цикл ниже уже не нужен.
-      let expertCostsAdded = false;
 
       if (rounds === 2) {
         const debatePhase = await runExpertPhaseWithDeadline(
@@ -402,11 +399,9 @@ export class Consilium {
           controller,
           async () => {
             const firstRound = await callExpertsParallel(councilExperts, task, runConfig, {
-              controller
+              controller,
+              costTracker
             });
-            for (const result of firstRound) {
-              costTracker.add(result.agent, result.usage);
-            }
 
             const successful = firstRound.filter(result => result.success);
             if (successful.length < 2 || controller.isCancelled()) {
@@ -437,12 +432,11 @@ export class Consilium {
         expertResults = debatePhase.value.results;
         debate = debatePhase.value.debate;
         deadlineHit = debatePhase.hit;
-        expertCostsAdded = true;
       } else {
         const expertPhase = await runExpertPhaseWithDeadline(
           deadlineMs,
           controller,
-          () => callExpertsParallel(councilExperts, task, runConfig, { controller })
+          () => callExpertsParallel(councilExperts, task, runConfig, { controller, costTracker })
         );
         expertResults = expertPhase.value;
         deadlineHit = expertPhase.hit;
@@ -464,11 +458,6 @@ export class Consilium {
         controller.reset();
       }
 
-      if (!expertCostsAdded) {
-        for (const result of expertResults) {
-          costTracker.add(result.agent, result.usage);
-        }
-      }
       let costExceeded = costTracker.exceeded();
       if (costExceeded) {
         hooks.onLog?.(
@@ -549,8 +538,7 @@ export class Consilium {
           );
         }
         try {
-          chairResult = await callChair(successfulResults, task, chairConfig, { controller });
-          costTracker.add(chairResult.agent, chairResult.usage);
+          chairResult = await callChair(successfulResults, task, chairConfig, { controller, costTracker });
           costExceeded = costTracker.exceeded();
         } catch (error) {
           // Ни один эксперт не ответил (или другая ошибка синтеза): сохраняем

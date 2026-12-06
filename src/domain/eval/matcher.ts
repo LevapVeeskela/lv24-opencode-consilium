@@ -22,45 +22,61 @@ const SEVERITY_RANK: Record<FindingSeverity, number> = {
 };
 
 /**
- * Сопоставляет находки с ожиданиями фикстуры.
- * Каждое ожидание ищет первую подходящую находку; находки не «расходуются»,
- * поэтому одна находка может закрыть несколько ожиданий.
+ * Deterministic maximum-cardinality bipartite matching. Each finding and
+ * expectation can be used once. Augmenting paths avoid greedy undercounting.
+ * Explicit negative expectations remain a separate diagnostic.
  */
 export function matchFindings(
   findings: readonly Finding[],
   expected: EvalExpectations
 ): EvalMatchResult {
-  const caught: EvalFindingMatch[] = [];
-  const missed: ExpectedFinding[] = [];
-  const falsePositives: EvalFindingMatch[] = [];
+  const targets = expected.mustFind ?? [];
+  const candidates = targets.map(target =>
+    findings.flatMap((finding, index) => matchesExpected(finding, target) ? [index] : [])
+  );
+  const owner = new Map<number, number>();
+  // Prefer constrained expectations, preserving input order for equal degrees.
+  const order = targets.map((_, index) => index)
+    .sort((a, b) => candidates[a].length - candidates[b].length || a - b);
 
-  for (const target of expected.mustFind ?? []) {
-    const finding = findings.find(item => matchesExpected(item, target));
-    if (finding === undefined) {
-      missed.push(target);
-    } else {
-      caught.push({ expected: target, finding });
+  function augment(target: number, seen: Set<number>): boolean {
+    for (const index of candidates[target]) {
+      if (seen.has(index)) continue;
+      seen.add(index);
+      const previous = owner.get(index);
+      if (previous === undefined || augment(previous, seen)) {
+        owner.set(index, target);
+        return true;
+      }
     }
+    return false;
   }
 
+  for (const target of order) augment(target, new Set<number>());
+  const assignments = new Map([...owner].map(([index, target]) => [target, index]));
+  const caught: EvalFindingMatch[] = [];
+  const missed: ExpectedFinding[] = [];
+  for (let index = 0; index < targets.length; index++) {
+    const match = assignments.get(index);
+    if (match === undefined) missed.push(targets[index]);
+    else caught.push({ expected: targets[index], finding: findings[match] });
+  }
+
+  const falsePositives: EvalFindingMatch[] = [];
   for (const target of expected.mustNotFind ?? []) {
     const finding = findings.find(item => matchesExpected(item, target));
     if (finding !== undefined) falsePositives.push({ expected: target, finding });
   }
 
-  const targets = expected.mustFind ?? [];
-  const unexpected = findings.filter(
-    item => !targets.some(target => matchesExpected(item, target))
-  );
-
+  const unexpected = findings.filter((_, index) => !owner.has(index));
   return {
     caught,
     missed,
     falsePositives,
-    catchRate: rate(caught.length, caught.length + missed.length),
+    catchRate: rate(caught.length, targets.length),
     falsePositiveRate: rate(falsePositives.length, caught.length + falsePositives.length),
     unexpected,
-    precision: rate(findings.length - unexpected.length, findings.length)
+    precision: rate(caught.length, findings.length)
   };
 }
 

@@ -159,7 +159,7 @@ export async function runDebateRound(
 
   const worker = async (): Promise<void> => {
     for (;;) {
-      if (options.controller?.isCancelled() === true) return;
+      if (options.controller?.isCancelled() === true || options.costTracker?.exceeded() === true) return;
 
       const index = nextIndex;
       nextIndex += 1;
@@ -184,8 +184,11 @@ export async function runDebateRound(
           isChair: false,
           model: expert.model,
           session: config.session,
-          controller: options.controller
+          controller: options.controller,
+          costTracker: options.callAgent === undefined ? options.costTracker : undefined
         });
+        // Injected runners do not account for individual subprocess attempts.
+        if (options.callAgent !== undefined) options.costTracker?.add(participant.agent, round2[index]?.usage);
       } catch (error) {
         round2[index] = {
           agent: participant.agent,
@@ -204,13 +207,6 @@ export async function runDebateRound(
     workers.push(worker());
   }
   await Promise.all(workers);
-
-  // Стоимость неудачных попыток второго раунда тоже учитывается.
-  for (const result of round2) {
-    if (result !== undefined) {
-      options.costTracker?.add(result.agent, result.usage);
-    }
-  }
 
   const secondByAgent = new Map<string, AgentResult>();
   const changed: string[] = [];
