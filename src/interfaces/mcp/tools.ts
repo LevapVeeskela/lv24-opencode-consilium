@@ -89,6 +89,9 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'Collect structured findings (severity, category, file, line, claim, evidence, confidence) into metadata.findings.'
         },
+        revision_rounds: {
+          type: 'integer', minimum: 0, maximum: 2, description: 'Opt-in bounded chair revision attempts; requires judge_model.'
+        },
         judge_model: {
           type: 'string', description: 'Optional post-chair review model; requires findings and read_only.'
         },

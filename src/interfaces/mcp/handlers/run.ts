@@ -50,6 +50,7 @@ export async function toolConsiliumRun(
   const findings = optionalBoolean(args, 'findings');
   const skepticModel = optionalString(args, 'skeptic_model');
   const judgeModel = optionalString(args, 'judge_model');
+  const revisionRounds = optionalInteger(args, 'revision_rounds', 0, 2);
   const smartExperts = optionalBoolean(args, 'smart_experts');
   const rounds = optionalInteger(args, 'rounds', 1, 2);
   const maxCost = optionalNonNegativeNumber(args, 'max_cost');
@@ -91,6 +92,7 @@ export async function toolConsiliumRun(
   if (findings !== undefined) config.findings = findings;
   if (skepticModel !== undefined) config.skepticModel = skepticModel;
   if (judgeModel !== undefined) config.judgeModel = judgeModel;
+  if (revisionRounds !== undefined) config.revisionRounds = revisionRounds;
   if (smartExperts !== undefined) config.smartExperts = smartExperts;
   if (maxCost !== undefined) config.maxCost = maxCost;
   if (fallbackModels !== undefined) config.fallbackModels = fallbackModels;

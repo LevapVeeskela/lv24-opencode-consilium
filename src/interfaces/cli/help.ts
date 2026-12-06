@@ -97,6 +97,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
 АНАЛИЗ И АРТЕФАКТЫ:
   --consensus             Анализ согласия экспертов (в промпт председателя и отчёт)
   --no-consensus          Отключить анализ согласия
+  --revision-rounds <n>   Opt-in revision attempts (0, 1 or 2); requires judge model
   --judge-model <model>    Optional independent review after chair; requires --findings --read-only
   --skeptic-model <model>  Optional skeptical review before chair; requires --findings --read-only
   --findings              Структурированные находки экспертов и председателя в metadata.findings

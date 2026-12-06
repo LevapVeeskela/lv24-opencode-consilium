@@ -7,6 +7,7 @@ import type { FindingsSummary } from './council/findings.js';
 import type { EvidenceGraph } from './council/evidence-graph.js';
 import type { SkepticReport } from './council/skeptic.js';
 import type { JudgeReport } from './council/judge.js';
+import type { RevisionReport } from './council/revision.js';
 import type { FailOnLevel } from './artifacts/baseline.js';
 import type { PolicyGateStatus } from './artifacts/policy-gate.js';
 import type { CouncilPreset } from './council/presets.js';
@@ -41,7 +42,7 @@ export interface AgentUsage {
 /** Evidence emitted by OpenCode, not independent provider verification. */
 export interface ModelAttempt {
   sequence: number;
-  phase: 'expert' | 'debate' | 'skeptic' | 'chair' | 'judge';
+  phase: 'expert' | 'debate' | 'skeptic' | 'chair' | 'judge' | 'revision';
   agent: string;
   retry: number;
   requestedModel?: string;
@@ -92,6 +93,7 @@ export interface ConsiliumMetadata extends Record<string, unknown> {
   evidenceGraph?: EvidenceGraph;
   skeptic?: SkepticReport;
   judge?: JudgeReport;
+  revision?: RevisionReport;
   modelAttempts?: ModelAttempt[];
   runDeadline?: { limitMs: number; hit: boolean };
   /** Сводка структурированных находок (только при findings: true) */
@@ -273,6 +275,8 @@ export interface ConsiliumConfig {
   skepticModel?: string;
   /** Opt-in independent post-chair assessment model. */
   judgeModel?: string;
+  /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
+  revisionRounds?: number;
   /** Автоматически выбирать экспертов по задаче/диффу */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD; при превышении председатель не запускается */
@@ -368,6 +372,8 @@ export interface RunOptions {
   skepticModel?: string;
   /** Opt-in independent post-chair assessment model. */
   judgeModel?: string;
+  /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
+  revisionRounds?: number;
   /** Переопределить умный выбор экспертов */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD */
@@ -502,6 +508,8 @@ export interface CLIOptions {
   skepticModel?: string;
   /** Opt-in independent post-chair assessment model. */
   judgeModel?: string;
+  /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
+  revisionRounds?: number;
   /** Отключить структурированные находки */
   noFindings?: boolean;
   /** Отключить джиттер retry */

@@ -402,6 +402,10 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--no-consensus':
         options.noConsensus = true;
         break;
+      case '--revision-rounds':
+        options.revisionRounds = parseNonNegativeInt(requireNumericValue(argv, ++i, arg), arg);
+        if (options.revisionRounds > 2) throw new UsageError('--revision-rounds must be 0, 1 or 2');
+        break;
       case '--judge-model':
         options.judgeModel = requireValue(argv, ++i, arg);
         break;

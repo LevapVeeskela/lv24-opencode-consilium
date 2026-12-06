@@ -58,6 +58,7 @@
     "artifacts": { "type": ["string", "boolean"] },
     "consensus": { "type": "boolean" },
     "findings": { "type": "boolean", "default": false },
+    "revisionRounds": { "type": "integer", "minimum": 0, "maximum": 2, "default": 0 },
     "judgeModel": { "type": "string", "description": "Explicit provider/model for opt-in post-chair review; requires readOnly and findings." },
     "skepticModel": { "type": "string", "description": "Explicit provider/model for opt-in skeptical assessment; requires readOnly and findings." },
     "localOnly": { "type": "boolean", "default": false },

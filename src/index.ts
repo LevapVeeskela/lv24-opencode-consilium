@@ -4,3 +4,4 @@ export * from './application/consilium.js';
 export * from './domain/council/evidence-graph.js';
 export * from './domain/council/skeptic.js';
 export * from './domain/council/judge.js';
+export * from './domain/council/revision.js';

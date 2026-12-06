@@ -127,7 +127,7 @@ export function createBenchmarkRunner(base: ConsiliumConfig): BenchmarkRunner {
     Object.assign(config, {
       cwd, standalone: true, readOnly: true, isolate: false, autoApprove: false,
       autoDiscoverAgents: false, smartExperts: false, consensus: false,
-      findings: true, skepticModel: undefined, judgeModel: undefined, promptProfile: 'review', artifacts: false, fallbackModels: [],
+      findings: true, skepticModel: undefined, judgeModel: undefined, revisionRounds: 0, promptProfile: 'review', artifacts: false, fallbackModels: [],
       session: undefined, variant: undefined, deadlineMs: undefined, runDeadlineMs: plan.deadlineMs,
       maxCost: plan.armCost, opencodeArgs: [], plugins: [], hooks: {},
       experts: [expert, { name: 'plan', model }], chair: { agent: 'general', model },

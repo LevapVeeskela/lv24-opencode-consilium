@@ -169,3 +169,55 @@ test('judge model safety preflight',async()=>{
     await assert.rejects(()=>new Consilium(cfg({readOnly:true,localOnly:true,judgeModel:'openai/cloud'})).run('review'),/localOnly/);
   }finally{cleanupDir(f.dir);}
 });
+
+test('revision loop promotes only rejudged candidate, counts all attempts and keeps history',async()=>{
+  const {buildJudgeRequest}=await import('../dist/index.js');
+  const first=result('general',[]);
+  const expert=result('build',[claim]);
+  const c=buildJudgeRequest(buildEvidenceGraph([expert],first),first,'review').selected[0];
+  const verdict=v=>block({assessments:[{claimId:c.claimId,verdict:v,reason:'evidence considered',assertionIds:[c.assertions[0].id]}]});
+  const revised='REVISED_MARKER\n'+block({findings:[claim]});
+  const f=createFakeOpenCode("if(args.includes('--model=ollama/judge')) { emit(prompt.includes('REVISED_MARKER')?"+JSON.stringify(verdict('adequate'))+":"+JSON.stringify(verdict('needs-revision'))+"); } else if(agent==='general') { emit(prompt.includes('Revise the prior answer')?"+JSON.stringify(revised)+":"+JSON.stringify(first.text)+"); } else { emit("+JSON.stringify(expert.text)+"); } console.log(JSON.stringify({type:'step_finish',part:{cost:0.1,tokens:{input:10,output:5}}}));");
+  try{
+    const cfg=createFakeConfig(f.opencodePath,f.dir,{findings:true,readOnly:true,judgeModel:'ollama/judge',revisionRounds:1,experts:[{name:'build',model:'ollama/expert'}],chair:{agent:'general',model:'ollama/chair'}});
+    const r=await new Consilium(cfg).run('review');
+    assert.equal(r.metadata.revision.status,'accepted');
+    assert.equal(r.metadata.revision.selectedRound,1);
+    assert.equal(r.metadata.revision.initialChair.text,first.text);
+    assert.equal(r.metadata.revision.initialJudge.recommendation,'revise');
+    assert.equal(r.metadata.judge.recommendation,'accept');
+    assert.equal(r.chair.text,revised);
+    assert.deepEqual(r.metadata.modelAttempts.map(a=>a.phase),['expert','chair','judge','revision','judge']);
+    assert.ok(Math.abs(r.metadata.cost.spent-0.5)<1e-9);
+    assert.equal(r.usage.inputTokens,50);
+    const limited=await new Consilium(cfg).run('review',{maxCost:0.35});
+    assert.equal(limited.metadata.revision.status,'budget');
+    assert.equal(limited.metadata.revision.selectedRound,0);
+    assert.equal(limited.chair.text,first.text);
+    assert.equal(limited.metadata.revision.candidates.length,1);
+    assert.equal(limited.metadata.revision.candidates[0].judge,undefined);
+    assert.equal(limited.usage.inputTokens,40);
+  }finally{cleanupDir(f.dir);}
+});
+
+test('revision rejects disappearing original chair-only claim and caps repeated revisions',async()=>{
+  const {buildJudgeRequest,missingOriginalClaims}=await import('../dist/index.js');
+  const extra={...claim,claim:'Chair-only concern'};
+  const expert=result('build',[claim]), original=result('general',[extra]);
+  const candidate=result('general',[claim]);
+  const graph=buildEvidenceGraph([expert],original);
+  assert.deepEqual(missingOriginalClaims(graph,buildEvidenceGraph([expert],candidate)),[graph.claims.find(c=>c.claim===extra.claim).id]);
+  const req=buildJudgeRequest(graph,original,'review');
+  const assessments=req.selected.map(c=>({claimId:c.claimId,verdict:'needs-revision',reason:'unresolved',assertionIds:[c.assertions[0].id]}));
+  const f=createFakeOpenCode("if(args.includes('--model=ollama/judge')) { emit("+JSON.stringify(block({assessments}))+"); } else if(agent==='general') { emit("+JSON.stringify(original.text)+"); } else { emit("+JSON.stringify(expert.text)+"); }");
+  try{
+    const cfg=createFakeConfig(f.opencodePath,f.dir,{findings:true,readOnly:true,judgeModel:'ollama/judge',revisionRounds:2,experts:[{name:'build',model:'ollama/expert'}],chair:{agent:'general',model:'ollama/chair'}});
+    const r=await new Consilium(cfg).run('review');
+    assert.equal(r.metadata.revision.status,'unresolved');
+    assert.equal(r.metadata.revision.selectedRound,0);
+    assert.equal(r.metadata.revision.candidates.length,2);
+    assert.equal(r.chair.text,original.text);
+    assert.deepEqual(r.metadata.modelAttempts.map(a=>a.phase),['expert','chair','judge','revision','judge','revision','judge']);
+    await assert.rejects(()=>new Consilium(cfg).run('review',{revisionRounds:3}),/revisionRounds/);
+  }finally{cleanupDir(f.dir);}
+});
