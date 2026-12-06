@@ -14,6 +14,7 @@ import {
 import { describePolicyGate, policyGateStatusFromMetadata } from './policy-gate.js';
 import { buildSarifReport } from './sarif.js';
 import { renderTicketReport } from './ticket.js';
+import { renderEvidenceReport } from './evidence-report.js';
 
 export type { ReportFormat } from '../types.js';
 export { buildSarifReport } from './sarif.js';
@@ -274,6 +275,7 @@ export function renderHtmlReport(result: ConsiliumResult, options?: ReportOption
   const artifactsDir = artifactsDirOf(result);
   const findings = findingsSummaryOf(result);
   const findingsBlock = findings !== null && findings.items.length > 0 ? buildHtmlFindings(findings) : '';
+  const evidenceBlock = renderEvidenceReport(result.metadata);
   const policyGate = policyGateStatusFromMetadata(result.metadata);
   const policyGateBlock =
     policyGate === null
@@ -325,6 +327,7 @@ export function renderHtmlReport(result: ConsiliumResult, options?: ReportOption
     + `@media print{body{max-width:none;padding:0}.card{break-inside:avoid}}`
     + `@media (prefers-color-scheme:dark){body{background:#0d1117;color:#e6edf3}pre{background:#161b22}.card{border-color:#30363d}th,td{border-color:#30363d}.meta,.cut,.empty{color:#9aa4b2}}`
     + findingsStyles
+    + (evidenceBlock ? '.evidence-claim{border:1px solid #9995;border-radius:8px;margin:10px 0;padding:10px 14px;overflow-wrap:anywhere}.evidence-claim summary{cursor:pointer;font-weight:600}.evidence-edges{border-left:2px solid #9998;padding-left:16px;margin-left:12px}.evidence-report details{margin-block:10px}.evidence-report code{overflow-wrap:anywhere}' : '')
     + `</style></head><body>`
     + `<header><h1>${escapeHtml(title)}</h1><p>Дата: ${escapeHtml(fmtDate(generatedAt))} <span class="badge">${result.success ? 'успешно' : 'частично'}</span></p></header>`
     + `<section><h2>Сводка</h2><p>Время: всего ${escapeHtml(fmtDuration(result.totalTime))}, параллельно ${escapeHtml(fmtDuration(result.parallelTime))}. `
@@ -334,6 +337,7 @@ export function renderHtmlReport(result: ConsiliumResult, options?: ReportOption
       ? ''
       : `<section><h2>Diff truncated</h2><p class="err">${escapeHtml(truncatedDiffNote(result) ?? '')}</p></section>`)
     + findingsBlock
+    + evidenceBlock
     + `<section><h2>Модели</h2><table><thead><tr><th>Эксперт</th><th>Модель</th><th>Статус</th></tr></thead><tbody>${modelsRows || '<tr><td colspan="3">—</td></tr>'}</tbody></table></section>`
     + consensusBlock
     + `<section><h2>Мнения экспертов</h2>${cards || '<p>—</p>'}</section>`

@@ -10,6 +10,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
+import { validateBenchmark, renderBenchmarkReport } from './benchmark-report.mjs';
 import {
   mkdirSync,
   readFileSync,
@@ -34,6 +35,7 @@ Reads JSON produced by the eval command and writes a markdown report.
 At least one input is required.
 
 Options:
+  --benchmark <file>   JSON from fixed-model benchmark (schema 1 or 2)
   --single <file>      JSON from \`consilium eval --json\`
   --compare <file>     JSON from \`consilium eval --compare-rounds --json\`
   --out <file>         Output markdown (default: ${DEFAULT_OUT})
@@ -87,6 +89,7 @@ function compareText(left, right) {
 export function parseArgs(argv) {
   const options = { check: false, help: false };
   const valueFlags = new Set([
+    'benchmark',
     'single',
     'compare',
     'out',
@@ -835,12 +838,22 @@ function printCheck({ single, debate, delta, coverage, metadata, outPath }) {
 // ---------------------------------------------------------------------------
 
 function execute(options) {
+  if (options.benchmark !== undefined) {
+    if (options.single !== undefined || options.compare !== undefined) throw new CliError('--benchmark cannot be combined with --single or --compare', 2);
+    const report = validateBenchmark(readJsonFile(resolve(process.cwd(), options.benchmark), '--benchmark'));
+    const outPath = resolve(process.cwd(), options.out ?? 'docs/benchmark-results.md');
+    if (options.check) { console.log(`OK benchmark: ${report.rows.length} cells, schema ${report.schemaVersion}. Would write: ${outPath}`); return 0; }
+    const rendered = renderBenchmarkReport(report);
+    writeFileAtomic(outPath, rendered);
+    console.log(`Wrote ${outPath} (${rendered.length} bytes).`);
+    return 0;
+  }
   if (
     options.single === undefined &&
     options.compare === undefined
   ) {
     throw new CliError(
-      'provide --single <file> and/or --compare <file> (see --help)',
+      'provide --single <file> and/or --compare <file>, or --benchmark <file> (see --help)',
       2
     );
   }
