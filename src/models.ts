@@ -4,3 +4,4 @@ export * from './domain/models/models.js';
 export * from './infrastructure/models/sources.js';
 export * from './domain/models/intelligence.js';
 export * from './domain/models/router.js';
+export * from './domain/council/expert-selection.js';

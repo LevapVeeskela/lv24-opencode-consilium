@@ -13,6 +13,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   consilium init [--free | --local]
   consilium models [--available] [--local] [--probe-local] [--json] [--reliability]
   consilium models --intelligence <benchmark.json> [--intelligence <file>] [--route-policy <policy.json>] [--json]
+  consilium models --intelligence <benchmark.json> --expert-policy <policy.json> --task-file <file> [--json]
   consilium presets [--json]
   consilium doctor
   consilium mcp

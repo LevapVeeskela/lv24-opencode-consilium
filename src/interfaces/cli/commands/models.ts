@@ -7,6 +7,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildModelIntelligence } from '../../../domain/models/intelligence.js';
 import { parseRoutingPolicy, recommendModel } from '../../../domain/models/router.js';
+import { parseExpertSelectionPolicy, selectExpertRoster } from '../../../domain/council/expert-selection.js';
 import { isExplicitLocalModel } from '../../../infrastructure/local-models.js';
 import { UsageError } from '../args.js';
 import type { CLIOptions } from '../../../domain/types.js';
@@ -63,6 +64,26 @@ function commandIntelligence(options: CLIOptions,deps: ModelsCommandDependencies
     return JSON.parse(data.replace(/^\uFEFF/,''));
   });
   const registry=buildModelIntelligence(reports);
+  if(options.expertPolicy!==undefined){
+    if(options.routePolicy!==undefined)throw new UsageError('--expert-policy cannot be combined with --route-policy');
+    const path=resolve(cwd,options.expertPolicy);
+    const info=statSync(path);
+    if(!info.isFile()||info.size>64*1024)throw new UsageError('Expert policy must be a regular JSON file up to 64 KiB');
+    const policy=parseExpertSelectionPolicy(JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,'')));
+    if(!options.taskFile||options.taskFile==='-'||options.task)throw new UsageError('--expert-policy requires an explicit --task-file, no inline task');
+    const taskPath=resolve(cwd,options.taskFile),taskInfo=statSync(taskPath);
+    if(!taskInfo.isFile()||taskInfo.size>128000)throw new UsageError('Expert task must be a regular text file up to 128000 bytes');
+    const decision=selectExpertRoster(registry,{...policy,localOnly:policy.localOnly||options.localOnly===true||options.local===true},readFileSync(taskPath,'utf8'),isExplicitLocalModel);
+    if(options.json)console.log(JSON.stringify(decision,null,2));
+    else {
+      console.log('Advisory expert selection: '+decision.status);
+      console.log(decision.explanation);
+      for(const a of decision.assignments)console.log(a.kind+' '+a.role+' | '+a.model+' | F1 '+a.metrics.f1.toFixed(3));
+      for(const a of decision.assessments)if(a.reason)console.log(a.role+' | '+a.reason);
+      console.log('Omitted roles: '+(decision.omittedRoles.join(', ')||'none'));
+    }
+    return decision.status==='recommended'?0:1;
+  }
   if(options.routePolicy!==undefined){
     const path=resolve(cwd,options.routePolicy);
     const info=statSync(path);
@@ -103,7 +124,7 @@ export async function commandModels(
   deps: ModelsCommandDependencies = {}
 ): Promise<number> {
   if(options.intelligenceFiles !== undefined) return commandIntelligence(options,deps);
-  if(options.routePolicy!==undefined)throw new UsageError('--route-policy requires --intelligence');
+  if(options.routePolicy!==undefined||options.expertPolicy!==undefined)throw new UsageError('Routing policies require --intelligence');
   const cwd = deps.cwd ?? process.cwd();
   const fetchModels = deps.fetchModels ?? fetchFreeModels;
   const result = await fetchModels({

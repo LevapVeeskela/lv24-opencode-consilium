@@ -581,6 +581,8 @@ export interface CLIOptions {
   intelligenceFiles?: string[];
   /** Explicit JSON policy for advisory model routing. */
   routePolicy?: string;
+  /** Explicit offline council assignment policy. */
+  expertPolicy?: string;
   /** Порог политики: завершиться с кодом 3 при находках не ниже уровня */
   failOn?: FailOnLevel;
   /** Не считать неполную проверку (сбой эксперта, ошибка разбора) провалом гейта */
