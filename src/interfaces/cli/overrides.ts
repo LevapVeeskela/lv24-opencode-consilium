@@ -54,6 +54,7 @@ export function applyCliOverrides(config: ConsiliumConfig, options: CLIOptions):
   if (options.noArtifacts) result.artifacts = false;
   if (options.consensus === true) result.consensus = true;
   if (options.noConsensus) result.consensus = false;
+  if (options.judgeModel !== undefined) result.judgeModel = options.judgeModel;
   if (options.skepticModel !== undefined) result.skepticModel = options.skepticModel;
   if (options.findings === true) result.findings = true;
   if (options.noFindings) result.findings = false;
@@ -107,6 +108,7 @@ export function applyCliOverrides(config: ConsiliumConfig, options: CLIOptions):
       ...result.experts.map(expert => ({ label: `эксперт ${expert.name}`, model: expert.model })),
       { label: `председатель ${result.chair.agent}`, model: result.chair.model },
       ...(result.skepticModel === undefined ? [] : [{ label: 'skeptic', model: result.skepticModel }]),
+      ...(result.judgeModel === undefined ? [] : [{ label: 'judge', model: result.judgeModel }]),
       ...(result.fallbackModels ?? []).map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
     ]);
     if ((result.opencodeArgs?.length ?? 0) > 0) {

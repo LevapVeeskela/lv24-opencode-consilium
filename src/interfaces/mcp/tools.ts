@@ -89,6 +89,9 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'Collect structured findings (severity, category, file, line, claim, evidence, confidence) into metadata.findings.'
         },
+        judge_model: {
+          type: 'string', description: 'Optional post-chair review model; requires findings and read_only.'
+        },
         skeptic_model: {
           type: 'string', description: 'Optional explicit provider/model for skeptical review; requires findings and read_only.'
         },

@@ -402,6 +402,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--no-consensus':
         options.noConsensus = true;
         break;
+      case '--judge-model':
+        options.judgeModel = requireValue(argv, ++i, arg);
+        break;
       case '--skeptic-model':
         options.skepticModel = requireValue(argv, ++i, arg);
         break;

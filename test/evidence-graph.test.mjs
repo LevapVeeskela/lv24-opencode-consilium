@@ -107,3 +107,65 @@ test('skeptic fails closed in local-only and non-read-only modes before spawn',a
     await assert.rejects(()=>new Consilium(cfg({readOnly:true,localOnly:true,skepticModel:'openai/cloud'})).run('review'),/localOnly/);
   }finally{cleanupDir(f.dir);}
 });
+
+test('judge distinguishes omitted, explicitly rejected and chair-only claims',async()=>{
+  const {buildJudgeRequest,parseJudgeResponse}=await import('../dist/index.js');
+  const second={...claim,claim:'Second defect'};
+  const third={...claim,claim:'Chair-only defect'};
+  const chair=result('general',[third],[{claim:second.claim,reason:'Guard exists'}]);
+  const graph=buildEvidenceGraph([result('build',[claim,second])],chair);
+  const req=buildJudgeRequest(graph,chair,'review');
+  const byClaim=Object.fromEntries(req.selected.map(c=>[c.claim,c]));
+  assert.equal(byClaim[claim.claim].disposition.chairReported,false);
+  assert.equal(byClaim[claim.claim].disposition.chairObjected,false);
+  assert.equal(byClaim[second.claim].disposition.chairObjected,true);
+  assert.equal(byClaim[third.claim].disposition.chairReported,true);
+  const entry=c=>({claimId:c.claimId,verdict:'adequate',reason:'explained',assertionIds:[c.assertions[0].id]});
+  const all=req.selected.map(entry);
+  assert.equal(parseJudgeResponse(block({assessments:all}),req,'ollama/judge').recommendation,'accept');
+  const revised=parseJudgeResponse(block({assessments:[{...entry(byClaim[claim.claim]),verdict:'needs-revision'}]}),req,'ollama/judge');
+  assert.equal(revised.recommendation,'revise');
+  assert.equal(revised.status,'partial');
+  const duplicate=parseJudgeResponse(block({assessments:[...all,all[0]]}),req,'ollama/judge');
+  assert.equal(duplicate.recommendation,'unresolved');
+  assert.deepEqual(duplicate.missingClaimIds,[all[0].claimId]);
+  const foreign=parseJudgeResponse(block({assessments:[{...all[0],assertionIds:['invented']}]}),req,'ollama/judge');
+  assert.equal(foreign.status,'failed');
+  const truncated=buildJudgeRequest(graph,chair,'a'.repeat(12001));
+  assert.equal(parseJudgeResponse(block({assessments:all}),truncated,'ollama/judge').recommendation,'unresolved');
+});
+
+test('judge runs after chair, retains original answer, records costs and revision recommendation',async()=>{
+  const {buildJudgeRequest}=await import('../dist/index.js');
+  const chair=result('general',[]);
+  const req=buildJudgeRequest(buildEvidenceGraph([result('build',[claim])],chair),chair,'review');
+  const c=req.selected[0];
+  const verdict=block({assessments:[{claimId:c.claimId,verdict:'needs-revision',reason:'omitted authorization concern',assertionIds:[c.assertions[0].id]}]});
+  const ordinary=block({findings:[claim]});
+  const chairText=chair.text;
+  const f=createFakeOpenCode("if(args.includes('--model=ollama/judge')) { if(!prompt.includes('independent final-review judge')) process.exit(2); emit("+JSON.stringify(verdict)+"); } else if(agent==='general') { emit("+JSON.stringify(chairText)+"); } else { emit("+JSON.stringify(ordinary)+"); } console.log(JSON.stringify({type:'step_finish',part:{cost:0.1,tokens:{input:10,output:5}}}));");
+  try{
+    const cfg=createFakeConfig(f.opencodePath,f.dir,{findings:true,readOnly:true,judgeModel:'ollama/judge',experts:[{name:'build',model:'ollama/expert'}],chair:{agent:'general',model:'ollama/chair'}});
+    const r=await new Consilium(cfg).run('review');
+    assert.equal(r.success,true);
+    assert.equal(r.chair.text,chairText);
+    assert.equal(r.metadata.judge.recommendation,'revise');
+    assert.match(r.text,/Independent judge: revise/);
+    assert.deepEqual(r.metadata.modelAttempts.map(a=>a.phase),['expert','chair','judge']);
+    assert.ok(Math.abs(r.metadata.cost.spent-0.3)<1e-9);
+    assert.equal(r.usage.inputTokens,30);
+    const limited=await new Consilium(cfg).run('review',{maxCost:0.15});
+    assert.equal(limited.metadata.judge.status,'skipped');
+    assert.equal(limited.metadata.judge.recommendation,'unresolved');
+    assert.deepEqual(limited.metadata.modelAttempts.map(a=>a.phase),['expert','chair']);
+  }finally{cleanupDir(f.dir);}
+});
+
+test('judge model safety preflight',async()=>{
+  const f=createFakeOpenCode("emit('must not run');");
+  try{
+    const cfg=opts=>createFakeConfig(f.opencodePath,f.dir,{findings:true,experts:[{name:'build',model:'ollama/expert'}],chair:{agent:'general',model:'ollama/chair'},...opts});
+    await assert.rejects(()=>new Consilium(cfg({judgeModel:'ollama/judge'})).run('review'),/readOnly/);
+    await assert.rejects(()=>new Consilium(cfg({readOnly:true,localOnly:true,judgeModel:'openai/cloud'})).run('review'),/localOnly/);
+  }finally{cleanupDir(f.dir);}
+});

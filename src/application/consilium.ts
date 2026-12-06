@@ -54,6 +54,7 @@ import { collectFindings } from './findings.js';
 import { buildEvidenceGraph } from '../domain/council/evidence-graph.js';
 import { buildSkepticRequest, parseSkepticResponse, type SkepticReport } from '../domain/council/skeptic.js';
 import { sumUsage } from './helpers.js';
+import { buildJudgeRequest, emptyJudgeReport, parseJudgeResponse, type JudgeReport } from '../domain/council/judge.js';
 import {
   normalizeDebateRounds,
   runDebateRound,
@@ -240,6 +241,10 @@ export class Consilium {
     const readOnly = options.readOnly ?? runConfig.readOnly === true;
     const isolate = options.isolate ?? runConfig.isolate === true;
     const safety = { readOnly, isolate };
+    const judgeModel = options.judgeModel ?? runConfig.judgeModel;
+    if (judgeModel !== undefined && (typeof judgeModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*\/[A-Za-z0-9][A-Za-z0-9._:@/#+-]*$/.test(judgeModel) || judgeModel.length > 256)) throw new Error('judgeModel requires an explicit provider/model');
+    if (judgeModel !== undefined && (!findingsEnabled || !readOnly)) throw new Error('judgeModel requires findings and readOnly');
+    if (judgeModel !== undefined && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('judgeModel forbids autoApprove and arbitrary opencodeArgs');
     const skepticModel = options.skepticModel ?? runConfig.skepticModel;
     if (skepticModel !== undefined && (typeof skepticModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*\/[A-Za-z0-9][A-Za-z0-9._:@/#+-]*$/.test(skepticModel) || skepticModel.length > 256)) throw new Error('skepticModel requires an explicit provider/model');
     if (skepticModel !== undefined && (!findingsEnabled || !readOnly)) throw new Error('skepticModel requires findings and readOnly');
@@ -272,6 +277,7 @@ export class Consilium {
         })),
         { label: `председатель ${runConfig.chair.agent}`, model: runConfig.chair.model },
         ...(skepticModel === undefined ? [] : [{ label: 'skeptic', model: skepticModel }]),
+        ...(judgeModel === undefined ? [] : [{ label: 'judge', model: judgeModel }]),
         ...fallbackModels.map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
       ]);
       // Raw CLI arguments could override the model or attach a remote server.
@@ -397,7 +403,7 @@ export class Consilium {
             ...new Set([
               ...selectedExperts.map(expert => expert.name),
               options.chair ?? runConfig.chair.agent,
-              ...(skepticModel === undefined ? [] : ['general'])
+              ...(skepticModel === undefined && judgeModel === undefined ? [] : ['general'])
             ])
           ],
           onLog: (level, message) => hooks?.onLog?.(level, message)
@@ -497,6 +503,8 @@ export class Consilium {
 
       let skeptic: SkepticReport | undefined;
       let skepticResult: AgentResult | undefined;
+      let judge: JudgeReport | undefined;
+      let judgeResult: AgentResult | undefined;
       if (skepticModel !== undefined) {
         const request = buildSkepticRequest(buildEvidenceGraph(expertResults, undefined, task), task);
         skeptic = {status:'skipped',requestedModel:skepticModel,assessments:[],missingClaimIds:request.selected.map(c=>c.claimId),omittedClaims:request.omittedClaims};
@@ -546,10 +554,11 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           ...(skeptic === undefined ? {} : {skeptic}),
+          ...(judge === undefined ? {} : {judge}),
           evidenceGraph: findingsEnabled ? buildEvidenceGraph(expertResults, undefined, task) : undefined,
           localOnly: runConfig.localOnly === true
         };
-        if (skepticResult !== undefined) result.usage = sumUsage([...result.experts, ...(result.chair ? [result.chair] : []), skepticResult]);
+        if (skepticResult !== undefined || judgeResult !== undefined) result.usage = sumUsage([...result.experts, result.chair, ...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined)]);
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
@@ -620,6 +629,26 @@ export class Consilium {
       if (checkRunDeadline() && !this.cancelRequested) {
         chairResult = { ...chairResult, success: false, errorCode: 'DEADLINE', errorMessage: `Run deadline ${runDeadlineMs} ms reached`, text: '[Дедлайн всего запуска]' };
       }
+      // Preserve the actual chair answer; judge failures cannot rewrite it.
+      if (judgeModel !== undefined) {
+        const request = buildJudgeRequest(buildEvidenceGraph(expertResults,chairResult,task),chairResult,task,skeptic);
+        judge = emptyJudgeReport(request,judgeModel);
+        if (!chairResult.success || checkRunDeadline() || controller.isCancelled() || costTracker.exceeded() || request.selected.length === 0) {
+          judge.error = !chairResult.success ? 'chair failed' : request.selected.length === 0 ? 'no claims to assess' : 'cancelled, deadline or budget';
+        } else {
+          try {
+            const cfg=cloneConfig(runConfig);
+            cfg.session=undefined;
+            cfg.fallbackModels=[];
+            judgeResult=await callAgent('general',request.prompt,cfg,{model:judgeModel,retries:0,fallbackModels:[],controller,costTracker,modelAttempts,phase:'judge'});
+            judge=judgeResult.success && !checkRunDeadline() ? parseJudgeResponse(judgeResult.text,request,judgeModel) : {...judge,status:'failed',error:judgeResult.errorCode??'review failed or deadline'};
+          } catch {
+            judge={...judge,status:'failed',error:'judge dispatch failed'};
+          }
+        }
+        checkRunDeadline();
+        costExceeded=costTracker.exceeded();
+      }
       if (runTimer !== undefined) { clearTimeout(runTimer); runTimer = undefined; }
       const findingsSummary = findingsEnabled
         ? collectFindings(expertResults, chairResult)
@@ -650,10 +679,11 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           ...(skeptic === undefined ? {} : {skeptic}),
+          ...(judge === undefined ? {} : {judge}),
           evidenceGraph,
           localOnly: runConfig.localOnly === true
         };
-        if (skepticResult !== undefined) result.usage = sumUsage([...result.experts, ...(result.chair ? [result.chair] : []), skepticResult]);
+        if (skepticResult !== undefined || judgeResult !== undefined) result.usage = sumUsage([...result.experts, result.chair, ...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined)]);
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
@@ -675,6 +705,7 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           ...(skeptic === undefined ? {} : {skeptic}),
+          ...(judge === undefined ? {} : {judge}),
           evidenceGraph,
           localOnly: runConfig.localOnly === true
         },
@@ -687,7 +718,11 @@ export class Consilium {
         fallbackModels,
         safety
       });
-      if (skepticResult !== undefined) result.usage = sumUsage([...result.experts,result.chair,skepticResult]);
+      if (skepticResult !== undefined || judgeResult !== undefined) result.usage = sumUsage([...result.experts,result.chair,...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined)]);
+      if (runDeadlineHit) result.success = false;
+      if (judge !== undefined && judge.recommendation !== 'accept') {
+        result.text += `\n\n[Independent judge: ${judge.recommendation}; ${judge.status}. See metadata.judge.]`;
+      }
       redactResultSecrets(result);
 
       if (deadlineMetadata !== undefined) {

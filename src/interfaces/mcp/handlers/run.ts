@@ -49,6 +49,7 @@ export async function toolConsiliumRun(
   const consensus = optionalBoolean(args, 'consensus');
   const findings = optionalBoolean(args, 'findings');
   const skepticModel = optionalString(args, 'skeptic_model');
+  const judgeModel = optionalString(args, 'judge_model');
   const smartExperts = optionalBoolean(args, 'smart_experts');
   const rounds = optionalInteger(args, 'rounds', 1, 2);
   const maxCost = optionalNonNegativeNumber(args, 'max_cost');
@@ -89,6 +90,7 @@ export async function toolConsiliumRun(
   if (consensus !== undefined) config.consensus = consensus;
   if (findings !== undefined) config.findings = findings;
   if (skepticModel !== undefined) config.skepticModel = skepticModel;
+  if (judgeModel !== undefined) config.judgeModel = judgeModel;
   if (smartExperts !== undefined) config.smartExperts = smartExperts;
   if (maxCost !== undefined) config.maxCost = maxCost;
   if (fallbackModels !== undefined) config.fallbackModels = fallbackModels;
@@ -110,6 +112,7 @@ export async function toolConsiliumRun(
       ...config.experts.map(expert => ({ label: expert.name, model: expert.model })),
       { label: config.chair.agent, model: config.chair.model },
       ...(config.skepticModel === undefined ? [] : [{ label: 'skeptic', model: config.skepticModel }]),
+      ...(config.judgeModel === undefined ? [] : [{ label: 'judge', model: config.judgeModel }]),
       ...(config.fallbackModels ?? []).map((model, index) => ({ label: `fallbackModels[${index}]`, model }))
     ]);
     if ((config.opencodeArgs?.length ?? 0) > 0) {
