@@ -16,6 +16,7 @@ export const COMMANDS = new Set([
   'models',
   'doctor',
   'inventory',
+  'model-manage',
   'mcp',
   'watch',
   'hooks',
@@ -40,6 +41,7 @@ const COMMANDS_WITH_POSITIONAL_ARGS = new Set(['run', 'watch', 'hooks', 'baselin
 /** Команды, распознаваемые только в самом начале argv (не после флагов) */
 const START_ONLY_COMMANDS = new Set([
   'inventory',
+  'model-manage',
   'baseline',
   'eval',
   'relay-review',
@@ -201,6 +203,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       }
       case '--external-concurrency':
         options.externalConcurrency=parsePositiveInt(requireNumericValue(argv,++i,arg),arg);
+        break;
+      case '--model-spec':
+        options.modelSpec=requireValue(argv,++i,arg);
         break;
       case '--external-benchmark':
         options.externalBenchmark=requireValue(argv,++i,arg);
@@ -599,6 +604,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.feedbackFile !== undefined && !options.help && !options.version && options.command !== 'feedback' && !(options.command==='models'&&options.routePolicy!==undefined&&options.intelligenceFiles?.length)) throw new UsageError('--feedback-file requires feedback or models --intelligence --route-policy');
   if(options.remoteChange!==undefined&&!options.help&&!options.version&&options.command!=='fetch-change')throw new UsageError('--remote-change requires fetch-change');
   if(options.changeSetFile!==undefined&&!options.help&&!options.version&&((options.command!==undefined&&options.command!=='run')||options.diff||options.diffStaged||options.diffBase||options.replay!==undefined||options.diffRuns!==undefined))throw new UsageError('--changeset-file requires run and cannot be combined with git diff or replay');
+  if(options.modelSpec!==undefined&&!options.help&&!options.version&&options.command!=='model-manage')throw new UsageError('--model-spec requires model-manage');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');

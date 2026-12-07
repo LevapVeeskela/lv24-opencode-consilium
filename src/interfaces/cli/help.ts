@@ -17,6 +17,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   consilium presets [--json]
   consilium doctor
   consilium inventory [-c <config>] [--json]
+  consilium model-manage -c <manifest.json> [--dry-run]
   consilium agent-dispatch --external-registry <file> [--external-probe | --external-agent <id> --task-file <file> [--dry-run]]
   consilium agent-dispatch --external-registry <file> --external-agent <id> --external-agent <id> --external-concurrency <1..4> --task-file <file>
   consilium agent-dispatch --external-registry <file> --external-agent <id> --external-benchmark <manifest.json> [--dry-run]

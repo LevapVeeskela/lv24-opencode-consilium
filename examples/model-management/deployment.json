@@ -1,0 +1,38 @@
+{
+  "deployment": {
+    "inventory": {
+      "gateway": {
+        "executable": "/absolute/path/to/trusted-rdc-gateway",
+        "args": []
+      },
+      "targets": [
+        {
+          "deviceId": "operator-selected-device",
+          "nodePath": "/usr/bin/node",
+          "cliPath": "/opt/consilium/dist/interfaces/cli/main.js"
+        }
+      ]
+    },
+    "coordinatorLeaseDir": "/absolute/coordinator/leases",
+    "operation": {
+      "action": "pull",
+      "model": "ollama/lfm2:latest",
+      "port": 11434,
+      "timeoutMs": 90000,
+      "leaseDir": "/absolute/remote/device-leases",
+      "deviceId": "operator-selected-device",
+      "allowMutation": true,
+      "allowDownload": true,
+      "keepAliveSeconds": 0,
+      "gpuIndex": 0,
+      "need": {
+        "vramMiB": 0,
+        "ramMiB": 0
+      },
+      "reserve": {
+        "vramMiB": 0,
+        "ramMiB": 0
+      }
+    }
+  }
+}

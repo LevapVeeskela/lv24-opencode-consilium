@@ -1,0 +1,26 @@
+{
+  "memory": {
+    "model": "ollama/example:latest",
+    "parameters": 7000000000,
+    "bitsPerWeight": 4.5,
+    "extraWeightMiB": 100,
+    "layers": 32,
+    "kvHeads": 8,
+    "headDim": 128,
+    "contextTokens": 32768,
+    "sequences": 1,
+    "kvBits": 16,
+    "workspaceMiB": 512,
+    "overheadPercent": 10,
+    "gpuWeightPercent": 100,
+    "gpuKvPercent": 100,
+    "free": {
+      "vramMiB": 12000,
+      "ramMiB": 32000
+    },
+    "reserve": {
+      "vramMiB": 1000,
+      "ramMiB": 2000
+    }
+  }
+}

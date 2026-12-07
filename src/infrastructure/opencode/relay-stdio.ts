@@ -13,7 +13,7 @@ import { buildSpawnSpec } from './spawn.js';
 import {killProcessTree,killTimers} from './controller.js';
 
 /** Explicitly configured local relay-mcp executable; no gateway credentials. */
-function createGatewayStdioTransport(command: string, args: readonly string[] = []): GatewayTransport {
+function createGatewayStdioTransport(command: string, args: readonly string[] = [],maxRpcMs=25000): GatewayTransport {
   if (!isAbsolute(command) || args.length > 16 || args.some(a=>a.length>4096)) throw new Error('Relay requires an explicit absolute executable path and bounded arguments');
   const spec = buildSpawnSpec(command,[...args]);
   return (tool, input, timeoutMs,signal) => new Promise((resolve,reject)=>{
@@ -32,7 +32,7 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
       if(error) reject(error); else resolve(value);
     };
     const cancel=()=>finish(new Error('Relay cancelled'));
-    const timer = setTimeout(()=>finish(new Error('Relay stdio request timed out')),Math.max(1,Math.min(timeoutMs,25000)));
+    const timer = setTimeout(()=>finish(new Error('Relay stdio request timed out')),Math.max(1,Math.min(timeoutMs,maxRpcMs)));
     const send = (value: unknown) => child.stdin.write(JSON.stringify(value)+'\n');
     child.on('error',()=>finish(new Error('Relay executable could not be started')));
     child.stdin.on('error',()=>finish(new Error('Relay stdin failed')));
@@ -76,4 +76,4 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
 
 export function createRelayStdioTransport(command:string,args:readonly string[]=[]):RelayTransport{return createGatewayStdioTransport(command,args);}
 export function createRdcStdioTransport(command:string,args:readonly string[]=[]):RdcTransport{return createGatewayStdioTransport(command,args);}
-export function createClusterStdioTransport(command:string,args:readonly string[]=[]):ClusterTransport{return createGatewayStdioTransport(command,args);}
+export function createClusterStdioTransport(command:string,args:readonly string[]=[]):ClusterTransport{return createGatewayStdioTransport(command,args,120000);}

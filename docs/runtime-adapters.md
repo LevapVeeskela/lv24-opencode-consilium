@@ -1210,3 +1210,95 @@ resource denial and uncertain-start retention, workload recommendation
 and saved-artifact local hybrid replay are covered by synthetic tests.
 No real multi-host model inference, residency control, GPU reservation
 or provider-cost benchmark is claimed.
+
+## W8: explicit model management
+
+`consilium model-manage -c <manifest.json> [--dry-run]` accepts exactly one
+of operation, deployment, memory, council or discovery. It never uses
+auto-discovered project config or silently executes an inference plan.
+See examples/model-management/ for separate example manifests and schema/model-management.schema.json. Example paths and models are placeholders; use --dry-run before adopting them.
+
+### Lifecycle and remote deployment
+
+An operation explicitly selects one tagged local Ollama registry model,
+numeric loopback port, target device ID, existing absolute private lease
+directory, timeoutMs (1000..120000), GPU index, memory need/reserve (MiB)
+and allowMutation true. Supported actions:
+- pull: allowDownload true and keepAliveSeconds 0; installs a missing
+  model via the configured Ollama daemon. Bytes and disk requirement are
+  unknown; the deadline is not a byte quota. No automatic download.
+- load: installed model only, nonzero bounded keepAliveSeconds (1..600).
+  Existing residency returns already-loaded without changing its lifetime.
+- unload: installed/resident model only, keepAliveSeconds 0. No delete.
+- benchmark: installed model only, bounded 16-token/512-context synthetic
+  arithmetic prompt, nonzero keepalive.
+
+Load and benchmark require an explicit positive RAM envelope and fresh
+host/GPU free-memory admission. Full requested memory is charged even if
+the model is already loaded. All four operations use an exclusive device
+lease and check installed/resident catalogs before and after the operation.
+Confirmed terminal responses release the lease; ambiguous mutations retain
+it, without automatic retries. Operator must verify remote inactivity before
+removing a retained lease. Uncoordinated workloads are not controlled.
+An Ollama daemon must be trusted and configured to execute locally;
+the loopback endpoint alone does not guarantee its internal network policy.
+No automatic eviction of unrelated models, daemon startup or global changes.
+
+A deployment manifest wraps operation, inventory (the W7 explicit RDC
+gateway/target list) and coordinatorLeaseDir. It uses a device-wide
+coordinator lease and invokes the exact remote Node/Consilium CLI with
+one validated JSON argument, no shell. Remote operation uses its own
+target-side leaseDir; the coordinator directory must not alias it.
+Only a configured online device may receive the command. The target must
+already have the compatible CLI and an Ollama daemon. Timeout is at most
+100000 ms; RPC cleanup and confirmation have a separate margin. Large
+downloads can exceed that budget. Unconfirmed remote outcomes retain the
+coordinator lease. This is explicit single-device deployment, not automatic
+replication or verified remote filesystem/model installation. The transport
+does not authenticate actual weights or guarantee remote cancellation.
+A dry-run performs no lease acquisition, network calls or mutation.
+
+### Memory and council planning
+
+A memory manifest supplies model, total parameter count, effective bits
+per weight (including quantization overhead), additional weight MiB,
+dense/GQA KV dimensions, context, sequences, KV precision, workspace,
+overhead percent, GPU weight/KV fractions, free and reserve envelopes.
+The planner estimates VRAM and conservatively charges all weights, KV
+and workspace in RAM, then computes the largest fitting context up to
+the requested context. This is not a MoE/MLA, Apple unified-memory or
+actual runtime tensor placement estimator.
+
+A council manifest supplies explicit local text model candidates,
+declared role skills, rank (0..100), resident flag and memory profiles,
+a single-device budget, requested expert roles and count. Bounded
+dynamic programming assigns distinct models to chair and experts,
+maximizing summed declared rank then reported residency. It returns an
+explicit localOnly/readOnly mixed-text config with serialized inference
+and conservative localResourcePolicy. Missing candidates return an
+insufficient plan rather than adding unknown routes. Scores are not
+measured intelligence. The config must be explicitly adopted; no run
+or changes to the current config occur. Memory admission is repeated
+at inference. Actual model weights/compatibility remain unverified.
+
+### Public Hub discovery and inference measurements
+
+Discovery uses fixed HTTPS huggingface.co metadata endpoints with bounded
+responses/timeouts, no credentials or redirects. The caller supplies
+an explicit public search string (or exact repository for file sizes),
+limit and maximum file bytes. Returned GGUF names, recognized filename
+quantization, known file sizes and revision are metadata only. Gated,
+private, split GGUF and mmproj entries are excluded. Unknown sizes
+remain unknown. File fit is not VRAM fit. License, architecture,
+quantization compatibility and model quality must be verified separately.
+
+The benchmark streams NDJSON, checks exact reported model identity and
+terminal receipt, reports time to first nonempty response chunk (not
+necessarily first internal thinking token), daemon eval tokens/sec,
+input/output token counts, load duration, wall time, single-case exact
+match and sampled free RAM/VRAM before/after. Peak consumption remains
+unknown; memory deltas are whole-host snapshots, not per-model attribution.
+No raw prompt/response is persisted. This is a small smoke measurement,
+not a representative quality benchmark. API contracts:
+https://docs.ollama.com/api/generate, https://docs.ollama.com/api/pull,
+https://huggingface.co/docs/hub/api.

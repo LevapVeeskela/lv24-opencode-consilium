@@ -1,0 +1,21 @@
+{
+  "operation": {
+    "action": "benchmark",
+    "model": "ollama/lfm2:latest",
+    "port": 11434,
+    "timeoutMs": 60000,
+    "leaseDir": "/absolute/private/device-leases",
+    "deviceId": "operator-selected-device",
+    "allowMutation": true,
+    "keepAliveSeconds": 60,
+    "gpuIndex": 0,
+    "need": {
+      "vramMiB": 4096,
+      "ramMiB": 8192
+    },
+    "reserve": {
+      "vramMiB": 1024,
+      "ramMiB": 4096
+    }
+  }
+}

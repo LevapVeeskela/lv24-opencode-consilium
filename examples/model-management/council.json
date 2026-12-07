@@ -1,0 +1,45 @@
+{
+  "council": {
+    "budget": {
+      "vramMiB": 10000,
+      "ramMiB": 24000
+    },
+    "roles": [
+      "coding",
+      "review"
+    ],
+    "expertCount": 2,
+    "models": [
+      {
+        "model": "ollama/example-coder:latest",
+        "roles": [
+          "coding"
+        ],
+        "rank": 80,
+        "resident": false,
+        "ramMiB": 8000,
+        "vramMiB": 6000
+      },
+      {
+        "model": "ollama/example-review:latest",
+        "roles": [
+          "review"
+        ],
+        "rank": 75,
+        "resident": false,
+        "ramMiB": 8000,
+        "vramMiB": 6000
+      },
+      {
+        "model": "lmstudio/example-chair",
+        "roles": [
+          "chair"
+        ],
+        "rank": 90,
+        "resident": false,
+        "ramMiB": 12000,
+        "vramMiB": 8000
+      }
+    ]
+  }
+}

@@ -1,0 +1,503 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Explicit model management manifest",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "operation": {
+          "$ref": "#/definitions/operation"
+        }
+      },
+      "required": [
+        "operation"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "deployment": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inventory": {
+              "$ref": "cluster-resources.schema.json#/definitions/inventory"
+            },
+            "coordinatorLeaseDir": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "operation": {
+              "$ref": "#/definitions/operation"
+            }
+          },
+          "required": [
+            "inventory",
+            "coordinatorLeaseDir",
+            "operation"
+          ]
+        }
+      },
+      "required": [
+        "deployment"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "model": {
+              "type": "string",
+              "maxLength": 256
+            },
+            "parameters": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000000000000
+            },
+            "bitsPerWeight": {
+              "type": "number",
+              "minimum": 0.5,
+              "maximum": 64
+            },
+            "extraWeightMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "layers": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "kvHeads": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1024
+            },
+            "headDim": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8192
+            },
+            "contextTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            },
+            "sequences": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "kvBits": {
+              "enum": [
+                4,
+                8,
+                16,
+                32
+              ]
+            },
+            "workspaceMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "overheadPercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "gpuWeightPercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "gpuKvPercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "free": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            },
+            "reserve": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            }
+          },
+          "required": [
+            "model",
+            "parameters",
+            "bitsPerWeight",
+            "extraWeightMiB",
+            "layers",
+            "kvHeads",
+            "headDim",
+            "contextTokens",
+            "sequences",
+            "kvBits",
+            "workspaceMiB",
+            "overheadPercent",
+            "gpuWeightPercent",
+            "gpuKvPercent",
+            "free",
+            "reserve"
+          ]
+        }
+      },
+      "required": [
+        "memory"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "council": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "budget": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "expertCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "models": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 9
+                  },
+                  "rank": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "resident": {
+                    "type": "boolean"
+                  },
+                  "ramMiB": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1048576
+                  },
+                  "vramMiB": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1048576
+                  }
+                },
+                "required": [
+                  "model",
+                  "roles",
+                  "rank",
+                  "resident",
+                  "ramMiB",
+                  "vramMiB"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "budget",
+            "roles",
+            "expertCount",
+            "models"
+          ]
+        }
+      },
+      "required": [
+        "council"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "discovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "search": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9 ._-]{1,80}$"
+            },
+            "limit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20
+            },
+            "maxFileBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1099511627776
+            },
+            "repository": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          },
+          "required": [
+            "search",
+            "limit",
+            "maxFileBytes"
+          ]
+        }
+      },
+      "required": [
+        "discovery"
+      ]
+    }
+  ],
+  "definitions": {
+    "operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "enum": [
+            "load",
+            "unload",
+            "pull",
+            "benchmark"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "pattern": "^ollama/[A-Za-z0-9][A-Za-z0-9._-]*:[A-Za-z0-9][A-Za-z0-9._-]*$",
+          "maxLength": 256
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "leaseDir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "allowMutation": {
+          "const": true
+        },
+        "allowDownload": {
+          "const": true
+        },
+        "keepAliveSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600
+        },
+        "gpuIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "need": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        },
+        "reserve": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        }
+      },
+      "required": [
+        "action",
+        "model",
+        "port",
+        "timeoutMs",
+        "leaseDir",
+        "deviceId",
+        "allowMutation",
+        "keepAliveSeconds",
+        "gpuIndex",
+        "need",
+        "reserve"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "pull"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "allowDownload"
+            ],
+            "properties": {
+              "keepAliveSeconds": {
+                "const": 0
+              }
+            }
+          },
+          "else": {
+            "not": {
+              "required": [
+                "allowDownload"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "load",
+                  "benchmark"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "keepAliveSeconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 600
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "keepAliveSeconds": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

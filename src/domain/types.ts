@@ -489,6 +489,7 @@ export interface CLIOptions {
     | 'models'
     | 'doctor'
     | 'inventory'
+    | 'model-manage'
     | 'mcp'
     | 'watch'
     | 'hooks'
@@ -606,6 +607,7 @@ export interface CLIOptions {
   externalConcurrency?: number;
   externalProbe?: boolean;
   externalBenchmark?: string;
+  modelSpec?: string;
   externalWorkerThread?: string;
   externalPacket?: string;
   externalRelayAgent?: string;

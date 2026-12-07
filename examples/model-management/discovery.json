@@ -1,0 +1,7 @@
+{
+  "discovery": {
+    "search": "Qwen Coder GGUF",
+    "limit": 10,
+    "maxFileBytes": 16000000000
+  }
+}

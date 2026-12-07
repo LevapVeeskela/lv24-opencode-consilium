@@ -1,0 +1,38 @@
+import type {CLIOptions} from '../../../domain/types.js';
+import {openSync,fstatSync,readSync,closeSync} from 'node:fs';
+import {isRecord} from '../../../shared/record.js';
+import {executeModelOperation} from '../../../infrastructure/model-lifecycle.js';
+import {deployModel} from '../../../infrastructure/model-deployment.js';
+import {discoverHubModels,parseHubQuery} from '../../../infrastructure/hub-discovery.js';
+import {planModelMemory,buildLocalCouncil} from '../../../domain/models/model-planning.js';
+import {UsageError} from '../args.js';
+function read(path:string):unknown{
+  const fd=openSync(path,'r');
+  try{
+    const stat=fstatSync(fd);if(!stat.isFile()||stat.size>128*1024)throw new Error('Invalid model manifest');
+    const buf=Buffer.alloc(stat.size+1);let offset=0;
+    while(offset<buf.length){const n=readSync(fd,buf,offset,buf.length-offset,null);if(!n)break;offset+=n;}
+    if(offset!==stat.size)throw new Error('Model manifest changed');
+    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,offset)));
+  }finally{closeSync(fd);}
+}
+export async function commandModelManage(options:CLIOptions):Promise<number>{
+  if(Object.keys(options).some(k=>!['task','command','failOn','config','modelSpec','dryRun','json'].includes(k))||options.task||Boolean(options.config)===Boolean(options.modelSpec)||options.failOn!=='none')throw new UsageError('model-manage requires exactly one explicit manifest (-c or --model-spec), optional --dry-run or --json');
+  const controller=new AbortController(),cancel=()=>controller.abort();
+  process.once('SIGINT',cancel);process.once('SIGTERM',cancel);
+  try{
+    const manifest:unknown=options.modelSpec!==undefined?{operation:JSON.parse(options.modelSpec)}:read(options.config!);
+    if(!isRecord(manifest)||Object.keys(manifest).length!==1)throw new Error('Specify exactly one model management action');
+    const opts={dryRun:options.dryRun,signal:controller.signal};
+    let result:unknown;
+    if(manifest.operation!==undefined)result=await executeModelOperation(manifest.operation,opts);
+    else if(manifest.deployment!==undefined)result=await deployModel(manifest.deployment,opts);
+    else if(manifest.memory!==undefined)result=planModelMemory(manifest.memory);
+    else if(manifest.council!==undefined)result=buildLocalCouncil(manifest.council);
+    else if(manifest.discovery!==undefined){const query=parseHubQuery(manifest.discovery);result=options.dryRun?{status:'planned',execution:false,network:false,query}:await discoverHubModels(query,controller.signal);}
+    else throw new Error('Unknown model management action');
+    console.log(JSON.stringify(result,null,2));
+    return isRecord(result)&&typeof result.status==='string'&&!['planned','completed','already-installed','already-loaded','already-unloaded'].includes(result.status)?1:0;
+  }catch{throw new UsageError('Model management manifest or operation failed');}
+  finally{process.removeListener('SIGINT',cancel);process.removeListener('SIGTERM',cancel);}
+}
