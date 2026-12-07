@@ -11,6 +11,8 @@ consilium init [--free|--local] [--dry-run] [--force] [--no-verify] [--native-v2
 consilium models [--available] [--verify] [--limit N] [--refresh] [--json]
 consilium doctor
 consilium inventory --json   # offline host and local model inventory
+consilium agent-dispatch --external-registry ./trusted-agents.json # list declared external agents
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent reviewer --task-file ./review.txt --dry-run
 consilium mcp [--install] [--global]
 consilium watch [--debounce <ms>] [task]
 consilium hooks install|uninstall

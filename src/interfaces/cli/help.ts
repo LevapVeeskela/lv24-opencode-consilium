@@ -17,6 +17,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   consilium presets [--json]
   consilium doctor
   consilium inventory [-c <config>] [--json]
+  consilium agent-dispatch --external-registry <file> [--external-agent <id> --task-file <file> [--dry-run]]
   consilium mcp
   consilium eval [--fixtures <dir>] [--rounds <1|2> | --compare-rounds] [--json]
                  [--fail-under <pct>] [--max-cost <usd>]

@@ -569,3 +569,119 @@ explicit CLI config or trusted library API for this first version.
 
 Validation uses synthetic OpenCode subprocesses and loopback HTTP servers,
 not live cloud inference or actual local model generation.
+
+## W6: external agent dispatcher (first package)
+
+The opt-in standalone `agent-dispatch` command delegates an explicitly
+selected text review to an operator-owned external agent registry. It is
+not an automatic council phase and is not a native adapter for every CLI
+named in the registry. The registry describes a trusted bridge that must
+implement the packet contract below, or an explicitly configured Agent Bus
+MCP gateway. It is never discovered from a project or a run artifact.
+
+```bash
+consilium agent-dispatch --external-registry ./trusted-agents.json
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent reviewer --task-file ./review.txt --dry-run
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent reviewer --task-file ./review.txt --run-deadline 120000
+```
+
+The first command lists declared capabilities and checks executable presence
+without starting an agent. The second prints a redacted packet without
+executing or exporting it. The third explicitly exports the selected file,
+not a repository, working tree or full council history. Exit 0 requires a
+completed correlated response and confirmed local process exit or relay
+thread closure. Declines, invalid replies, timeouts, cancellation and
+unconfirmed cleanup return nonzero. Existing localOnly restrictions and
+monetary-budget rejection apply to dispatch. The library functions are
+`parseExternalRegistry`, `listExternalAgents`, `prepareExternalDispatch`
+and `dispatchExternalAgent`; the latter accepts an AbortSignal.
+
+Registry example (illustrative absolute paths, no automatic installation):
+
+```json
+{
+  "schemaVersion": 1,
+  "allowExport": true,
+  "agents": [
+    {
+      "id": "reviewer",
+      "kind": "codex",
+      "transport": "stdio",
+      "executable": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/trusted-review-bridge.mjs"]
+    },
+    {
+      "id": "remote-reviewer",
+      "kind": "agent-bus",
+      "transport": "relay",
+      "executable": "/absolute/path/to/relay-mcp",
+      "args": [],
+      "reviewer": "local:reviewer"
+    }
+  ]
+}
+```
+
+See [external registry schema](../schema/external-agents.schema.json).
+Allowed kind labels: codex, opencode, claude-code, gemini, lv24-rdc,
+agent-bus and custom. These labels describe operator intent, not verified
+agent identities or native CLI integration. A registry is limited to 32
+unique IDs and bounded absolute executable paths/arguments. Listing reports
+health as unverified, even when the executable exists. No readiness,
+authentication, availability of a model, tool privileges or price is inferred.
+
+### Wire contract and lifecycle
+
+A stdio bridge reads a single newline-terminated JSON packet on stdin and
+returns exactly one JSON object on stdout, then exits successfully. No
+log lines, streaming fragments, or shell parsing are supported. The input
+packet has schemaVersion 1, kind consilium.external-review, requestId (a
+fresh UUID), packetId (SHA-256 of the JSON payload before adding packetId),
+agentId, timeoutMs, task and contract. The response has exactly these fields:
+
+```json
+{
+  "schemaVersion": 1,
+  "kind": "consilium.external-result",
+  "requestId": "<copy requestId>",
+  "packetId": "<copy packetId>",
+  "agentId": "<copy agentId>",
+  "status": "completed",
+  "text": "Advisory review of supplied data"
+}
+```
+
+Use status declined if the reviewer cannot complete the task. IDs must
+match the dispatched packet; invalid/mismatched/oversized replies never
+supply an accepted review. Known secret patterns and control sequences
+are removed; redaction is not a substitute for selecting nonconfidential
+input. Task and packet are bounded to 32768 UTF-8 bytes, response to
+32768 bytes and text to 16000 characters. Deadlines are 1000..600000 ms.
+Correlation is not authentication; an echoed hash does not verify who
+generated the answer or whether its claims are correct. Results remain
+advisory and cannot execute commands or schedule follow-up requests.
+
+Stdio bridges use an empty temporary working directory and a reduced
+environment (no inherited provider tokens). Absolute native executables
+are required; .cmd, .bat and .ps1 shims are rejected. An operator-owned
+bridge may still access files, credentials or network through its own
+OS privileges; this is NOT a sandbox. Timeout or cancellation requests
+process-tree termination; it does not attest that all descendants stopped.
+
+Relay dispatch uses the existing create/post/read/close protocol and
+requires both message correlation and the external packet envelope.
+The explicitly configured relay gateway uses its existing authentication
+and process environment. Cancellation and deadlines bound client waiting,
+even when a transport ignores its AbortSignal. Known threads are closed
+with a separate bounded cleanup attempt (up to five additional seconds);
+unknown/unconfirmed closure is reported, and TTL is the fallback.
+When known, receipts preserve sanitized relay thread, request and reply IDs.
+Thread closure is not remote process cancellation. A lost create/post
+response may leave uncertain remote execution until TTL. No automatic
+retry, fallback or second dispatch is performed.
+
+Native Codex/OpenCode/Claude Code/Gemini CLI adapters, direct LV24-RDC
+execution, automatic hybrid expert delegation, authenticated agent
+identity and verified remote cancellation remain separate acceptance
+steps. Tests use actual synthetic subprocesses and a synthetic stdio
+MCP gateway, not live inference or remote agent execution.

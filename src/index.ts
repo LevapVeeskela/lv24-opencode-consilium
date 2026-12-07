@@ -16,3 +16,5 @@ export * from './domain/models/local-resources.js';
 export {inspectLocalInventory} from './infrastructure/inventory.js';
 export * from './domain/changeset.js';
 export * from './application/relay-handoff.js';
+export * from './domain/external-agent.js';
+export * from './application/external-dispatch.js';

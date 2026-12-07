@@ -48,7 +48,7 @@ export function parseHandoffVerdicts(raw:string,packetId:string,selected:readonl
 }
 export async function requestRelayHandoff(transport:RelayTransport,options:Omit<RelayReviewOptions,'body'>&{artifactText:string;claimIds:string[]}){
   const built=buildRelayHandoff(options.artifactText,options.claimIds);
-  const relay=await requestRelayReview(transport,{reviewer:options.reviewer,timeoutMs:options.timeoutMs,localOnly:options.localOnly,body:built.body});
+  const relay=await requestRelayReview(transport,{reviewer:options.reviewer,timeoutMs:options.timeoutMs,localOnly:options.localOnly,signal:options.signal,body:built.body});
   const assessment=relay.status==='completed'&&relay.review!==undefined?parseHandoffVerdicts(relay.review,built.packet.packetId,options.claimIds):{status:'unavailable' as const};
   const {review:_,...receipt}=relay;
   return {packetId:built.packet.packetId,artifactSha256:built.packet.artifactSha256,claimIds:[...options.claimIds],receipt,assessment};

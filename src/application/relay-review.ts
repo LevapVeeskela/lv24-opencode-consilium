@@ -2,20 +2,21 @@ import { redactSecrets, redactHighConfidenceSecrets } from '../shared/redact.js'
 import { isRecord } from '../shared/record.js';
 
 export type RelayTool = 'relay_create_thread' | 'relay_post' | 'relay_read' | 'relay_set_status' | 'relay_list_threads';
-export type RelayTransport = (tool: RelayTool, args: Record<string, unknown>, timeoutMs: number) => Promise<unknown>;
+export type RelayTransport = (tool: RelayTool, args: Record<string, unknown>, timeoutMs: number, signal?:AbortSignal) => Promise<unknown>;
 
 export interface RelayReviewOptions {
   body: string;
   reviewer: string;
   timeoutMs: number;
   localOnly?: boolean;
+  signal?:AbortSignal;
 }
 export interface RelayReviewResult {
   threadId: string;
   requestId: string;
   replyId?: string;
   review?: string;
-  status: 'completed' | 'timeout' | 'closed';
+  status: 'completed' | 'timeout' | 'closed' | 'cancelled';
   cleanup: 'closed' | 'failed';
 }
 
@@ -33,6 +34,23 @@ function sequence(value: unknown): number {
 }
 
 const SENDER = 'local:consilium';
+/** Bound even a transport which ignores the deadline or cancellation signal. */
+async function boundedTransport(transport:RelayTransport,tool:RelayTool,args:Record<string,unknown>,ms:number,signal?:AbortSignal):Promise<unknown>{
+  if(signal?.aborted)throw new Error('Relay cancelled');
+  return new Promise((resolve,reject)=>{
+    const callController=new AbortController();
+    const stop=()=>{callController.abort();finish(new Error('Relay cancelled'));};
+    const timer=setTimeout(()=>{callController.abort();finish(new Error('Relay transport deadline reached'));},Math.max(1,ms));
+    let settled=false;
+    const finish=(error?:unknown,value?:unknown)=>{
+      if(settled)return;settled=true;clearTimeout(timer);signal?.removeEventListener('abort',stop);
+      if(error!==undefined)reject(error);else resolve(value);
+    };
+    signal?.addEventListener('abort',stop,{once:true});
+    if(signal?.aborted){stop();return;}
+    Promise.resolve().then(()=>{if(callController.signal.aborted||settled)throw new Error('Relay cancelled');return transport(tool,args,ms,callController.signal);}).then(v=>finish(undefined,v),e=>finish(e instanceof Error?e:new Error('Relay transport failed')));
+  });
+}
 
 /**
  * Explicit outbound review, not automatic export of a run. Treat remote replies
@@ -50,7 +68,7 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
   const invoke = async (tool: RelayTool, args: Record<string, unknown>) => {
     const ms = remaining();
     if (ms <= 0) throw new Error('Relay review deadline reached');
-    return record(await transport(tool,args,ms));
+    return record(await boundedTransport(transport,tool,args,ms,options.signal));
   };
   let threadId: string | undefined;
   let result: RelayReviewResult | undefined;
@@ -68,7 +86,7 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
     if (request.threadId !== threadId || request.fromAgent !== SENDER || request.toAgent !== options.reviewer) throw new Error('Relay post correlation failed');
     let cursor = sequence(request.seq);
     result = {threadId,requestId,status:'timeout',cleanup:'failed'};
-    while (remaining() > 100) {
+    while (remaining() > 100 && !options.signal?.aborted) {
       const page = await invoke('relay_read',{threadId,afterSeq:cursor,limit:50,waitMs:Math.min(1000,Math.max(0,remaining()-100))});
       const thread = record(page.thread);
       if (thread.id !== threadId || !Array.isArray(page.messages)) throw new Error('Invalid relay page');
@@ -87,6 +105,7 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
         }
       }
       if (sequence(page.nextSeq) !== cursor) throw new Error('Invalid relay next cursor');
+      if(options.signal?.aborted){result.status='cancelled';return result;}
       if(candidate!==undefined){
         result.replyId=candidate.id;
         result.review=redactHighConfidenceSecrets(candidate.body);
@@ -97,14 +116,16 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
       // A transport that responds immediately with an empty page must not busy-loop.
       if (page.messages.length === 0) await new Promise(resolve=>setTimeout(resolve, Math.min(100,remaining())));
     }
+    if(options.signal?.aborted)result.status='cancelled';
     return result;
   } catch (error) {
-    if (result && remaining() === 0) return result;
+    if(result&&options.signal?.aborted){result.status='cancelled';return result;}
+    if (result && remaining() <= 2) return result;
     throw error;
   } finally {
     if (threadId !== undefined) {
       try {
-        const closed = record(await transport('relay_set_status',{threadId,status:'closed'},5000));
+        const closed = record(await boundedTransport(transport,'relay_set_status',{threadId,status:'closed'},5000));
         if (record(closed.thread).id !== threadId || record(closed.thread).status !== 'closed') throw new Error('Relay close not confirmed');
         if (result) result.cleanup = 'closed';
       } catch {

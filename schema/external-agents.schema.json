@@ -1,0 +1,103 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Consilium trusted external agent registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "allowExport",
+    "agents"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "allowExport": {
+      "type": "boolean",
+      "description": "Explicit consent to send selected review input to configured external agents."
+    },
+    "agents": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 32,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "kind",
+          "transport",
+          "executable",
+          "args"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$"
+          },
+          "kind": {
+            "enum": [
+              "codex",
+              "opencode",
+              "claude-code",
+              "gemini",
+              "lv24-rdc",
+              "agent-bus",
+              "custom"
+            ]
+          },
+          "transport": {
+            "enum": [
+              "stdio",
+              "relay"
+            ]
+          },
+          "executable": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096,
+            "description": "Explicit absolute path. Runtime checks OS-specific path and shell shim restrictions."
+          },
+          "args": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 4096
+            }
+          },
+          "reviewer": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$",
+            "not": {
+              "const": "local:consilium"
+            }
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "transport": {
+                  "const": "relay"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "reviewer"
+              ]
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "reviewer"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

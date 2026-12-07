@@ -22,6 +22,7 @@ export const COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'agent-dispatch',
   'fetch-change',
   'feedback',
   'history',
@@ -42,6 +43,7 @@ const START_ONLY_COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'agent-dispatch',
   'fetch-change',
   'feedback',
   'history',
@@ -188,6 +190,12 @@ export function parseArgs(argv: string[]): CLIOptions {
         options.rounds = value === '2' ? 2 : 1;
         break;
       }
+      case '--external-registry':
+        options.externalRegistry=requireValue(argv,++i,arg);
+        break;
+      case '--external-agent':
+        options.externalAgent=requireValue(argv,++i,arg);
+        break;
       case '--relay-command':
         options.relayCommand = requireValue(argv, ++i, arg);
         break;
@@ -561,6 +569,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.command === 'init' && options.free === true && options.local === true) {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
   }
+  if((options.externalRegistry!==undefined||options.externalAgent!==undefined)&&!options.help&&!options.version&&options.command!=='agent-dispatch')throw new UsageError('External flags require agent-dispatch');
   if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined || options.relayArtifact!==undefined || options.relayClaims!==undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
   if (options.intelligenceFiles !== undefined && !options.help && !options.version && options.command !== 'models') throw new UsageError('--intelligence requires models');
   if (options.routePolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length)) throw new UsageError('--route-policy requires models --intelligence <benchmark.json>');

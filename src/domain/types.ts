@@ -486,6 +486,7 @@ export interface CLIOptions {
     | 'baseline'
     | 'eval'
     | 'relay-review'
+    | 'agent-dispatch'
     | 'fetch-change'
     | 'feedback' | 'history'
     | 'stats'
@@ -590,6 +591,8 @@ export interface CLIOptions {
   benchmarkSeed?: number;
   benchmarkArmCost?: number;
   benchmarkAdversarial?: boolean;
+  externalRegistry?: string;
+  externalAgent?: string;
   relayCommand?: string;
   relayArgs?: string[];
   relayReviewer?: string;

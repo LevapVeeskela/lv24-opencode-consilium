@@ -23,6 +23,7 @@ import { commandHooks } from './commands/hooks.js';
 import { commandBaseline } from './commands/baseline.js';
 import { commandEval } from './commands/eval.js';
 import { commandRelayReview } from './commands/relay-review.js';
+import {commandAgentDispatch} from './commands/agent-dispatch.js';
 import { commandFetchChange } from './commands/fetch-change.js';
 import { commandFeedback } from './commands/feedback.js';
 import { commandHistory, commandStats } from './commands/history.js';
@@ -88,6 +89,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await commandBaseline(options);
       case 'relay-review':
         return await commandRelayReview(options);
+      case 'agent-dispatch':
+        return await commandAgentDispatch(options);
       case 'eval':
         return await commandEval(options);
       case 'fetch-change':

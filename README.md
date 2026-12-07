@@ -131,6 +131,8 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
   or `mixed-text` with per-model routing and fallback. `hybrid` combines explicit
   OpenCode and direct local routes under a read-only policy and opt-in cloud permission.
   See [runtime adapters](docs/runtime-adapters.md).
+- **External agent dispatcher:** explicit trusted registry, bounded advisory review
+  packets over stdio or Agent Bus; see [dispatcher contract](docs/runtime-adapters.md#w6-external-agent-dispatcher-first-package).
 - **State is files:** `.consilium/runs/<id>/run.json`, `report.md`, `experts/<agent>.md`;
   artifacts are written atomically and `run.json` goes last.
 - **Safe by default:** project config is untrusted, read-only denies writes/shell/MCP tools,
