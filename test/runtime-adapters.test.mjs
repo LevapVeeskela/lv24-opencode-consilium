@@ -137,3 +137,35 @@ test('CLI imports a declared incomplete GitLab patch with direct runtime and fai
   assert.ok(json.metadata.policyGate.reasons.some(r=>r.kind==='diff_truncated'));
   assert.ok(calls.filter(c=>c.body).some(c=>c.body.prompt.includes('Review only the supplied change set')));
 });
+
+test('LM Studio compatible runtime uses shared topology and exact model identity',async t=>{
+  const {config,calls}=await server(t,(_req,res,body)=>{
+    if(!body){res.end(JSON.stringify({data:[{id:'publisher/model'}]}));return;}
+    res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'review',tool_calls:[]}}],usage:{prompt_tokens:7,completion_tokens:3}}));
+  });
+  const lm={...config,runtime:'lmstudio-text',lmstudioPort:config.ollamaPort,experts:[{name:'arch',model:'lmstudio/publisher/model'},{name:'sec',model:'lmstudio/publisher/model'}],chair:{agent:'general',model:'lmstudio/publisher/model'}};
+  const r=await new Consilium(lm).run('review');
+  assert.equal(r.success,true);
+  assert.equal(r.metadata.runtime,'lmstudio-text');
+  assert.equal(r.usage.inputTokens,21);
+  assert.equal(r.usage.outputTokens,9);
+  assert.equal(r.usage.cost,undefined);
+  assert.equal(calls[0].path,'/v1/models');
+  assert.equal(calls.filter(c=>c.path==='/v1/chat/completions').length,3);
+  assert.ok(calls.filter(c=>c.body).every(c=>c.body.model==='publisher/model'&&c.body.stream===false&&c.body.tools===undefined&&c.body.messages.length===2));
+  assert.ok(r.metadata.modelAttempts.every(a=>a.runtime==='lmstudio-text'&&a.observedModels[0]===a.requestedModel));
+  await assert.rejects(()=>new Consilium({...lm,maxCost:0}).run('review'),/monetary budget/);
+  await assert.rejects(()=>new Consilium({...lm,experts:config.experts}).run('review'),/compatible model IDs/);
+});
+test('LM Studio compatible response rejects mismatched identity, tool calls and truncation',async t=>{
+  let mode='mismatch';
+  const {config}=await server(t,(_req,res,body)=>{
+    res.end(JSON.stringify({model:mode==='mismatch'?'different':body.model,choices:[{finish_reason:mode==='length'?'length':'stop',message:{role:'assistant',content:'review',...(mode==='tool'?{tool_calls:[{id:'call'}]}:{})}}]}));
+  });
+  const lm={...config,runtime:'lmstudio-text',lmstudioPort:config.ollamaPort,experts:[{name:'arch',model:'lmstudio/model'}],chair:{agent:'general',model:'lmstudio/model'}};
+  for(const m of ['mismatch','tool','length']){
+    mode=m;
+    const r=await getRuntimeAdapter(lm).invoke({config:lm,agentName:'arch',model:'lmstudio/model',prompt:'test',timeoutMs:1000,attempt:0,controller:createRunController()});
+    assert.equal(r.success,false,m);assert.equal(r.errorCode,'PARSE_ERROR');
+  }
+});

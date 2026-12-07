@@ -319,7 +319,8 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     try { parseReservationPolicy(config.budgetPolicy); }
     catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
   }
-  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text') warnings.push('Unsupported runtime.');
+  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text') warnings.push('Unsupported runtime.');
+  if (config.lmstudioPort !== undefined && (!Number.isInteger(config.lmstudioPort) || config.lmstudioPort < 1 || config.lmstudioPort > 65535)) warnings.push('lmstudioPort must be a valid TCP port.');
   if (config.ollamaPort !== undefined && (!Number.isInteger(config.ollamaPort) || config.ollamaPort < 1 || config.ollamaPort > 65535)) warnings.push('ollamaPort must be a valid TCP port.');
   if (config.adaptiveDeliberation !== undefined && typeof config.adaptiveDeliberation !== 'boolean') warnings.push('adaptiveDeliberation must be boolean.');
   if (config.revisionRounds !== undefined && (!Number.isInteger(config.revisionRounds) || config.revisionRounds < 0 || config.revisionRounds > 2)) {
@@ -457,7 +458,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];

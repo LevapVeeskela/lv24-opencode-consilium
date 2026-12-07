@@ -72,6 +72,8 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
       const page = await invoke('relay_read',{threadId,afterSeq:cursor,limit:50,waitMs:Math.min(1000,Math.max(0,remaining()-100))});
       const thread = record(page.thread);
       if (thread.id !== threadId || !Array.isArray(page.messages)) throw new Error('Invalid relay page');
+      if(page.messages.length>50)throw new Error('Invalid relay page size');
+      let candidate: {id:string;body:string}|undefined;
       for (const item of page.messages) {
         const message = record(item);
         const seq = sequence(message.seq);
@@ -80,13 +82,17 @@ export async function requestRelayReview(transport: RelayTransport, options: Rel
         if (message.fromAgent === options.reviewer && message.toAgent === SENDER &&
             message.replyTo === requestId && (message.intent === 'result' || message.intent === 'review') &&
             typeof message.body === 'string' && message.body.length > 0 && Buffer.byteLength(message.body,'utf8') <= 32768) {
-          result.replyId = id(message.id);
-          result.review = redactHighConfidenceSecrets(message.body);
-          result.status = 'completed';
-          return result;
+          if(candidate!==undefined)throw new Error('Ambiguous correlated relay replies');
+          candidate={id:id(message.id),body:message.body};
         }
       }
       if (sequence(page.nextSeq) !== cursor) throw new Error('Invalid relay next cursor');
+      if(candidate!==undefined){
+        result.replyId=candidate.id;
+        result.review=redactHighConfidenceSecrets(candidate.body);
+        result.status='completed';
+        return result;
+      }
       if (thread.status !== 'open') { result.status = 'closed'; break; }
       // A transport that responds immediately with an empty page must not busy-loop.
       if (page.messages.length === 0) await new Promise(resolve=>setTimeout(resolve, Math.min(100,remaining())));

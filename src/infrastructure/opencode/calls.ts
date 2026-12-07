@@ -426,7 +426,7 @@ export async function callAgent(
   const controller = options.controller ?? defaultController;
   const isChair = options.isChair === true;
   const sessionBase = options.session ?? config.session;
-  if(getRuntimeAdapter(config).id==='ollama-text'&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('ollama-text cannot use sessions or monetary budget tracking');
+  if(getRuntimeAdapter(config).capabilities.textOnly&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('Text-only runtime cannot use sessions or monetary budget tracking');
   const fallbackModels = options.fallbackModels ?? config.fallbackModels ?? [];
 
   const defaultTimeout = isChair

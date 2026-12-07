@@ -1,7 +1,7 @@
 /** Shared invocation boundary; admission, retry and provenance remain in calls.ts. */
 import { request } from 'node:http';
 import type { AgentResult, AgentUsage, ConsiliumConfig } from '../domain/types.js';
-import { isOllamaTextModel, resolveRuntime, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities } from '../domain/runtime.js';
+import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities } from '../domain/runtime.js';
 import { runAgentProcess, type ProcessCallOptions } from './opencode/spawn.js';
 import { checkOpenCodeAvailable } from './opencode/version.js';
 import { assertExecutionPolicy } from './opencode/project-config-risk.js';
@@ -16,30 +16,31 @@ export interface RuntimeAdapter {
   invoke(options:ProcessCallOptions):Promise<AgentResult>;
 }
 export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
-  if(resolveRuntime(config.runtime)!=='ollama-text')return;
-  if(config.localOnly!==true||config.readOnly!==true)throw new Error('ollama-text requires localOnly and readOnly');
-  if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error('ollama-text does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
-  if(config.maxCost!==undefined||config.budgetPolicy!==undefined)throw new Error('ollama-text cannot enforce monetary budget: cost telemetry unavailable');
-  const port=config.ollamaPort??11434;
-  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid ollamaPort');
+  const runtime=resolveRuntime(config.runtime);
+  if(runtime==='opencode')return;
+  if(config.localOnly!==true||config.readOnly!==true)throw new Error(runtime+' requires localOnly and readOnly');
+  if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error(runtime+' does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
+  if(config.maxCost!==undefined||config.budgetPolicy!==undefined)throw new Error(runtime+' cannot enforce monetary budget: cost telemetry unavailable');
+  const port=runtime==='ollama-text'?config.ollamaPort??11434:config.lmstudioPort??1234;
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error(runtime==='ollama-text'?'Invalid ollamaPort':'Invalid lmstudioPort');
   const models=[...config.experts.map(e=>e.model),config.chair.model,...(config.fallbackModels??[])];
   if(config.skepticModel!==undefined)models.push(config.skepticModel);
   if(config.judgeModel!==undefined)models.push(config.judgeModel);
-  if(!models.every(isOllamaTextModel))throw new Error('ollama-text requires explicit tagged ollama/provider-local model IDs, without cloud or variants');
+  if(!models.every(runtime==='ollama-text'?isOllamaTextModel:isLmStudioTextModel))throw new Error(runtime+' requires explicit compatible model IDs without variants');
 }
 const MAX_BODY=1024*1024;
 type HttpResult={status:number;value:unknown};
-function localJson(port:number,path:'/api/version'|'/api/generate',body:unknown,timeoutMs:number,controller:RunController):Promise<HttpResult>{
+function localJson(port:number,path:'/api/version'|'/api/generate'|'/v1/models'|'/v1/chat/completions',body:unknown,timeoutMs:number,controller:RunController,token?:string):Promise<HttpResult>{
   return new Promise((resolve,reject)=>{
     if(controller.isCancelled()){reject(new Error('CANCELLED'));return;}
     const data=body===undefined?undefined:JSON.stringify(body);
     if(data!==undefined&&Buffer.byteLength(data)>MAX_BODY){reject(new Error('REQUEST_TOO_LARGE'));return;}
     const req=request({hostname:'127.0.0.1',port,path,method:data===undefined?'GET':'POST',agent:false,
-      headers:data===undefined?{'accept':'application/json'}:{'content-type':'application/json','content-length':Buffer.byteLength(data),'accept':'application/json'}},res=>{
+      headers:{'accept':'application/json',...(data===undefined?{}:{'content-type':'application/json','content-length':Buffer.byteLength(data)}),...(token===undefined?{}:{authorization:'Bearer '+token})}},res=>{
       const chunks:Buffer[]=[];let size=0;
       res.on('data',(chunk:Buffer)=>{
         size+=chunk.length;
-        if(size>MAX_BODY){req.destroy(new Error('RESPONSE_TOO_LARGE'));return;}
+        if(size>MAX_BODY){finishError(new Error('RESPONSE_TOO_LARGE'));req.destroy();return;}
         chunks.push(chunk);
       });
       res.on('error',finishError);
@@ -57,8 +58,8 @@ function localJson(port:number,path:'/api/version'|'/api/generate',body:unknown,
     const cleanup=()=>{clearTimeout(timer);clearInterval(poll);};
     const finish=(v:HttpResult)=>{if(done)return;done=true;cleanup();resolve(v);};
     function finishError(error:Error){if(done)return;done=true;cleanup();reject(error);}
-    const timer=setTimeout(()=>req.destroy(new Error('TIMEOUT')),timeoutMs);
-    const poll=setInterval(()=>{if(controller.isCancelled())req.destroy(new Error('CANCELLED'));},25);
+    const timer=setTimeout(()=>{finishError(new Error('TIMEOUT'));req.destroy();},timeoutMs);
+    const poll=setInterval(()=>{if(controller.isCancelled()){finishError(new Error('CANCELLED'));req.destroy();}},25);
     req.on('error',finishError);
     req.end(data);
   });
@@ -103,6 +104,57 @@ const ollama:RuntimeAdapter={id:'ollama-text',capabilities:RUNTIME_CAPABILITIES[
     assertTextRuntimeConfig(config);
     try{const r=await localJson(config.ollamaPort??11434,'/api/version',undefined,5000,controller);return r.status===200&&isRecord(r.value)&&typeof r.value.version==='string';}catch{return false;}
   },invoke:invokeOllama};
+function lmToken():string|undefined {
+  const token=process.env.CONSILIUM_LMSTUDIO_TOKEN;
+  if(token!==undefined&&(!token||token.length>4096||!/^[\x21-\x7e]+$/.test(token)))throw new Error('Invalid LM Studio authentication token');
+  return token;
+}
+async function invokeLmStudio(options:ProcessCallOptions):Promise<AgentResult>{
+  assertTextRuntimeConfig(options.config);
+  if(!isLmStudioTextModel(options.model)||options.session!==undefined)throw new Error('Unsupported lmstudio-text invocation');
+  const base:AgentResult={agent:options.agentName,model:options.model,attempt:options.attempt,text:'',success:false};
+  const fail=(errorCode:NonNullable<AgentResult['errorCode']>,errorMessage:string)=>({...base,errorCode,errorMessage});
+  try{
+    const reply=await localJson(options.config.lmstudioPort??1234,'/v1/chat/completions',{
+      model:options.model.slice(9),stream:false,n:1,messages:[{role:'system',content:'Text-only runtime: you have no filesystem or tool access. Review only supplied text; do not claim to have inspected other files.'},{role:'user',content:options.prompt}]
+    },options.timeoutMs,options.controller,lmToken());
+    if(options.controller.isCancelled())return fail('CANCELLED','Run cancelled');
+    if(reply.status===404)return fail('MODEL_UNAVAILABLE','Local compatible model not available');
+    if(reply.status===429)return fail('RATE_LIMITED','Local compatible API rate limited');
+    if(reply.status!==200)return fail('EXIT_ERROR','Local compatible API HTTP '+reply.status);
+    const v=reply.value;
+    if(!isRecord(v))return fail('PARSE_ERROR','Invalid compatible response');
+    if(isRecord(v.usage)){
+      const u:AgentUsage={};
+      if(typeof v.usage.prompt_tokens==='number'&&Number.isSafeInteger(v.usage.prompt_tokens)&&v.usage.prompt_tokens>=0)u.inputTokens=v.usage.prompt_tokens;
+      if(typeof v.usage.completion_tokens==='number'&&Number.isSafeInteger(v.usage.completion_tokens)&&v.usage.completion_tokens>=0)u.outputTokens=v.usage.completion_tokens;
+      if(Object.keys(u).length)base.usage=u;
+    }
+    if(typeof v.model!=='string'||!isLmStudioTextModel('lmstudio/'+v.model))return fail('PARSE_ERROR','Missing or unsupported reported model identity');
+    base.observedModels=['lmstudio/'+v.model];
+    if(base.observedModels[0]!==options.model)return fail('PARSE_ERROR','Local compatible API reported a different model');
+    if(!Array.isArray(v.choices)||v.choices.length!==1||!isRecord(v.choices[0]))return fail('PARSE_ERROR','Invalid compatible choice');
+    const choice=v.choices[0];
+    if(choice.finish_reason!=='stop'||!isRecord(choice.message)||choice.message.role!=='assistant'||typeof choice.message.content!=='string'||(choice.message.tool_calls!==undefined&&choice.message.tool_calls!==null&&!(Array.isArray(choice.message.tool_calls)&&choice.message.tool_calls.length===0))||(choice.message.function_call!==undefined&&choice.message.function_call!==null))return fail('PARSE_ERROR','Incomplete or non-text compatible response');
+    if(!choice.message.content.trim())return fail('EMPTY_RESPONSE','Empty compatible response');
+    return {...base,text:choice.message.content,success:true};
+  }catch(e){
+    const reason=e instanceof Error?e.message:'';
+    if(options.controller.isCancelled()||reason==='CANCELLED')return fail('CANCELLED','Run cancelled');
+    if(reason==='TIMEOUT')return fail('TIMEOUT','Local compatible request timed out');
+    if(['INVALID_JSON','RESPONSE_TOO_LARGE','REQUEST_TOO_LARGE','RESPONSE_ABORTED'].includes(reason))return fail('PARSE_ERROR','Invalid, oversized or interrupted compatible response');
+    return fail('SPAWN_ERROR','Local compatible loopback request failed');
+  }
+}
+const lmstudio:RuntimeAdapter={id:'lmstudio-text',capabilities:RUNTIME_CAPABILITIES['lmstudio-text'],
+  async preflight(config,controller){
+    assertTextRuntimeConfig(config);
+    try{
+      const r=await localJson(config.lmstudioPort??1234,'/v1/models',undefined,5000,controller,lmToken());
+      return r.status===200&&isRecord(r.value)&&Array.isArray(r.value.data);
+    }catch{return false;}
+  },invoke:invokeLmStudio};
 export function getRuntimeAdapter(config:Pick<ConsiliumConfig,'runtime'>):RuntimeAdapter{
-  return resolveRuntime(config.runtime)==='opencode'?opencode:ollama;
+  const runtime=resolveRuntime(config.runtime);
+  return runtime==='opencode'?opencode:runtime==='ollama-text'?ollama:lmstudio;
 }

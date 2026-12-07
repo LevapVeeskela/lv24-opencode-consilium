@@ -21,6 +21,7 @@ export const COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'fetch-change',
   'feedback',
   'history',
   'stats',
@@ -39,6 +40,7 @@ const START_ONLY_COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'fetch-change',
   'feedback',
   'history',
   'stats',
@@ -190,6 +192,12 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--relay-arg':
         (options.relayArgs ??= []).push(requireValue(argv, ++i, arg));
         break;
+      case '--relay-artifact':
+        options.relayArtifact=requireValue(argv,++i,arg);
+        break;
+      case '--relay-claim':
+        (options.relayClaims??=[]).push(requireValue(argv,++i,arg));
+        break;
       case '--relay-reviewer':
         options.relayReviewer = requireValue(argv, ++i, arg);
         break;
@@ -302,6 +310,9 @@ export function parseArgs(argv: string[]): CLIOptions {
         break;
       case '--force':
         options.force = true;
+        break;
+      case '--remote-change':
+        options.remoteChange = requireValue(argv, ++i, arg);
         break;
       case '--changeset-file':
         options.changeSetFile = requireValue(argv, ++i, arg);
@@ -548,12 +559,13 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.command === 'init' && options.free === true && options.local === true) {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
   }
-  if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
+  if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined || options.relayArtifact!==undefined || options.relayClaims!==undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
   if (options.intelligenceFiles !== undefined && !options.help && !options.version && options.command !== 'models') throw new UsageError('--intelligence requires models');
   if (options.routePolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length)) throw new UsageError('--route-policy requires models --intelligence <benchmark.json>');
   if (options.expertPolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length || options.routePolicy !== undefined)) throw new UsageError('--expert-policy requires models --intelligence and cannot be combined with --route-policy');
   if (options.budgetPolicy !== undefined && !options.help && !options.version && options.command !== undefined && options.command !== 'run') throw new UsageError('--budget-policy requires run');
   if (options.feedbackFile !== undefined && !options.help && !options.version && options.command !== 'feedback' && !(options.command==='models'&&options.routePolicy!==undefined&&options.intelligenceFiles?.length)) throw new UsageError('--feedback-file requires feedback or models --intelligence --route-policy');
+  if(options.remoteChange!==undefined&&!options.help&&!options.version&&options.command!=='fetch-change')throw new UsageError('--remote-change requires fetch-change');
   if(options.changeSetFile!==undefined&&!options.help&&!options.version&&((options.command!==undefined&&options.command!=='run')||options.diff||options.diffStaged||options.diffBase||options.replay!==undefined||options.diffRuns!==undefined))throw new UsageError('--changeset-file requires run and cannot be combined with git diff or replay');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {

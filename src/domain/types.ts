@@ -254,6 +254,8 @@ export interface ConsiliumConfig {
   runtime?: RuntimeId;
   /** Numeric loopback Ollama port, no arbitrary URLs. */
   ollamaPort?: number;
+  /** Numeric loopback OpenAI-compatible chat port (LM Studio by default). */
+  lmstudioPort?: number;
   version?: string;
   experts: ExpertConfig[];
   chair: ChairConfig;
@@ -462,6 +464,7 @@ export interface CLIOptions {
     | 'baseline'
     | 'eval'
     | 'relay-review'
+    | 'fetch-change'
     | 'feedback' | 'history'
     | 'stats'
     | 'presets'
@@ -568,6 +571,8 @@ export interface CLIOptions {
   relayCommand?: string;
   relayArgs?: string[];
   relayReviewer?: string;
+  relayArtifact?: string;
+  relayClaims?: string[];
   /** Git ref, с которого начинается аудит изменений */
   since?: string;
   /** Разрешить только локальные модели */
@@ -617,6 +622,8 @@ export interface CLIOptions {
   /** Сведения о diff, уже встроенном в задачу вызывающей командой (audit) */
   diffInfo?: DiffInfo;
   changeSetFile?: string;
+  /** Explicit remote reference for fetch-change. */
+  remoteChange?: string;
   /** Internal audit provenance for a prebuilt task. */
   changeSetInfo?: ChangeSetProvenance;
   /** Действие команды baseline */

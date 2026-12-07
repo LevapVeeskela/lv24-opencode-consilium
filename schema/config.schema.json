@@ -67,8 +67,9 @@
         "protect": {"type": "array", "uniqueItems": true, "maxItems": 2, "items": {"enum": ["chair", "judge"]}}
       }
     },
-    "runtime": {"enum": ["opencode", "ollama-text"], "default": "opencode"},
+    "runtime": {"enum": ["opencode", "ollama-text", "lmstudio-text"], "default": "opencode"},
     "ollamaPort": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "lmstudioPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "adaptiveDeliberation": { "type": "boolean", "default": false },
     "revisionRounds": { "type": "integer", "minimum": 0, "maximum": 2, "default": 0 },
     "judgeModel": { "type": "string", "description": "Explicit provider/model for opt-in post-chair review; requires readOnly and findings." },

@@ -48,9 +48,13 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
 
   --expert-timeout <мс>   Таймаут экспертов (по умолчанию: 300000)
   --chair-timeout <мс>    Таймаут председателя (по умолчанию: 600000)
+  fetch-change            Download a GitHub/GitLab change-set bundle (read-only)
+  --remote-change <ref>  github:owner/repo#number or gitlab:group/project#number
   relay-review            Явное внешнее ревью через LV24 Agent Bus
   --relay-command <path>  Абсолютный путь к доверенному relay-mcp executable
   --relay-arg <arg>       Аргумент relay-mcp (повторяемый)
+  --relay-artifact <file> Use explicit run artifact instead of --task-file
+  --relay-claim <id>      Select a claim for external review (repeatable, max 10)
   --relay-reviewer <id>   Метка независимого reviewer
   --benchmark-adversarial Eval: add Skeptic + Judge and Revision Loop arms
   --benchmark <model>     Eval: Single Agent / Council / Debate, фиксированная модель

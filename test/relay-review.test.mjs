@@ -79,3 +79,12 @@ test('relay CLI is explicit and cannot leak into ordinary run',()=>{
   assert.equal(o.relayReviewer,'local:codex');
   assert.throws(()=>parseArgs(['--relay-reviewer','local:codex','task']));
 });
+
+test('relay validates the whole reply page and refuses ambiguous matches',async()=>{
+  const invalidCursor=fake({pages:[{thread:{id:'t',status:'open'},nextSeq:9,messages:[message(2)]}]});
+  await assert.rejects(()=>requestRelayReview(invalidCursor.transport,opts),/next cursor/);
+  assert.equal(invalidCursor.calls.at(-1).tool,'relay_set_status');
+  const duplicate=fake({pages:[{thread:{id:'t',status:'open'},nextSeq:3,messages:[message(2),message(3)]}]});
+  await assert.rejects(()=>requestRelayReview(duplicate.transport,opts),/Ambiguous/);
+  assert.equal(duplicate.calls.at(-1).tool,'relay_set_status');
+});

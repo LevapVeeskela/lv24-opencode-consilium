@@ -1,5 +1,5 @@
 /** Runtime capability contract. Capability flags are not security attestations. */
-export type RuntimeId='opencode'|'ollama-text';
+export type RuntimeId='opencode'|'ollama-text'|'lmstudio-text';
 export interface RuntimeCapabilities {
   tools:boolean;
   projectReadOnly:boolean;
@@ -12,12 +12,17 @@ export interface RuntimeCapabilities {
 }
 export const RUNTIME_CAPABILITIES: Readonly<Record<RuntimeId,Readonly<RuntimeCapabilities>>>=Object.freeze({
   opencode:Object.freeze({tools:true,projectReadOnly:true,textOnly:false,worktree:true,sessions:true,reportedCost:true,explicitModel:false,cancellation:true}),
-  'ollama-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true})
+  'ollama-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true}),
+  'lmstudio-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true})
 });
 export function resolveRuntime(value:unknown):RuntimeId {
   if(value===undefined||value==='opencode')return 'opencode';
-  if(value==='ollama-text')return value;
+  if(value==='ollama-text'||value==='lmstudio-text')return value;
   throw new Error('Unsupported runtime');
+}
+/** OpenAI-compatible servers may use namespaced IDs; exact equality is required. */
+export function isLmStudioTextModel(model:unknown):model is string {
+  return typeof model==='string'&&model.length<=256&&/^lmstudio\/[A-Za-z0-9][A-Za-z0-9._:-]*(?:\/[A-Za-z0-9][A-Za-z0-9._:-]*)*$/.test(model);
 }
 /** Only explicitly tagged local model names; no cloud variants, model aliases or #variants. */
 export function isOllamaTextModel(model:unknown):model is string {

@@ -104,7 +104,7 @@ Replace the placeholders with actual lowercase SHA-256 and full commit IDs:
 consilium --config ollama-review.json --changeset-file review.json --read-only --findings --fail-on high --format json
 ```
 
-The importer is offline; it does not fetch PR/MR data, authenticate the
+The manifest importer is offline; it does not itself fetch PR/MR data, authenticate the
 repository or commit IDs, or post comments. It requires a bounded regular
 UTF-8 patch file within the manifest directory, validates the exact hash,
 and rejects empty/non-Git patches. It checks text hunk lengths; incomplete
@@ -120,6 +120,98 @@ configured local project; choose ollama-text if supplied-text-only
 review is required. Imported change sets cannot be replayed via the
 generic artifact replay command; re-import the original manifest.
 
-Remaining W4: other runtime adapters (including LM Studio), authenticated
-GitHub/GitLab fetch and optional explicit writeback, bounded external
-reviewer handoffs with end-to-end provenance, and live integration checks.
+
+## LM Studio / local OpenAI-compatible runtime
+
+Use the same explicit trusted configuration as above, with runtime set to
+`lmstudio-text`, `lmstudioPort` (default 1234), and model IDs of the form
+`lmstudio/<exact server model ID>`. Obtain the identifier from the local
+/v1/models endpoint; do not assume the filename or display name is the ID.
+
+```json
+{
+  "runtime": "lmstudio-text",
+  "lmstudioPort": 1234,
+  "localOnly": true,
+  "readOnly": true,
+  "autoDiscoverAgents": false,
+  "experts": [{"name": "arch", "model": "lmstudio/publisher/model"}],
+  "chair": {"agent": "general", "model": "lmstudio/publisher/model"}
+}
+```
+
+This adapter implements nonstreaming /v1/chat/completions, exactly one
+completed text choice and matching reported model ID. Tool calls, incomplete
+generation and model mismatch fail closed. Usage contains server-reported
+token counts only. The same text-only restrictions, bounded requests and
+cancellation caveats apply as for Ollama. Optionally set
+CONSILIUM_LMSTUDIO_TOKEN in the process environment if the local service
+requires bearer authentication; no token field is accepted in configuration.
+Only trust the intended service at the configured loopback port. A local
+OpenAI-compatible proxy could still forward requests elsewhere. No cloud API
+or remote host can be selected by this adapter.
+
+## Explicit remote change download
+
+Download a PR/MR to a portable bundle first, then import that bundle using
+the existing offline change-set review path:
+
+```bash
+consilium fetch-change --remote-change 'github:owner/repo#123' > review.json
+consilium --config lmstudio-review.json --changeset-file review.json --read-only --findings --fail-on high --format json
+```
+
+For GitLab use gitlab:group/project#123 (nested groups supported).
+Only api.github.com and gitlab.com are supported over HTTPS. Public requests
+may work anonymously; private requests require explicit least-privilege
+read credentials in CONSILIUM_GITHUB_TOKEN or CONSILIUM_GITLAB_TOKEN.
+Credentials are sent only to the selected API origin, not recorded in the
+bundle or output diagnostics. Unset the download token before invoking
+unrelated processes. No token discovery, remote writeback, checkout or
+automatic model execution is performed. The fetch command refuses localOnly;
+use a separate non-localOnly download configuration, then review the saved
+bundle in a localOnly runtime. Dry-run validates the reference without making
+network calls.
+
+Metadata is fetched before and after the raw diff. A changed base/head/count
+causes an error rather than accepting an inconsistent review input. GitHub
+base SHA denotes the reported target branch commit, not necessarily the
+merge base. The GitHub changed-files count must match the patch headers;
+GitLab raw diffs are conservatively marked incomplete because API limits
+cannot be ruled out. Even a matching count and well-formed hunks do not prove
+that all hunks are present or rule out an intervening change that was reverted.
+The offline import still verifies the bundle patch SHA-256 and applies its
+normal context cap and incompleteness gates. Use UTF-8 output redirection
+(PowerShell 7 or a UTF-8-aware shell). The bundle contains repository code;
+store it privately. No direct server-side comment or merge operations are
+implemented.
+
+## External claim-review handoff
+
+The Agent Bus can export a bounded selection of claims, not the entire
+artifact. Explicitly choose 1..10 evidence graph claim IDs and a trusted
+relay helper and reviewer label:
+
+```bash
+consilium relay-review --relay-command /absolute/path/to/relay-helper --relay-reviewer local:reviewer --relay-artifact run.json --relay-claim c_<64-hex-digest> --dry-run
+```
+
+Review the preview locally; omit dry-run only when the exact data export is
+authorized. The packet includes selected claims, bounded evidence and linked
+objections, omitted counts, graph completeness, artifact SHA-256 and a packet
+ID. Task text, unrelated claims and raw full artifact are not included.
+Redaction is best effort, not a guarantee of confidentiality. Claim text,
+paths and snippets may still contain private information. The packet describes
+the required response envelope; replies must contain one advisory verdict
+per selected claim and match the packet ID and relay correlation. Invalid
+or ambiguous replies fail; cleanup status is retained. The result is not
+automatically merged into findings, routing feedback, or human labels.
+localOnly forbids network export. Reviewer labels are not authenticated
+individual identities, and the receiving agent must be separately dispatched.
+
+## Validation scope
+
+Local protocol tests use synthetic HTTP endpoints and relay responses.
+Live server availability, actual model inference, real remote API credential
+behavior and autonomous external reviewer collaboration are separate
+acceptance tasks. No release is published by this implementation.
