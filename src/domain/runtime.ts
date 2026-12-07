@@ -1,7 +1,7 @@
 /** Runtime capability contract. Capability flags are not security attestations. */
-export type RuntimeId='opencode'|'ollama-text'|'lmstudio-text'|'mixed-text'|'hybrid';
+export type RuntimeId='opencode'|'ollama-text'|'lmstudio-text'|'mixed-text'|'hybrid'|'external-agent';
 export type TextBackend='ollama-text'|'lmstudio-text';
-export type PhysicalRuntime='opencode'|TextBackend;
+export type PhysicalRuntime='opencode'|TextBackend|'external-agent';
 export interface HybridRoute {model:string;runtime:PhysicalRuntime}
 export interface RuntimeCapabilities {
   tools:boolean;
@@ -18,6 +18,7 @@ export const RUNTIME_CAPABILITIES: Readonly<Record<RuntimeId,Readonly<RuntimeCap
   'ollama-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true}),
   'lmstudio-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true}),
   'mixed-text':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true}),
+  'external-agent':Object.freeze({tools:false,projectReadOnly:false,textOnly:true,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true}),
   hybrid:Object.freeze({tools:true,projectReadOnly:true,textOnly:false,worktree:false,sessions:false,reportedCost:false,explicitModel:true,cancellation:true})
 });
 export function resolveRuntime(value:unknown):RuntimeId {

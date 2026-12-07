@@ -202,6 +202,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--external-concurrency':
         options.externalConcurrency=parsePositiveInt(requireNumericValue(argv,++i,arg),arg);
         break;
+      case '--external-benchmark':
+        options.externalBenchmark=requireValue(argv,++i,arg);
+        break;
       case '--external-probe':
         options.externalProbe=true;
         break;
@@ -587,7 +590,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.command === 'init' && options.free === true && options.local === true) {
     throw new UsageError('Флаги --free и --local взаимоисключающие: выберите один.');
   }
-  if((options.externalRegistry!==undefined||options.externalAgent!==undefined||options.externalConcurrency!==undefined||options.externalProbe||options.externalWorkerThread!==undefined||options.externalPacket!==undefined||options.externalRelayAgent!==undefined)&&!options.help&&!options.version&&options.command!=='agent-dispatch')throw new UsageError('External flags require agent-dispatch');
+  if((options.externalRegistry!==undefined||options.externalAgent!==undefined||options.externalConcurrency!==undefined||options.externalProbe||options.externalBenchmark!==undefined||options.externalWorkerThread!==undefined||options.externalPacket!==undefined||options.externalRelayAgent!==undefined)&&!options.help&&!options.version&&options.command!=='agent-dispatch')throw new UsageError('External flags require agent-dispatch');
   if ((options.relayCommand !== undefined || options.relayArgs !== undefined || options.relayReviewer !== undefined || options.relayArtifact!==undefined || options.relayClaims!==undefined) && !options.help && !options.version && options.command !== 'relay-review') throw new UsageError('Relay flags require relay-review');
   if (options.intelligenceFiles !== undefined && !options.help && !options.version && options.command !== 'models') throw new UsageError('--intelligence requires models');
   if (options.routePolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length)) throw new UsageError('--route-policy requires models --intelligence <benchmark.json>');

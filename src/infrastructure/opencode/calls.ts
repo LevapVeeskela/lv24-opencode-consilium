@@ -185,7 +185,8 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     };
     options.modelAttempts?.push(entry);
     try {
-      const result = await runtime.invoke(call);
+      const result = await runtime.invoke({...call,phase});
+      if(result.externalReceipt)entry.externalReceipt=result.externalReceipt;
       actualCost = result.usage?.cost;
       options.costTracker?.add(result.agent, result.usage);
       if(result.resourceAdmission!==undefined)entry.resourceAdmission=result.resourceAdmission;
@@ -436,6 +437,7 @@ export async function callAgent(
   const sessionBase = options.session ?? config.session;
   if(getRuntimeAdapter(config).id!=='opencode'&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('Text-only runtime cannot use sessions or monetary budget tracking');
   const fallbackModels = options.fallbackModels ?? config.fallbackModels ?? [];
+  if(config.runtime!=='hybrid'&&[options.model,...fallbackModels].some(m=>typeof m==='string'&&m.startsWith('external/')))throw new Error('External aliases require explicit hybrid routes');
   if(config.runtime==='mixed-text'||config.runtime==='hybrid'){
     // Validate the effective dispatch and fallback pool before any provider sees text.
     assertTextRuntimeConfig({...config,experts:[{name:agentName,model:options.model}],fallbackModels});
@@ -561,7 +563,7 @@ export async function callAgent(
 
       await invokeErrorHook(config, isChair, result);
 
-      if (!isRetryable(result.errorCode, result.retryAfterMs, delayMs)) {
+      if (getRuntimeAdapter(config,options.model).id==='external-agent'||!isRetryable(result.errorCode, result.retryAfterMs, delayMs)) {
         return finalizeResult(result, startedAt, totalCost, hasCost, mergedUsage);
       }
     }

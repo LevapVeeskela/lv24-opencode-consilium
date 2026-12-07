@@ -54,6 +54,8 @@ import { collectFindings } from './findings.js';
 import { buildEvidenceGraph } from '../domain/council/evidence-graph.js';
 import {parseExternalReviewPolicy,emptyExternalReview,type ExternalReviewReport} from '../domain/council/external-review.js';
 import {reviewExternalClaims} from './external-claim-review.js';
+import {assertExternalRoleConfig,isExternalModel,resolveExternalRole} from '../domain/council/external-roles.js';
+import {createExternalSelector,type ExternalSelection} from '../infrastructure/external-selector.js';
 import { assessDeliberation, compareDeliberation, optionalPhaseBlock, type DeliberationReport } from '../domain/council/deliberation.js';
 import { buildSkepticRequest, parseSkepticResponse, type SkepticReport } from '../domain/council/skeptic.js';
 import { sumUsage } from './helpers.js';
@@ -260,7 +262,7 @@ export class Consilium {
     if (typeof adaptive !== 'boolean') throw new Error('adaptiveDeliberation must be boolean');
     if (adaptive && (!findingsEnabled || !readOnly)) throw new Error('adaptiveDeliberation requires findings and readOnly');
     if (adaptive && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('adaptiveDeliberation forbids autoApprove and arbitrary opencodeArgs');
-    const judgeModel = options.judgeModel ?? runConfig.judgeModel;
+    let judgeModel = options.judgeModel ?? runConfig.judgeModel;
     if (budgetPolicy !== undefined) {
       if ((runConfig.opencodeArgs?.length ?? 0) > 0) throw new Error('budgetPolicy forbids arbitrary opencodeArgs');
       if (budgetPolicy.protect?.includes('judge') && judgeModel === undefined) throw new Error('judge budget protection requires judgeModel');
@@ -271,7 +273,7 @@ export class Consilium {
     if (judgeModel !== undefined && (typeof judgeModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*\/[A-Za-z0-9][A-Za-z0-9._:@/#+-]*$/.test(judgeModel) || judgeModel.length > 256)) throw new Error('judgeModel requires an explicit provider/model');
     if (judgeModel !== undefined && (!findingsEnabled || !readOnly)) throw new Error('judgeModel requires findings and readOnly');
     if (judgeModel !== undefined && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('judgeModel forbids autoApprove and arbitrary opencodeArgs');
-    const skepticModel = options.skepticModel ?? runConfig.skepticModel;
+    let skepticModel = options.skepticModel ?? runConfig.skepticModel;
     if (skepticModel !== undefined && (typeof skepticModel !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:@-]*\/[A-Za-z0-9][A-Za-z0-9._:@/#+-]*$/.test(skepticModel) || skepticModel.length > 256)) throw new Error('skepticModel requires an explicit provider/model');
     if (skepticModel !== undefined && (!findingsEnabled || !readOnly)) throw new Error('skepticModel requires findings and readOnly');
     if (skepticModel !== undefined && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('skepticModel forbids autoApprove and arbitrary opencodeArgs');
@@ -293,6 +295,25 @@ export class Consilium {
 
     const runtime = getRuntimeAdapter(runConfig);
     assertTextRuntimeConfig({...runConfig, budgetPolicy, skepticModel, judgeModel});
+    const rolePolicy=assertExternalRoleConfig(runConfig);
+    const externalSelections:ExternalSelection[]=[];
+    if(rolePolicy){
+      const checkRole=(model:unknown,phase:ModelAttempt['phase'])=>{if(isExternalModel(model))resolveExternalRole(rolePolicy,model,phase);};
+      for(const expert of runConfig.experts){checkRole(expert.model,'expert');if(rounds===2)checkRole(expert.model,'debate');}
+      checkRole(runConfig.chair.model,'chair');
+      if(revisionRounds>0)checkRole(runConfig.chair.model,'revision');
+      checkRole(skepticModel,'skeptic');checkRole(judgeModel,'judge');
+      const select=createExternalSelector(rolePolicy);
+      const choose=(model:string|undefined,phase:ModelAttempt['phase'])=>{
+        const choice=select(model,phase);if(!choice)return model;
+        externalSelections.push(choice);return choice.selectedModel;
+      };
+      runConfig.experts=runConfig.experts.map(e=>({...e,model:choose(e.model,'expert')}));
+      runConfig.chair={...runConfig.chair,model:choose(runConfig.chair.model,'chair')};
+      skepticModel=choose(skepticModel,'skeptic');judgeModel=choose(judgeModel,'judge');
+      runConfig.skepticModel=skepticModel;runConfig.judgeModel=judgeModel;
+      assertTextRuntimeConfig({...runConfig,budgetPolicy,skepticModel,judgeModel});
+    }
     const externalPolicy=runConfig.externalReviewPolicy===undefined?undefined:parseExternalReviewPolicy(runConfig.externalReviewPolicy);
     if(externalPolicy){
       if(!findingsEnabled||!readOnly||runConfig.localOnly===true||isolate||session!==undefined||runConfig.autoApprove===true||(runConfig.opencodeArgs?.length??0)>0)throw new Error('externalReviewPolicy requires findings, readOnly, export permission and no isolation/session/autoApprove/raw arguments');
@@ -473,7 +494,7 @@ export class Consilium {
       const modelAttempts: ModelAttempt[] = [];
       const hybridMetadata=()=>runtime.id==='hybrid'?{hybridRouting:{routes:structuredClone(runConfig.hybridRoutes),allowCloud:runConfig.hybridAllowCloud===true,fallbackBoundary:'same-trust-class'}}:{};
       let externalReview:ExternalReviewReport|undefined=externalPolicy?emptyExternalReview(undefined,'not-reached'):undefined;
-      const externalMetadata=()=>externalReview?{externalReview}:{};
+      const externalMetadata=()=>({...externalReview?{externalReview}:{},...rolePolicy?{externalRoleRouting:{advisory:true,allowFullPrompt:true,concurrency:rolePolicy.concurrency,perDeviceConcurrency:rolePolicy.perDeviceConcurrency,historyEnabled:rolePolicy.historyDir!==undefined,roles:rolePolicy.roles,selections:externalSelections}}:{}});
       const markHybridCost=(result:ConsiliumResult)=>{
         if(runtime.id!=='hybrid'&&!externalPolicy)return;
         if(result.usage)delete result.usage.cost;
@@ -925,6 +946,7 @@ export class Consilium {
       });
       if (skepticResult !== undefined || judgeResult !== undefined || revisionUsage.length > 0) result.usage = sumUsage([...result.experts,result.chair,...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined),...revisionUsage]);
       if (revision !== undefined) result.text += `\n\n[Revision: ${revision.status}; selected round ${revision.selectedRound}. See metadata.revision.]`;
+      if(rolePolicy)result.text+='\n\n[External role outputs are advisory; model identity is not independently authenticated. See metadata.modelAttempts.]';
       if(externalReview)result.text+='\n\n[External advisory review: '+externalReview.status+'; see metadata.externalReview. Findings and chair verdict unchanged.]';
       if (runDeadlineHit) result.success = false;
       if (judge !== undefined && judge.recommendation !== 'accept') {

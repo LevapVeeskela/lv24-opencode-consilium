@@ -936,3 +936,156 @@ untrusted config. The new phase and MCP API were verified using
 synthetic subprocesses and loopback backends; real model/remote
 inference remains unverified. Full external role substitution and
 quality-calibrated autonomous routing are future work.
+
+## W6: explicit external role routing and distributed slots
+
+The hybrid runtime now accepts the physical route `external-agent` with
+an exact model alias `external/<agent-id>`. This does not enable a standalone
+runtime named external-agent. The trusted configuration must explicitly
+map every model, retain an OpenCode route, and include an external role
+policy. The external route can coexist with OpenCode, Ollama and LM Studio.
+
+**Export boundary:** Unlike externalReviewPolicy, the new externalRolePolicy
+sends the entire generated role prompt, potentially including the original
+task, expert/debate outputs, evidence and revision material. It requires
+hybridAllowCloud true, readOnly true, localOnly false, registry allowExport
+true and allowFullPrompt true. It cannot coexist with externalReviewPolicy
+in this version. All hybrid restrictions still apply. Use only inputs
+permitted for export; secret-pattern redaction is not a confidentiality
+guarantee. External CLI and remote directories are not OS sandboxes.
+
+Example trusted configuration (illustrative paths and model IDs):
+
+```json
+{
+  "runtime": "hybrid",
+  "readOnly": true,
+  "localOnly": false,
+  "hybridAllowCloud": true,
+  "standalone": true,
+  "autoDiscoverAgents": false,
+  "hybridRoutes": [
+    {"model":"provider/reviewer","runtime":"opencode"},
+    {"model":"external/remote","runtime":"external-agent"}
+  ],
+  "experts": [{"name":"build","model":"provider/reviewer"}],
+  "chair": {"agent":"general","model":"external/remote"},
+  "externalRolePolicy": {
+    "registry": {
+      "schemaVersion":1,"allowExport":true,"agents":[
+        {"id":"remote","kind":"lv24-rdc","transport":"rdc",
+         "executable":"/absolute/path/to/trusted-rdc-gateway","args":[],
+         "deviceId":"operator-selected-device","remoteAgent":"codex",
+         "remoteCwd":"/explicit/isolated/review-directory","model":"your-model"}
+      ]
+    },
+    "allowFullPrompt":true,
+    "roles":[{"agentId":"remote","phases":["chair","revision"]}],
+    "concurrency":2,"perDeviceConcurrency":1
+  }
+}
+```
+
+All six phases are supported: expert, debate, skeptic, chair, judge and
+revision. Every referenced external alias must be authorized for the
+actual phase. Debate/revision permissions are checked up front when
+enabled. No cross-trust fallback, no external fallback entries, no
+automatic retry of external failures. Untrusted project configuration
+cannot enable external roles or downgrade hybrid to OpenCode. The
+read-only overlay and immutable route policy are checked before dispatch.
+External aliases are reserved for explicitly mapped hybrid routes.
+
+External requests retain the existing advisory packet size limit and
+transport contracts, including 5000 ms minimum for RDC. Oversized role
+prompts fail rather than being silently truncated. Role outputs enter
+the normal council pipeline and its existing structured findings/judge
+validators; the transport does not establish truth or model identity.
+Run metadata includes selected routes and per-attempt externalReceipt
+(agent ID, phase, route fingerprint, request/packet ID, remote run ID,
+duration, status and cleanup). Total cost remains unknown. Hybrid replay
+and fixed-topology evaluation remain disabled.
+
+### Distributed slot admission
+
+External role calls share a run-scoped FIFO with 1..4 global slots
+and 1..4 slots per execution group (perDeviceConcurrency <= concurrency).
+Native and stdio share a local group; all relays share an unknown group;
+RDC routes group by explicit deviceId. Queue waiting counts toward each
+attempt's timeout. Uncertain cleanup blocks further calls for that
+group in the same run, including after an expert deadline reset. Slots
+can be used concurrently by different device groups, but strict FIFO
+can cause head-of-line blocking. No cross-process or cross-run locking,
+remote RAM/VRAM admission, auto-discovery, quota or GPU telemetry is
+implied. localResourcePolicy is rejected with external roles because
+external resource consumption cannot be accounted for. The existing
+direct-local queue is separate.
+
+### Persistent role history and adaptive selection
+
+Optional historyDir is an existing operator-owned absolute directory.
+Each completed or failed dispatched role receipt is stored separately
+with exclusive create; no prompt, answer, executable path, credentials
+or provider key is persisted. Rows include requestId, phase, route hash,
+status, duration and timestamp. Explicitly cancelled/not-started calls
+are not recorded. Write failures are visible in historyRecorded false;
+they do not invalidate a successful answer. Manage retention and access
+permissions yourself. No files are automatically deleted.
+
+readExternalRoleHistory reads at most 2000 directory entries, and at most
+the latest 800 valid rows for a phase. Stale route fingerprints are
+excluded from metrics. The data are local, operator-owned but unverified.
+The score is successful correlated role response rate (transport and
+nonempty output), not claim validity, coding accuracy or independent
+proof. A successful response may still fail the council's later
+structured content validator.
+
+Optional `adaptiveRoutes` groups explicitly allowed replacements, e.g.:
+
+```json
+{"historyDir":"/absolute/operator-owned/history",
+ "adaptiveRoutes":[{"primary":"remote","candidates":["remote-backup"]}]}
+```
+
+Every candidate must already be in the trusted registry and hybrid route
+table and have all primary phase permissions. Before inference, rank
+only this group using phase-specific samples, minimum five observations
+and Wilson 95% lower bound strictly greater than 0.5. Higher lower bound
+wins; ties prefer primary, then median duration and ID. Missing, malformed
+or truncated history and insufficient evidence retain the configured
+primary. The chosen alias remains fixed for the run (expert/debate and
+chair/revision share their initial selection). There is no adaptive
+expansion of authority, hidden retry, task-quality classification or
+automatic exploration. Metadata records requested/selected aliases and
+reason; the original config is unchanged.
+
+### External benchmark harness
+
+The explicit CLI benchmark runs at most 32 sequential attempts over
+one to eight approved agents and one to sixteen bounded cases. Use a
+manifest with fixed task/expected text and caseTimeoutMs, and set a total
+run deadline (up to 600000 ms). The bundled synthetic example is
+examples/external-benchmark.json. Preview without execution:
+
+```bash
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent reviewer --external-benchmark ./examples/external-benchmark.json --run-deadline 60000 --dry-run
+```
+
+Removing --dry-run explicitly exports the tasks, but not expected
+answers. The registry must permit export, localOnly and monetary
+budgets remain forbidden, and the complete matrix is validated before
+dispatch. A manifest hash identifies the exact cases and expected
+answers. Results include per-case receipts, exact-match score (failures
+and skipped cases count as incorrect), median completed latency and
+unknown cost. The result excludes prompt, expected text and raw answer.
+Exit 0 means every requested attempt completed with a confirmed receipt,
+not that every answer was correct. No generated code is executed,
+no retries, no ranking by unobserved cost, and no broad quality claims
+from a small exact-match suite. Uncertain cleanup blocks later cases in
+the affected execution group. Cancellation and deadlines stop new
+dispatches; bounded cleanup can extend wall time.
+
+Acceptance: six-phase council, adaptive history, two synthetic RDC
+devices and the benchmark CLI were verified using real synthetic
+subprocesses/loopback gateways. Native provider inference, authenticated
+multi-host execution, GPU memory distribution and representative
+quality/cost benchmarks still require explicit live validation.

@@ -3,6 +3,7 @@ import {resolve} from 'node:path';
 import type {CLIOptions} from '../../../domain/types.js';
 import {parseExternalRegistry} from '../../../domain/external-agent.js';
 import {dispatchExternalAgent,dispatchExternalBatch,listExternalAgents,prepareExternalDispatch,probeExternalAgents,successfulExternalReceipt} from '../../../application/external-dispatch.js';
+import {benchmarkExternalAgents,prepareExternalBenchmark} from '../../../application/external-benchmark.js';
 import {runExternalRelayWorker} from '../../../application/external-worker.js';
 import {loadConfig} from '../../../infrastructure/config/load.js';
 import {UsageError,EXIT_CODES} from '../args.js';
@@ -20,6 +21,8 @@ export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
   try{registry=parseExternalRegistry(JSON.parse(readBounded(options.externalRegistry,128*1024)));}catch{throw new UsageError('Invalid external agent registry');}
   const agents=options.externalAgents??(options.externalAgent?[options.externalAgent]:[]);
   const worker=options.externalWorkerThread!==undefined||options.externalPacket!==undefined||options.externalRelayAgent!==undefined;
+  const benchmark=options.externalBenchmark!==undefined;
+  if(benchmark&&(worker||options.externalProbe||options.taskFile!==undefined||options.externalConcurrency!==undefined||!agents.length))throw new UsageError('Benchmark requires explicit agents and manifest, no worker, probe, task file or concurrency override');
   const concurrency=options.externalConcurrency??2;
   if(agents.length>8||new Set(agents).size!==agents.length||!Number.isInteger(concurrency)||concurrency<1||concurrency>4)throw new UsageError('Expected up to eight unique agents and concurrency 1..4');
   if(options.externalProbe&&(agents.length||worker||options.taskFile!==undefined||options.dryRun||options.externalConcurrency!==undefined))throw new UsageError('External probe is a standalone operation');
@@ -27,7 +30,7 @@ export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
     console.log(JSON.stringify(listExternalAgents(registry),null,2));return EXIT_CODES.success;
   }
   if(worker&&(agents.length!==1||!options.externalWorkerThread||!options.externalPacket||!options.externalRelayAgent||options.taskFile!==undefined||options.dryRun||options.externalConcurrency!==undefined))throw new UsageError('Worker requires one executor, relay agent, explicit thread and packet; no task file or dry-run');
-  if(!worker&&!options.externalProbe&&(!agents.length||!options.taskFile||options.taskFile==='-'))throw new UsageError('External dispatch requires --external-agent and explicit --task-file');
+  if(!benchmark&&!worker&&!options.externalProbe&&(!agents.length||!options.taskFile||options.taskFile==='-'))throw new UsageError('External dispatch requires --external-agent and explicit --task-file');
   const loaded=loadConfig(options.config,{trustProjectConfig:options.config!==undefined});
   if(loaded.errors?.length)throw new UsageError('Invalid project configuration');
   if(!options.externalProbe&&(options.localOnly||options.local||loaded.config.localOnly))throw new UsageError('localOnly forbids external agent export');
@@ -36,6 +39,14 @@ export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
   const controller=new AbortController();
   const cancel=()=>controller.abort();
   try{
+    if(benchmark){
+      const manifest:unknown=JSON.parse(readBounded(options.externalBenchmark!,256*1024));
+      const plan=prepareExternalBenchmark(registry,manifest,{agentIds:agents,timeoutMs});
+      if(options.dryRun){console.log(JSON.stringify({execution:false,network:false,manifestHash:plan.manifestHash,agentIds:plan.agentIds,attempts:plan.attempts,timeoutMs:plan.timeoutMs},null,2));return EXIT_CODES.success;}
+      process.once('SIGINT',cancel);process.once('SIGTERM',cancel);
+      const result=await benchmarkExternalAgents(registry,manifest,{agentIds:agents,timeoutMs,signal:controller.signal});
+      console.log(JSON.stringify(result,null,2));return result.results.every(r=>r.status==='completed')?EXIT_CODES.success:EXIT_CODES.runFailed;
+    }
     if(!options.externalProbe&&!worker&&options.dryRun){
       const task=readBounded(options.taskFile!,32768);
       const packets=agents.map(agentId=>prepareExternalDispatch(registry,{agentId,task,timeoutMs}).packet);

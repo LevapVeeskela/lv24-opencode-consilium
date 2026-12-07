@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "caseTimeoutMs": 15000,
+  "cases": [
+    {
+      "id": "arithmetic-review",
+      "task": "Review the claim: 17 + 25 = 42. Give exactly one word: correct or incorrect.",
+      "expected": "correct"
+    },
+    {
+      "id": "arithmetic-counterexample",
+      "task": "Review the claim: 13 * 7 = 90. Give exactly one word: correct or incorrect.",
+      "expected": "incorrect"
+    },
+    {
+      "id": "static-review",
+      "task": "Review the claim that JavaScript Boolean('false') evaluates to false. Give exactly one word: correct or incorrect.",
+      "expected": "incorrect"
+    }
+  ]
+}

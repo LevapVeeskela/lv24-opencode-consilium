@@ -283,3 +283,189 @@ test('hybrid council executes external advisory phase after three-backend synthe
   assert.ok(r.metadata.modelAttempts.some(a=>a.runtime==='lmstudio-text'));
   assert.ok(r.metadata.modelAttempts.some(a=>a.runtime==='opencode'));
 });
+
+function roleBridge(f,id,body){
+  const path=join(f.dir,'role-'+id+'.mjs');
+  writeFileSync(path,"let raw='';for await(const chunk of process.stdin)raw+=chunk;const p=JSON.parse(raw);"+body+";console.log(JSON.stringify({schemaVersion:1,kind:'consilium.external-result',requestId:p.requestId,packetId:p.packetId,agentId:p.agentId,status:'completed',text}));");
+  return {id,kind:'custom',transport:'stdio',executable:process.execPath,args:[path]};
+}
+function roleConfig(config,agents,roles,extra={}){
+  config.hybridRoutes.push(...agents.map(a=>({model:'external/'+a.id,runtime:'external-agent'})));
+  config.externalRolePolicy={registry:{schemaVersion:1,allowExport:true,agents},allowFullPrompt:true,roles,concurrency:2,perDeviceConcurrency:1,...extra};
+}
+test('external role routing integrates every phase including debate and bounded revision',async t=>{
+  const empty='\x60\x60\x60json\n'+JSON.stringify({findings:[],rejected:[]})+'\n\x60\x60\x60';
+  const {f,config}=await setup(t,fakeBody.replace("emit('OpenCode synthetic review')","emit("+JSON.stringify(empty)+")"));
+  const local=await endpoint(t,(_req,res,body)=>json(res,body?{model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:empty}}]}:{data:[]}));config.lmstudioPort=local.port;
+  const a=roleBridge(f,'expert',"const text='\x60\x60\x60json\\n'+JSON.stringify({findings:[{claim:'missing ownership check',severity:'high',category:'security',evidence:'changed lookup'}],rejected:[]})+'\\n\x60\x60\x60'");
+  const reviewBody="const task=p.task;const d=JSON.parse(task.slice(task.indexOf('\\n\\n')+2));const skeptic=task.startsWith('You are a skeptical');const text='\x60\x60\x60json\\n'+JSON.stringify({assessments:d.claims.map(c=>({claimId:c.claimId,verdict:skeptic?'supported':d.chair.includes('REVISED_MARKER')?'adequate':'needs-revision',reason:'synthetic evidence',assertionIds:[c.assertions[0].id]}))})+'\\n\x60\x60\x60'";
+  const skeptic=roleBridge(f,'skeptic',reviewBody),judge=roleBridge(f,'judge',reviewBody);
+  const chair=roleBridge(f,'chair',"const revised=p.task.includes('Revise the prior answer');const text=(revised?'REVISED_MARKER\\n':'')+'\x60\x60\x60json\\n'+JSON.stringify({findings:revised?[{claim:'missing ownership check',severity:'high',category:'security',evidence:'changed lookup'}]:[],rejected:[]})+'\\n\x60\x60\x60'");
+  const history=join(f.dir,'history');mkdirSync(history);
+  roleConfig(config,[a,skeptic,judge,chair],[{agentId:'expert',phases:['expert','debate']},{agentId:'skeptic',phases:['skeptic']},{agentId:'judge',phases:['judge']},{agentId:'chair',phases:['chair','revision']}],{historyDir:history});
+  config.experts=[{name:'build',model:'external/expert'},{name:'plan',model:LM},{name:'general',model:OC}];
+  config.chair.model='external/chair';config.findings=true;config.revisionRounds=1;
+  const r=await new Consilium(config).run('review changed lookup',{rounds:2,skepticModel:'external/skeptic',judgeModel:'external/judge'});
+  assert.equal(r.success,true,JSON.stringify(r.metadata));
+  assert.equal(r.metadata.revision.selectedRound,1,JSON.stringify({revision:r.metadata.revision,judge:r.metadata.judge,attempts:r.metadata.modelAttempts}));
+  assert.equal(r.metadata.judge.recommendation,'accept');
+  const attempts=r.metadata.modelAttempts.filter(a=>a.runtime==='external-agent');
+  assert.deepEqual(attempts.map(a=>a.phase),['expert','debate','skeptic','chair','judge','revision','judge']);
+  assert.ok(attempts.every(a=>a.success&&a.externalReceipt.advisory&&a.externalReceipt.historyRecorded&&a.externalReceipt.phase===a.phase&&!a.observedModels));
+  assert.equal(r.metadata.costTelemetry,'missing');
+  assert.equal(r.usage.cost,undefined);
+  assert.match(r.text,/External role outputs are advisory/);
+  const {readExternalRoleHistory}=await import('../dist/index.js');
+  const h=readExternalRoleHistory(history,config.externalRolePolicy.registry,'judge');
+  assert.equal(h.metrics.find(x=>x.agentId==='judge').samples,2);
+  assert.equal(h.metric,'successful-correlated-role-response-rate');
+});
+
+test('external role authorization, consent and fallback are fail-closed before network',async t=>{
+  const {f,config,oll,lm}=await setup(t);
+  const a=roleBridge(f,'a',"const text='external answer'");
+  roleConfig(config,[a],[{agentId:'a',phases:['expert']}]);
+  config.experts=[{name:'build',model:'external/a'}];
+  for(const override of [
+    {externalRolePolicy:undefined},
+    {localOnly:true},
+    {hybridAllowCloud:false},
+    {maxCost:0},
+    {readOnly:false},
+    {fallbackModels:['external/a']},
+    {externalRolePolicy:{...config.externalRolePolicy,allowFullPrompt:false}},
+    {externalRolePolicy:{...config.externalRolePolicy,roles:[{agentId:'a',phases:['chair']}]}},
+    {localResourcePolicy:{gpuIndex:0,budget:{vramMiB:0,ramMiB:1},reserve:{vramMiB:0,ramMiB:0},models:[]}}
+  ])await assert.rejects(()=>new Consilium({...config,...override}).run('synthetic'),/external|hybrid|resource|budget|localResourcePolicy/i);
+  await assert.rejects(()=>new Consilium(config).run('synthetic',{rounds:2}),/not authorized for phase debate/);
+  assert.equal(oll.calls.length+lm.calls.length,0);
+  assert.equal(allowsHybridFallback(config,'external/a',OC),false);
+  assert.equal(allowsHybridFallback(config,OC,'external/a'),false);
+  const controller=createRunController();
+  await assert.rejects(()=>getRuntimeAdapter(config,'external/a').invoke({config,controller,agentName:'build',model:'external/a',phase:'expert',prompt:'synthetic',attempt:0,timeoutMs:1000}),/active read-only overlay/);
+  const path=join(f.dir,'consilium.config.json');writeFileSync(path,JSON.stringify(config));
+  const untrusted=loadConfig(path,{trustProjectConfig:false});
+  assert.equal(untrusted.config.externalRolePolicy,undefined);assert.equal(untrusted.config.runtime,'hybrid');
+  const trusted=loadConfig(path,{trustProjectConfig:true});assert.deepEqual(trusted.config.externalRolePolicy,config.externalRolePolicy);
+});
+test('failed external role is not retried or redirected to a local/cloud fallback',async t=>{
+  const {f,config,oll,lm}=await setup(t);
+  const a=roleBridge(f,'a',"process.exit(4);const text='unreachable'");
+  roleConfig(config,[a],[{agentId:'a',phases:['expert']}]);
+  config.experts=[{name:'build',model:'external/a'},{name:'plan',model:LM}];
+  config.fallbackModels=[OC,OLL];config.retry={...config.retry,expertRetries:3};
+  const r=await new Consilium(config).run('synthetic');
+  const attempts=r.metadata.modelAttempts.filter(a=>a.agent==='build');
+  assert.equal(attempts.length,1);assert.equal(attempts[0].errorCode,'EXTERNAL_FAILED');
+  assert.equal(attempts[0].externalReceipt.status,'failed');
+  assert.equal(oll.calls.filter(x=>x.body).length,0);
+  assert.equal(lm.calls.filter(x=>x.body).length,1);
+});
+
+test('adaptive role selection uses persisted phase-specific receipts and pins the route for the run',async t=>{
+  const {f,config}=await setup(t);
+  const a=roleBridge(f,'a',"const text='primary'"),b=roleBridge(f,'b',"const text='selected alternative'"),c=roleBridge(f,'c',"const text='unauthorized alternative'");
+  const history=join(f.dir,'history');mkdirSync(history);
+  roleConfig(config,[a,b,c],[{agentId:'a',phases:['expert','debate']},{agentId:'b',phases:['expert','debate']},{agentId:'c',phases:['expert','debate']}],{historyDir:history,adaptiveRoutes:[{primary:'a',candidates:['b']}]});
+  const {readExternalRoleHistory,recordExternalRoleReceipt,externalRouteKey}=await import('../dist/index.js');
+  const {randomUUID}=await import('node:crypto');
+  const receipt=(agent,phase='expert')=>({agentId:agent.id,routeKey:externalRouteKey(agent),phase,status:'completed',cleanup:'exited',durationMs:100,requestId:randomUUID(),identity:'correlated-not-authenticated',advisory:true});
+  for(let i=0;i<8;i++){assert.equal(recordExternalRoleReceipt(history,receipt(b),true),true);assert.equal(recordExternalRoleReceipt(history,receipt(c),true),true);}
+  for(let i=0;i<8;i++)assert.equal(recordExternalRoleReceipt(history,receipt(a,'chair'),true),true);
+  const one=receipt(b);assert.equal(recordExternalRoleReceipt(history,one,true),true);assert.equal(recordExternalRoleReceipt(history,one,false),false);
+  config.experts=[{name:'build',model:'external/a'},{name:'plan',model:LM}];
+  const r=await new Consilium(config).run('synthetic',{rounds:2});
+  assert.equal(r.success,true,JSON.stringify(r.metadata));
+  assert.deepEqual(r.metadata.externalRoleRouting.selections.map(s=>[s.requestedModel,s.selectedModel,s.reason]),[['external/a','external/b','observed-reliability']]);
+  assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.agent==='build').map(a=>[a.phase,a.requestedModel]),[['expert','external/b'],['debate','external/b']]);
+  assert.equal(config.experts[0].model,'external/a');
+  const h=readExternalRoleHistory(history,config.externalRolePolicy.registry,'expert');assert.equal(h.metrics.find(m=>m.agentId==='b').samples,10);
+  const stored=JSON.parse(readFileSync(join(history,one.requestId+'.json'),'utf8'));
+  assert.deepEqual(Object.keys(stored).sort(),['agentId','durationMs','phase','recordedAt','requestId','routeKey','schemaVersion','status']);
+});
+test('adaptive routing preserves fixed primary on missing, corrupt or insufficient history and denies new authority',async t=>{
+  const {f,config}=await setup(t);
+  const a=roleBridge(f,'a',"const text='primary'"),b=roleBridge(f,'b',"const text='alternative'");
+  const history=join(f.dir,'history');mkdirSync(history);
+  roleConfig(config,[a,b],[{agentId:'a',phases:['expert','debate']},{agentId:'b',phases:['expert','debate']}],{historyDir:history,adaptiveRoutes:[{primary:'a',candidates:['b']}]});
+  const {createExternalSelector,parseExternalRolePolicy}=await import('../dist/index.js');
+  const {randomUUID}=await import('node:crypto');
+  assert.equal(createExternalSelector(parseExternalRolePolicy(config.externalRolePolicy))('external/a','expert').reason,'insufficient-evidence');
+  writeFileSync(join(history,randomUUID()+'.json'),'bad JSON');
+  assert.equal(createExternalSelector(parseExternalRolePolicy(config.externalRolePolicy))('external/a','expert').reason,'history-unavailable');
+  assert.throws(()=>parseExternalRolePolicy({...config.externalRolePolicy,roles:[{agentId:'a',phases:['expert','debate']},{agentId:'b',phases:['expert']}]}),/lacks primary phase/);
+  assert.throws(()=>assertTextRuntimeConfig({...config,hybridRoutes:config.hybridRoutes.filter(r=>r.model!=='external/b')}),/all be explicitly mapped/);
+});
+
+test('run-scoped external device slots serialize local subprocesses and block uncertain cleanup',async t=>{
+  const {f,config}=await setup(t);
+  const log=join(f.dir,'role-log.txt');
+  const body="const fs=await import('node:fs');fs.appendFileSync("+JSON.stringify(log)+",p.agentId+':start\\n');await new Promise(r=>setTimeout(r,150));fs.appendFileSync("+JSON.stringify(log)+",p.agentId+':end\\n');const text='role reply'";
+  const a=roleBridge(f,'a',body),b=roleBridge(f,'b',body);
+  roleConfig(config,[a,b],[{agentId:'a',phases:['expert']},{agentId:'b',phases:['expert']}]);
+  config.experts=[{name:'build',model:'external/a'},{name:'plan',model:'external/b'}];config.retry={...config.retry,maxConcurrency:3};
+  const r=await new Consilium(config).run('synthetic');
+  assert.equal(r.success,true);
+  const rows=readFileSync(log,'utf8').trim().split('\n');
+  assert.deepEqual(rows,['a:start','a:end','b:start','b:end']);
+  assert.ok(r.metadata.modelAttempts.find(a=>a.requestedModel==='external/b').queueMs>100);
+  const slow=roleBridge(f,'slow',"await new Promise(r=>setTimeout(r,15000));const text='late'");
+  roleConfig(config,[slow],[{agentId:'slow',phases:['expert']}]);
+  // Use only the new registry and routes for the second council.
+  config.hybridRoutes=config.hybridRoutes.filter(r=>r.runtime!=='external-agent'||r.model==='external/slow');
+  config.experts=[{name:'build',model:'external/slow',timeout:1200},{name:'plan',model:'external/slow',timeout:6000},{name:'general',model:OC}];
+  const stopped=await new Consilium(config).run('synthetic');
+  const attempts=stopped.metadata.modelAttempts.filter(a=>a.runtime==='external-agent');
+  assert.equal(attempts.length,2);
+  assert.equal(attempts[0].externalReceipt.status,'timeout');
+  assert.equal(attempts[0].externalReceipt.cleanup,'termination-requested');
+  assert.equal(attempts[1].dispatchSkipped,true);
+  assert.equal(attempts[1].errorCode,'EXTERNAL_FAILED');
+});
+
+test('external benchmark scores exact answers including failures without exposing prompts or answers',async t=>{
+  const {f,config}=await setup(t);
+  const a=roleBridge(f,'a',"const text=p.task.includes('case-two')?'wrong':'correct'");
+  const b=roleBridge(f,'b',"const text='correct'");
+  const registry={schemaVersion:1,allowExport:true,agents:[a,b]};
+  const manifest={schemaVersion:1,caseTimeoutMs:5000,cases:[{id:'one',task:'case-one private prompt',expected:'correct'},{id:'two',task:'case-two private prompt',expected:'correct'}]};
+  const {benchmarkExternalAgents,prepareExternalBenchmark}=await import('../dist/index.js');
+  const plan=prepareExternalBenchmark(registry,manifest,{agentIds:['a','b'],timeoutMs:10000});
+  const result=await benchmarkExternalAgents(registry,manifest,{agentIds:['a','b'],timeoutMs:10000});
+  assert.equal(result.manifestHash,plan.manifestHash);
+  assert.deepEqual(result.metrics.map(m=>[m.agentId,m.planned,m.completed,m.correct,m.exactMatchRate,m.reportedCost]),[['a',2,2,1,.5,null],['b',2,2,2,1,null]]);
+  assert.ok(!JSON.stringify(result).includes('private prompt'));
+  assert.ok(result.results.every(r=>!('text'in r)&&!('expected'in r)));
+  assert.throws(()=>prepareExternalBenchmark(registry,manifest,{agentIds:['a','missing'],timeoutMs:10000}),/trusted registry/);
+  const controller=new AbortController();controller.abort();
+  const stopped=await benchmarkExternalAgents(registry,manifest,{agentIds:['a'],timeoutMs:10000,signal:controller.signal});
+  assert.equal(stopped.cancelled,true);assert.equal(stopped.metrics[0].exactMatchRate,0);assert.ok(stopped.results.every(r=>r.status==='skipped'));
+  const registryPath=join(f.dir,'registry.json'),manifestPath=join(f.dir,'benchmark.json');
+  writeFileSync(registryPath,JSON.stringify(registry));writeFileSync(manifestPath,JSON.stringify(manifest));
+  const cli=fileURLToPath(new URL('../dist/interfaces/cli/main.js',import.meta.url));
+  const flags=['agent-dispatch','--external-registry',registryPath,'--external-agent','a','--external-benchmark',manifestPath,'--run-deadline','10000'];
+  const run=args=>new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,[cli,...args],{cwd:f.dir,stdio:['ignore','pipe','pipe']});
+    let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
+    child.once('error',reject);child.once('close',code=>resolve({code,stdout,stderr}));
+  });
+  const preview=await run([...flags,'--dry-run']);assert.equal(preview.code,0,preview.stderr);assert.equal(JSON.parse(preview.stdout).execution,false);assert.equal(JSON.parse(preview.stdout).attempts,2);
+  const executed=await run(flags);assert.equal(executed.code,0,executed.stderr);assert.equal(JSON.parse(executed.stdout).metrics[0].exactMatchRate,.5);
+});
+
+test('distributed role scheduler overlaps distinct synthetic RDC devices but serializes a shared device',async t=>{
+  const {f,config}=await setup(t);
+  const script=join(f.dir,'rdc-gateway.mjs'),log=join(f.dir,'rdc-role-log.txt');
+  writeFileSync(script,"import {createInterface} from 'node:readline';import {appendFileSync,readFileSync} from 'node:fs';const log="+JSON.stringify(log)+";for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.method==='initialize'){console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2024-11-05'}}));continue;}if(m.method!=='tools/call')continue;const {name,arguments:a}=m.params;let r;if(name==='start_agent_run'){appendFileSync(log,a.deviceId+':'+a.model+':start\\n');r={runId:a.model,agent:a.agent,status:'running',events:[],nextCursor:0,totalEvents:0};}else if(name==='read_agent_stream'){const end=Date.now()+5000;while(!readFileSync(log,'utf8').includes('device-two:second:start')&&Date.now()<end)await new Promise(r=>setTimeout(r,25));await new Promise(r=>setTimeout(r,100));appendFileSync(log,a.deviceId+':'+a.runId+':end\\n');r={runId:a.runId,agent:'codex',status:'completed',events:[{v:1,run_id:a.runId,seq:1,ts:'2026-12-07T10:00:00Z',agent:'codex',event:'text',payload:{text:'Remote review'}}],nextCursor:1,totalEvents:1,hasMore:false,exitCode:0};}else process.exit(3);console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:JSON.stringify(r)}]}}));}");
+  const agents=['first','second','third'].map((id,i)=>({id,kind:'lv24-rdc',transport:'rdc',executable:process.execPath,args:[script],deviceId:i===1?'device-two':'device-one',remoteAgent:'codex',remoteCwd:'C:\\isolated',model:id}));
+  roleConfig(config,agents,agents.map(a=>({agentId:a.id,phases:['expert']})));
+  config.experts=agents.map((a,i)=>({name:['build','plan','explore'][i],model:'external/'+a.id,timeout:20000}));
+  config.retry={...config.retry,maxConcurrency:3};
+  const r=await new Consilium(config).run('synthetic');
+  assert.equal(r.success,true,JSON.stringify(r.experts));
+  assert.ok(r.metadata.modelAttempts.filter(a=>a.runtime==='external-agent').every(a=>a.success&&a.externalReceipt.cleanup==='remote-terminal'));
+  const rows=readFileSync(log,'utf8').trim().split('\n');
+  const firstEnd=rows.indexOf('device-one:first:end');
+  assert.ok(rows.indexOf('device-two:second:start')<firstEnd);
+  assert.ok(rows.indexOf('device-one:third:start')>firstEnd);
+});

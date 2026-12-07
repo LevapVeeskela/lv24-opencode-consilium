@@ -22,4 +22,8 @@ export * from './application/external-worker.js';
 export * from './domain/council/external-review.js';
 export * from './application/external-claim-review.js';
 export * from './domain/council/external-history.js';
+export * from './domain/council/external-roles.js';
+export * from './infrastructure/external-role-history.js';
+export * from './infrastructure/external-selector.js';
+export * from './application/external-benchmark.js';
 export {createRdcStdioTransport,type RdcTransport} from './infrastructure/opencode/relay-stdio.js';

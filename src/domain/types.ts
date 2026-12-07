@@ -8,6 +8,7 @@ import type {LocalResourcePolicy,ResourceAdmission} from './models/local-resourc
 import type { ChangeSetProvenance } from './changeset.js';
 import type { FindingsSummary } from './council/findings.js';
 import type { EvidenceGraph } from './council/evidence-graph.js';
+import type {ExternalRolePolicy,ExternalRoleReceipt} from './council/external-roles.js';
 import type {ExternalReviewPolicy,ExternalReviewReport} from './council/external-review.js';
 import type { SkepticReport } from './council/skeptic.js';
 import type { JudgeReport } from './council/judge.js';
@@ -35,7 +36,8 @@ export type AgentErrorCode =
   | 'RESOURCE_LIMIT'
   | 'RATE_LIMITED'
   | 'COST_LIMIT'
-  | 'DEADLINE';
+  | 'DEADLINE'
+  | 'EXTERNAL_FAILED';
 
 /** Расход токенов и стоимость одного вызова */
 export interface AgentUsage {
@@ -51,6 +53,7 @@ export interface AgentUsage {
 export interface ModelAttempt {
   sequence: number;
   runtime?: RuntimeId;
+  externalReceipt?: ExternalRoleReceipt;
   resourceAdmission?: ResourceAdmission;
   /** Local queue wait, included in durationMs. */
   queueMs?: number;
@@ -71,6 +74,7 @@ export interface ModelAttempt {
  * Результат одного агента
  */
 export interface AgentResult {
+  externalReceipt?: ExternalRoleReceipt;
   resourceAdmission?: ResourceAdmission;
   queueMs?: number;
   dispatchSkipped?: boolean;
@@ -271,6 +275,7 @@ export interface ConsiliumConfig {
   hybridAllowCloud?: boolean;
   /** Opt-in trusted post-chair advisory review of selected evidence claims. */
   externalReviewPolicy?: ExternalReviewPolicy;
+  externalRolePolicy?: ExternalRolePolicy;
   /** Opt-in mixed-text/hybrid failover on verified connection refusal only. */
   localRuntimeFailover?: boolean;
   /** Run-scoped shared local HTTP inference concurrency, 1..8. */
@@ -600,6 +605,7 @@ export interface CLIOptions {
   externalAgents?: string[];
   externalConcurrency?: number;
   externalProbe?: boolean;
+  externalBenchmark?: string;
   externalWorkerThread?: string;
   externalPacket?: string;
   externalRelayAgent?: string;

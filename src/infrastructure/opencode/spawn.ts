@@ -476,6 +476,7 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
 }
 
 export interface ProcessCallOptions {
+  phase?: import('../../domain/types.js').ModelAttempt['phase'];
   agentName: string;
   agentArg?: string;
   model?: string;
