@@ -16,6 +16,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   consilium models --intelligence <benchmark.json> --expert-policy <policy.json> --task-file <file> [--json]
   consilium presets [--json]
   consilium doctor
+  consilium inventory [-c <config>] [--json]
   consilium mcp
   consilium eval [--fixtures <dir>] [--rounds <1|2> | --compare-rounds] [--json]
                  [--fail-under <pct>] [--max-cost <usd>]

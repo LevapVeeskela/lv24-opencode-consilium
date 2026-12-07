@@ -16,6 +16,7 @@ import { commandRun } from './commands/run.js';
 import { commandInit } from './commands/init.js';
 import { commandModels } from './commands/models.js';
 import { commandDoctor } from './commands/doctor.js';
+import {commandInventory} from './commands/inventory.js';
 import { commandMcpInstall } from './commands/mcp-install.js';
 import { commandWatch } from './commands/watch.js';
 import { commandHooks } from './commands/hooks.js';
@@ -69,6 +70,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
         return await commandModels(options);
       case 'doctor':
         return await commandDoctor(options);
+      case 'inventory':
+        return await commandInventory(options);
       case 'mcp': {
         if (options.mcpInstall === true) {
           return await commandMcpInstall(options);

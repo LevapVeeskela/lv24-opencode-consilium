@@ -469,6 +469,7 @@ export interface CLIOptions {
     | 'init'
     | 'models'
     | 'doctor'
+    | 'inventory'
     | 'mcp'
     | 'watch'
     | 'hooks'

@@ -37,7 +37,7 @@ function configuredTextModels(config:ConsiliumConfig):Array<string|undefined>{
 }
 const MAX_BODY=1024*1024;
 type HttpResult={status:number;value:unknown};
-function localJson(port:number,path:'/api/version'|'/api/generate'|'/v1/models'|'/v1/chat/completions',body:unknown,timeoutMs:number,controller:RunController,token?:string):Promise<HttpResult>{
+function localJson(port:number,path:'/api/version'|'/api/generate'|'/api/tags'|'/api/ps'|'/v1/models'|'/v1/chat/completions',body:unknown,timeoutMs:number,controller:RunController,token?:string):Promise<HttpResult>{
   return new Promise((resolve,reject)=>{
     if(controller.isCancelled()){reject(new Error('CANCELLED'));return;}
     const data=body===undefined?undefined:JSON.stringify(body);
@@ -160,6 +160,20 @@ function lmToken():string|undefined {
   const token=process.env.CONSILIUM_LMSTUDIO_TOKEN;
   if(token!==undefined&&(!token||token.length>4096||!/^[\x21-\x7e]+$/.test(token)))throw new Error('Invalid LM Studio authentication token');
   return token;
+}
+/** Inventory-only fixed loopback GETs; no generation, redirects or raw server error bodies. */
+export async function readLocalInventoryEndpoint(endpoint:'ollama-tags'|'ollama-ps'|'lmstudio-models',ports:Pick<ConsiliumConfig,'ollamaPort'|'lmstudioPort'>,controller:RunController):Promise<{status:'ok';value:unknown}|{status:'unavailable'|'timeout'|'invalid'|'unauthorized'|'cancelled'}>{
+  const lm=endpoint==='lmstudio-models';
+  const port=lm?ports.lmstudioPort??1234:ports.ollamaPort??11434;
+  if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid inventory TCP port');
+  try{
+    const r=await localJson(port,lm?'/v1/models':endpoint==='ollama-tags'?'/api/tags':'/api/ps',undefined,2000,controller,lm?lmToken():undefined);
+    if(r.status===401||r.status===403)return {status:'unauthorized'};
+    return r.status===200?{status:'ok',value:r.value}:{status:'invalid'};
+  }catch(e){
+    const reason=e instanceof Error?e.message:'';
+    return {status:controller.isCancelled()?'cancelled':reason==='CONNECTION_REFUSED'?'unavailable':reason==='TIMEOUT'?'timeout':'invalid'};
+  }
 }
 async function invokeLmStudio(options:ProcessCallOptions):Promise<AgentResult>{
   assertTextRuntimeConfig(options.config);

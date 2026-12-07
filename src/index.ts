@@ -12,5 +12,6 @@ export * from './domain/council/deliberation.js';
 export * from './domain/council/budget-reservations.js';
 export * from './domain/models/feedback.js';
 export * from './domain/runtime.js';
+export {inspectLocalInventory} from './infrastructure/inventory.js';
 export * from './domain/changeset.js';
 export * from './application/relay-handoff.js';

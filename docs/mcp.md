@@ -38,6 +38,7 @@ Any MCP client with stdio JSON-RPC 2.0 works. Logs go to **stderr**; stdout carr
 | `consilium_list_agents` | — | Configured experts, models, chair, presets, config path |
 | `consilium_free_models` | `limit`, `available_only`, `refresh`, `local_only`, `probe_local` | Ranked free models table + local provider probe |
 | `consilium_doctor` | — | Environment/config diagnostics |
+| `consilium_inventory` | — | Offline CPU/RAM/NVIDIA and local model inventory (JSON, standard loopback ports) |
 | `consilium_init_free` | `apply`, `force`, `confirm`, `verify` | Proposal (default) or writes `opencode.json` + `consilium.config.json` |
 | `consilium_replay` | `run` (id or `latest`), optional `read_only`, `isolate`, `artifacts`, `output_file`, `max_cost`, `deadline_ms`, `rounds`, `findings`, `session`, `timeout_ms` | Re-run a saved artifact with its task/models/options and stream progress like `consilium_run` |
 | `consilium_list_runs` | `limit` (1–100, default 10) | Saved runs newest first: id, time, task, success, finding counts |

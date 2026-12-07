@@ -93,6 +93,7 @@ Want fewer voices? `-e arch,sec`, `--smart-experts` or a preset (`fast`, `deep`,
 ```bash
 # 1. Check CLI, config, agents and models
 consilium doctor
+consilium inventory --json   # offline CPU/RAM/GPU and local models
 
 # 2. Pick the strongest working free models and write the config
 consilium init --free

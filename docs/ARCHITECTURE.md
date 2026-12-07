@@ -127,13 +127,13 @@ public entries are added there, not by moving implementations back.
 | Surface | Entry | Transport / result |
 |---|---|---|
 | CLI | `bin/cli.js` → `dist/cli.js` | argv + stdin; human text or one JSON document with `-f json` |
-| MCP | `consilium mcp`, `consilium-mcp` | stdio JSON-RPC 2.0; 10 tools, progress via `progressToken` |
+| MCP | `consilium mcp`, `consilium-mcp` | stdio JSON-RPC 2.0; 11 tools, progress via `progressToken` |
 | V2 plugin | `./server` → `dist/plugin.js` | `consilium.run` tool inside the OpenCode V2 TUI (not V1) |
 | GitHub Action | `.github/actions/consilium` | Composite action; one PR comment, SARIF upload, gate exit code |
 | Library | `dist/index.js` | `Consilium`, `runConsilium`, model catalog helpers |
 
 MCP tools: `consilium_run`, `consilium_replay`, `consilium_list_agents`,
-`consilium_free_models`, `consilium_doctor`, `consilium_init_free`, `consilium_list_runs`,
+`consilium_free_models`, `consilium_doctor`, `consilium_inventory`, `consilium_init_free`, `consilium_list_runs`,
 `consilium_get_run`, `consilium_sarif`, `consilium_diff_runs`. Logs go to stderr; stdout carries
 only the protocol. Artifact tools never call a model and are confined to `.consilium/runs` and
 the workspace.

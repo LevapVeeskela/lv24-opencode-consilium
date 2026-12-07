@@ -15,6 +15,7 @@ export const COMMANDS = new Set([
   'init',
   'models',
   'doctor',
+  'inventory',
   'mcp',
   'watch',
   'hooks',
@@ -37,6 +38,7 @@ const COMMANDS_WITH_POSITIONAL_ARGS = new Set(['run', 'watch', 'hooks', 'baselin
 
 /** Команды, распознаваемые только в самом начале argv (не после флагов) */
 const START_ONLY_COMMANDS = new Set([
+  'inventory',
   'baseline',
   'eval',
   'relay-review',

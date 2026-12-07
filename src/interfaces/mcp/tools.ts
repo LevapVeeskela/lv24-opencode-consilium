@@ -11,6 +11,7 @@ export interface McpToolDef {
     type: 'object';
     properties: Record<string, unknown>;
     required: string[];
+    additionalProperties?: boolean;
   };
 }
 
@@ -262,6 +263,11 @@ export const MCP_TOOLS: McpToolDef[] = [
     }
   },
   {
+    name: 'consilium_inventory',
+    description: 'Read-only local host RAM/CPU/NVIDIA GPU telemetry and Ollama/LM Studio model inventory on standard loopback ports. No model execution or cloud queries; returns JSON snapshot.',
+    inputSchema: {type:'object',properties:{},required:[],additionalProperties:false}
+  },
+  {
     name: 'consilium_doctor',
     description: 'Run environment and configuration diagnostics for lv24-opencode-consilium.',
     inputSchema: {
@@ -385,7 +391,8 @@ export function getMcpTools(): McpToolDef[] {
     inputSchema: {
       type: tool.inputSchema.type,
       properties: { ...tool.inputSchema.properties },
-      required: [...tool.inputSchema.required]
+      required: [...tool.inputSchema.required],
+      ...(tool.inputSchema.additionalProperties===undefined?{}:{additionalProperties:tool.inputSchema.additionalProperties})
     }
   }));
 }

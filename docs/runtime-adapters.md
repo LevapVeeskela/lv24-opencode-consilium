@@ -332,3 +332,56 @@ including CLI dispatch, debate, cross-backend model fallback, connection
 refusal before and after preflight, queue cancellation, and fail-closed
 authentication checks. Real inference requires reachable configured services
 and installed models; no automatic downloads or server startup are performed.
+
+## W5: offline hardware and local model inventory
+
+```bash
+consilium inventory --json
+consilium inventory -c ./trusted-config.json --json
+```
+
+The command always returns a versioned JSON snapshot. It does not call a
+model, fetch cloud catalogs, discover agents or start inference services.
+Without explicit `-c`, it uses the standard numeric IPv4 loopback ports,
+even if the current repository contains a configuration. With explicit
+operator-selected config it uses `ollamaPort` and `lmstudioPort` only.
+
+The MCP tool `consilium_inventory` takes no arguments and probes standard
+ports only; it cannot select a URL, executable, path or credentials. The
+library API is `inspectLocalInventory({ollamaPort, lmstudioPort})` (optional
+trusted numeric ports). Only LM Studio requests receive the configured
+`CONSILIUM_LMSTUDIO_TOKEN`. Responses omit credentials and raw error bodies.
+Every endpoint uses bounded GET, a two-second timeout, one MiB response cap
+and no redirect following.
+
+Snapshot fields:
+
+- `hardware.host`: platform, architecture, logical CPUs, available
+  parallelism, total/free host RAM bytes from Node's OS API.
+- `hardware.nvidia`: GPU index, name, total/free/used MiB and utilization
+  percent from fixed system nvidia-smi on Windows, Linux or WSL. Missing
+  executable is not-detected; failed/invalid telemetry is unavailable.
+  GPU utilization may be null. Used plus free can differ from total due to
+  driver-reserved memory. Apple and AMD GPU telemetry is not implemented.
+- `providers.ollama.installed`: /api/tags, model IDs and server-reported
+  disk size bytes when valid.
+- `providers.ollama.loaded`: /api/ps, server-reported loaded size and VRAM
+  bytes when valid. This is not a KV-cache estimate or an allocation.
+- `providers.lmstudio.advertised`: /v1/models, exact model IDs. The endpoint
+  does not establish residency, quantization or actual model executability.
+
+Invalid/unsupported model IDs (including Ollama cloud variants) and duplicate
+IDs are counted as rejected. The output caps each endpoint at 200 distinct
+valid IDs and signals truncation. An empty successful catalog has count 0;
+unavailable or invalid catalogs have count null. Probe states distinguish
+ok, unavailable (connection refused), timeout, invalid, unauthorized when
+HTTP JSON status is 401/403, and cancelled. A failed endpoint is not a
+command failure; inspect the per-endpoint status.
+
+No memory reservation or placement is performed. Host RAM free is OS-reported
+and may differ from reclaimable/available memory. Disk model size is not
+required VRAM. GPU free memory can change between sampling and inference.
+OpenCode provider/catalog discovery remains in the existing models/doctor
+commands, not in this offline inventory. Those catalogs do not prove local
+model residency. Real model inference and hardware-aware admission control
+remain separate acceptance steps.

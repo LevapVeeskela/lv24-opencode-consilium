@@ -132,6 +132,7 @@ Codex 在 `~/.codex/config.toml` 里用同一组 `command`/`args`（`[mcp_server
 | `consilium_list_agents` | 专家、模型、主席、预设、配置路径 |
 | `consilium_free_models` | `limit`、`available_only`、`refresh`、`local_only`、`probe_local` |
 | `consilium_doctor` | 环境/配置诊断 |
+| `consilium_inventory` | 本地 CPU/RAM/NVIDIA 及 Ollama、LM Studio 模型清单（JSON） |
 | `consilium_init_free` | `apply`、`force`、`confirm`、`verify`；默认只给方案 |
 | `consilium_list_runs` | `limit`（1–100，默认 10）→ 已保存运行（新到旧）：id、时间、任务、成功、发现数量 |
 | `consilium_get_run` | `run`（id 或 `latest`，默认 `latest`）→ 完整 `run.json` 的 JSON |

@@ -556,6 +556,7 @@ test('consilium_replay: схема инструмента и полный спи
     'consilium_free_models',
     'consilium_get_run',
     'consilium_init_free',
+    'consilium_inventory',
     'consilium_list_agents',
     'consilium_list_runs',
     'consilium_replay',

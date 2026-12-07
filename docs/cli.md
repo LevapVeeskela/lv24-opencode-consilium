@@ -10,6 +10,7 @@ consilium <task> -                  # read the task from stdin
 consilium init [--free|--local] [--dry-run] [--force] [--no-verify] [--native-v2]
 consilium models [--available] [--verify] [--limit N] [--refresh] [--json]
 consilium doctor
+consilium inventory --json   # offline host and local model inventory
 consilium mcp [--install] [--global]
 consilium watch [--debounce <ms>] [task]
 consilium hooks install|uninstall

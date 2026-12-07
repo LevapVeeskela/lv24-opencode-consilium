@@ -267,6 +267,7 @@ args = ["-y", "lv24-opencode-consilium", "mcp"]
 | `consilium_list_agents` | — | Настроенные эксперты, модели, председатель, пресеты, путь конфига |
 | `consilium_free_models` | `limit`, `available_only`, `refresh`, `local_only`, `probe_local` | Таблица рейтинга бесплатных моделей + проверка локальных провайдеров |
 | `consilium_doctor` | — | Диагностика окружения и конфига |
+| `consilium_inventory` | — | Локальная диагностика CPU/RAM/NVIDIA, каталогов Ollama и LM Studio (JSON) |
 | `consilium_init_free` | `apply`, `force`, `confirm`, `verify` | План (по умолчанию) или запись `opencode.json` + `consilium.config.json` |
 | `consilium_list_runs` | `limit` (1–100, по умолчанию 10) | Сохранённые запуски от новых к старым: id, время, задача, успех, число находок |
 | `consilium_get_run` | `run` (id или `latest`, по умолчанию `latest`) | Полный `run.json` как JSON |
