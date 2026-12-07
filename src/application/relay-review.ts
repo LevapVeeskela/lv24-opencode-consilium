@@ -35,7 +35,7 @@ function sequence(value: unknown): number {
 
 const SENDER = 'local:consilium';
 /** Bound even a transport which ignores the deadline or cancellation signal. */
-async function boundedTransport(transport:RelayTransport,tool:RelayTool,args:Record<string,unknown>,ms:number,signal?:AbortSignal):Promise<unknown>{
+export async function boundedTransport(transport:RelayTransport,tool:RelayTool,args:Record<string,unknown>,ms:number,signal?:AbortSignal):Promise<unknown>{
   if(signal?.aborted)throw new Error('Relay cancelled');
   return new Promise((resolve,reject)=>{
     const callController=new AbortController();

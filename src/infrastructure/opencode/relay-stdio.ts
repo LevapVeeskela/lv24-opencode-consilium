@@ -2,12 +2,16 @@ import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { isRecord } from '../../shared/record.js';
-import type { RelayTransport } from '../../application/relay-review.js';
+import type { RelayTransport,RelayTool } from '../../application/relay-review.js';
+export type RdcTool='start_agent_run'|'read_agent_stream'|'stop_agent_run';
+export type RdcTransport=(tool:RdcTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
+type GatewayTool=RelayTool|RdcTool;
+type GatewayTransport=(tool:GatewayTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
 import { buildSpawnSpec } from './spawn.js';
 import {killProcessTree,killTimers} from './controller.js';
 
 /** Explicitly configured local relay-mcp executable; no gateway credentials. */
-export function createRelayStdioTransport(command: string, args: readonly string[] = []): RelayTransport {
+function createGatewayStdioTransport(command: string, args: readonly string[] = []): GatewayTransport {
   if (!isAbsolute(command) || args.length > 16 || args.some(a=>a.length>4096)) throw new Error('Relay requires an explicit absolute executable path and bounded arguments');
   const spec = buildSpawnSpec(command,[...args]);
   return (tool, input, timeoutMs,signal) => new Promise((resolve,reject)=>{
@@ -67,3 +71,6 @@ export function createRelayStdioTransport(command: string, args: readonly string
     send({jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2024-11-05',capabilities:{},clientInfo:{name:'lv24-opencode-consilium',version:'1'}}});
   });
 }
+
+export function createRelayStdioTransport(command:string,args:readonly string[]=[]):RelayTransport{return createGatewayStdioTransport(command,args);}
+export function createRdcStdioTransport(command:string,args:readonly string[]=[]):RdcTransport{return createGatewayStdioTransport(command,args);}

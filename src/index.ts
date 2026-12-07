@@ -18,3 +18,5 @@ export * from './domain/changeset.js';
 export * from './application/relay-handoff.js';
 export * from './domain/external-agent.js';
 export * from './application/external-dispatch.js';
+export * from './application/external-worker.js';
+export {createRdcStdioTransport,type RdcTransport} from './infrastructure/opencode/relay-stdio.js';

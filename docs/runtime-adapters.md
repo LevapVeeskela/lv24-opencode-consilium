@@ -685,3 +685,130 @@ execution, automatic hybrid expert delegation, authenticated agent
 identity and verified remote cancellation remain separate acceptance
 steps. Tests use actual synthetic subprocesses and a synthetic stdio
 MCP gateway, not live inference or remote agent execution.
+
+## W6: native CLI, RDC executor, one-shot relay worker and parallel batch
+
+The registry additionally supports `transport: "native"` for Codex,
+OpenCode, Claude Code and Gemini, and `transport: "rdc"` for explicitly
+configured LV24-RDC gateways. The first-package stdio and relay contracts
+are preserved.
+
+### Native CLI routes
+
+Example, with illustrative executable paths and model ID:
+
+```json
+{"id":"codex-review","kind":"codex","transport":"native",
+ "executable":"/absolute/path/to/codex","args":[],
+ "model":"your-explicit-model","authEnv":["OPENAI_API_KEY"]}
+```
+
+On Windows use the actual executable, or an absolute Node executable
+plus one absolute .js/.mjs/.cjs entrypoint in args. Shell shims and
+arbitrary additional native flags are rejected. Select credentials
+explicitly via the per-provider authEnv allowlist; values are read only
+from the caller's environment and never included in receipts. A missing
+declared variable blocks launch. Default homes are fresh temporary
+directories, so existing login sessions and user configuration are not
+automatically inherited. Native OpenCode requires provider/model.
+
+Fixed contracts, checked against installed CLI help on Windows:
+- Codex 0.172.0: exec JSONL, read-only sandbox, approval never,
+  ignore-user-config, ignore-rules, ephemeral and explicit model; stdin.
+- OpenCode 2.4.5: standalone archived run, JSON events, general agent,
+  read-only overlay, explicit model and bounded task attachment.
+- Claude Code 2.1.331: print JSON, bare/restricted mode, plan permission,
+  empty tools, strict empty MCP config and no session persistence; stdin.
+- Gemini 0.72.0: JSON headless plan mode, explicit model, stdin and fixed
+  review instruction.
+
+Final responses are parsed from the provider's own output format, with
+bounded capture and nonzero exit rejection. Reported command/tool activity
+in Codex/OpenCode/RDC events and Gemini tool statistics is rejected.
+This is advisory and not an OS sandbox or proof that no tool ran: CLI
+policies, system/managed settings, provider behavior and OS permissions
+remain trust boundaries. Model identity is not authenticated. No
+automatic escalation to workspace-write, YOLO or bypass flags exists.
+
+```bash
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-probe
+```
+
+The explicit probe invokes native CLI --version in the reduced environment
+with no configured authentication variables. Other transports remain
+unverified. A version-reported result does not prove credentials,
+provider connectivity, actual inference or model availability. The
+ordinary registry listing remains non-executing.
+
+### LV24-RDC route
+
+```json
+{"id":"remote-codex","kind":"lv24-rdc","transport":"rdc",
+ "executable":"/absolute/path/to/trusted-rdc-mcp-stdio","args":[],
+ "deviceId":"operator-selected-device","remoteAgent":"codex",
+ "remoteCwd":"/explicit/isolated/review-directory","model":"your-model"}
+```
+
+The operator supplies an authenticated MCP stdio gateway and explicitly
+selects a remote directory; this dispatcher does not create remote
+workspaces or obtain credentials. Remote directory contents and
+permissions remain the operator's responsibility. The supported tools
+are start_agent_run, read_agent_stream and stop_agent_run, with
+permissionMode read_only, no arbitrary environment or extra arguments,
+and minimum deadline 5000 ms. No direct file or command operations are
+requested. The normalized event stream is checked for matching agent/run
+identity, monotonic sequence/cursor, bounded event counts and text.
+Thinking is not requested; known tool activity, diffs and error events
+deny acceptance. Only a terminal completed run with exitCode 0 and
+nonempty text is accepted. Receipt records the remote run ID and
+remote-terminal, remote-stop-confirmed, or unconfirmed cleanup. A lost
+start response leaves uncertain execution; no duplicate dispatch is
+attempted. Stop confirmation is a gateway assertion, not OS attestation.
+
+### Bounded parallel delegation
+
+Repeat --external-agent to send one explicit review task independently
+to up to eight distinct registry routes. --external-concurrency sets
+1..4 simultaneous dispatches (default 2).
+
+```bash
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent codex-review --external-agent remote-codex --external-concurrency 2 --task-file ./review.txt --run-deadline 120000
+```
+
+All routes and consent are checked before dispatch. The shared deadline
+includes queue waiting and aborts active requests; bounded cleanup can
+extend wall time beyond the deadline. Results preserve input order,
+individual receipts, skipped/failed slots and successful count; no
+automatic retries, majority verdict, independent-truth claim or merging
+of advisory answers. --dry-run produces individual packets without
+launching. The library API is dispatchExternalBatch.
+
+### Explicit Agent Bus worker
+
+```bash
+consilium agent-dispatch --external-registry ./trusted-agents.json --external-agent codex-review --external-relay-agent remote-reviewer --external-worker-thread THREAD_ID --external-packet PACKET_SHA256
+```
+
+Select a specific relay route and a non-relay executor in the trusted
+registry, thread ID and packet hash. The one-shot worker reads the bounded
+history of an open two-participant thread, requires exactly one original
+review from local:consilium to the configured reviewer label, verifies
+the canonical packet hash and exact target route, and refuses preexisting
+correlated replies (including invalid or declined ones). It dispatches only
+the selected task and rereads the thread before posting an exact correlated
+response. It does not recursively delegate, scan threads, run as a daemon,
+or close the originator's thread. No atomic server-side claim is available:
+the operator must ensure one worker per request; concurrent workers or
+lost post acknowledgements can cause uncertainty. No automatic retry.
+The library API is runExternalRelayWorker.
+
+### Acceptance boundary
+
+Real native CLI version checks passed on Home; native inference contracts
+were validated with synthetic subprocesses, RDC start/read/stop with
+synthetic transports and stdio MCP gateway, and worker/batch with bounded
+synthetic requests. No real provider model inference, remote RDC model
+run, or live worker against the authenticated gateway was performed in
+this package. Automatic integration of external agents into Hybrid
+Council, independent adjudication, live authentication/health checks and
+external-agent MCP API remain separate tasks.

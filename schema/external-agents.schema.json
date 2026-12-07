@@ -49,7 +49,9 @@
           "transport": {
             "enum": [
               "stdio",
-              "relay"
+              "relay",
+              "native",
+              "rdc"
             ]
           },
           "executable": {
@@ -72,6 +74,45 @@
             "not": {
               "const": "local:consilium"
             }
+          },
+          "model": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+          },
+          "authEnv": {
+            "type": "array",
+            "maxItems": 5,
+            "uniqueItems": true,
+            "items": {
+              "enum": [
+                "OPENAI_API_KEY",
+                "ANTHROPIC_API_KEY",
+                "GEMINI_API_KEY",
+                "GOOGLE_API_KEY",
+                "GOOGLE_GENERATIVE_AI_API_KEY",
+                "OPENROUTER_API_KEY"
+              ]
+            }
+          },
+          "deviceId": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+          },
+          "remoteAgent": {
+            "enum": [
+              "codex",
+              "opencode",
+              "claude",
+              "gemini"
+            ]
+          },
+          "remoteCwd": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "description": "Explicit absolute path on remote device. Remote permission mode is fixed read_only."
           }
         },
         "allOf": [
@@ -92,6 +133,103 @@
               "not": {
                 "required": [
                   "reviewer"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "transport": {
+                  "const": "native"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "model",
+                "authEnv"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "codex",
+                    "opencode",
+                    "claude-code",
+                    "gemini"
+                  ]
+                },
+                "args": {
+                  "maxItems": 1
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "required": [
+                  "authEnv"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "transport": {
+                  "const": "rdc"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "model",
+                "deviceId",
+                "remoteAgent",
+                "remoteCwd"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "lv24-rdc"
+                }
+              }
+            },
+            "else": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "deviceId"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "remoteAgent"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "remoteCwd"
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "transport": {
+                  "enum": [
+                    "stdio",
+                    "relay"
+                  ]
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "model"
                 ]
               }
             }

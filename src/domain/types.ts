@@ -593,6 +593,12 @@ export interface CLIOptions {
   benchmarkAdversarial?: boolean;
   externalRegistry?: string;
   externalAgent?: string;
+  externalAgents?: string[];
+  externalConcurrency?: number;
+  externalProbe?: boolean;
+  externalWorkerThread?: string;
+  externalPacket?: string;
+  externalRelayAgent?: string;
   relayCommand?: string;
   relayArgs?: string[];
   relayReviewer?: string;

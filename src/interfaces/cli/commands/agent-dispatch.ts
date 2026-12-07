@@ -2,7 +2,8 @@ import {readFileSync,statSync} from 'node:fs';
 import {resolve} from 'node:path';
 import type {CLIOptions} from '../../../domain/types.js';
 import {parseExternalRegistry} from '../../../domain/external-agent.js';
-import {dispatchExternalAgent,listExternalAgents,prepareExternalDispatch} from '../../../application/external-dispatch.js';
+import {dispatchExternalAgent,dispatchExternalBatch,listExternalAgents,prepareExternalDispatch,probeExternalAgents,successfulExternalReceipt} from '../../../application/external-dispatch.js';
+import {runExternalRelayWorker} from '../../../application/external-worker.js';
 import {loadConfig} from '../../../infrastructure/config/load.js';
 import {UsageError,EXIT_CODES} from '../args.js';
 
@@ -17,23 +18,44 @@ export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
   if(!options.externalRegistry||options.task)throw new UsageError('agent-dispatch requires an explicit --external-registry and no positional task');
   let registry;
   try{registry=parseExternalRegistry(JSON.parse(readBounded(options.externalRegistry,128*1024)));}catch{throw new UsageError('Invalid external agent registry');}
-  if(options.externalAgent===undefined&&options.taskFile===undefined&&!options.dryRun){
+  const agents=options.externalAgents??(options.externalAgent?[options.externalAgent]:[]);
+  const worker=options.externalWorkerThread!==undefined||options.externalPacket!==undefined||options.externalRelayAgent!==undefined;
+  const concurrency=options.externalConcurrency??2;
+  if(agents.length>8||new Set(agents).size!==agents.length||!Number.isInteger(concurrency)||concurrency<1||concurrency>4)throw new UsageError('Expected up to eight unique agents and concurrency 1..4');
+  if(options.externalProbe&&(agents.length||worker||options.taskFile!==undefined||options.dryRun||options.externalConcurrency!==undefined))throw new UsageError('External probe is a standalone operation');
+  if(!options.externalProbe&&!worker&&!agents.length&&options.taskFile===undefined&&!options.dryRun&&options.externalConcurrency===undefined){
     console.log(JSON.stringify(listExternalAgents(registry),null,2));return EXIT_CODES.success;
   }
-  if(!options.externalAgent||!options.taskFile||options.taskFile==='-')throw new UsageError('External dispatch requires --external-agent and explicit --task-file');
+  if(worker&&(agents.length!==1||!options.externalWorkerThread||!options.externalPacket||!options.externalRelayAgent||options.taskFile!==undefined||options.dryRun||options.externalConcurrency!==undefined))throw new UsageError('Worker requires one executor, relay agent, explicit thread and packet; no task file or dry-run');
+  if(!worker&&!options.externalProbe&&(!agents.length||!options.taskFile||options.taskFile==='-'))throw new UsageError('External dispatch requires --external-agent and explicit --task-file');
   const loaded=loadConfig(options.config,{trustProjectConfig:options.config!==undefined});
   if(loaded.errors?.length)throw new UsageError('Invalid project configuration');
-  if(options.localOnly||options.local||loaded.config.localOnly)throw new UsageError('localOnly forbids external agent export');
-  if(options.maxCost!==undefined||loaded.config.maxCost!==undefined||loaded.config.budgetPolicy!==undefined)throw new UsageError('External agent cost telemetry is unavailable');
-  const task=readBounded(options.taskFile,32768),timeoutMs=options.runDeadlineMs??120000;
+  if(!options.externalProbe&&(options.localOnly||options.local||loaded.config.localOnly))throw new UsageError('localOnly forbids external agent export');
+  if(!options.externalProbe&&(options.maxCost!==undefined||options.budgetPolicy!==undefined||loaded.config.maxCost!==undefined||loaded.config.budgetPolicy!==undefined))throw new UsageError('External agent cost telemetry is unavailable');
+  const timeoutMs=options.runDeadlineMs??120000;
   const controller=new AbortController();
   const cancel=()=>controller.abort();
-  const input={agentId:options.externalAgent,task,timeoutMs,signal:controller.signal};
   try{
-    if(options.dryRun){console.log(JSON.stringify({network:false,execution:false,packet:prepareExternalDispatch(registry,input).packet},null,2));return EXIT_CODES.success;}
+    if(!options.externalProbe&&!worker&&options.dryRun){
+      const task=readBounded(options.taskFile!,32768);
+      const packets=agents.map(agentId=>prepareExternalDispatch(registry,{agentId,task,timeoutMs}).packet);
+      console.log(JSON.stringify({network:false,execution:false,...(packets.length===1?{packet:packets[0]}:{packets})},null,2));return EXIT_CODES.success;
+    }
     process.once('SIGINT',cancel);process.once('SIGTERM',cancel);
-    const result=await dispatchExternalAgent(registry,input);
+    if(options.externalProbe){
+      const result=await probeExternalAgents(registry,controller.signal);console.log(JSON.stringify(result,null,2));return result.cancelled?EXIT_CODES.runFailed:EXIT_CODES.success;
+    }
+    if(worker){
+      const result=await runExternalRelayWorker(registry,{relayAgentId:options.externalRelayAgent!,executorId:agents[0],threadId:options.externalWorkerThread!,packetId:options.externalPacket!,timeoutMs,signal:controller.signal});
+      console.log(JSON.stringify(result,null,2));return ['posted','already-replied'].includes(result.status)?EXIT_CODES.success:EXIT_CODES.runFailed;
+    }
+    const task=readBounded(options.taskFile!,32768);
+    if(agents.length>1){
+      const result=await dispatchExternalBatch(registry,{agentIds:agents,task,timeoutMs,concurrency,signal:controller.signal});
+      console.log(JSON.stringify(result,null,2));return result.successful===result.total?EXIT_CODES.success:EXIT_CODES.runFailed;
+    }
+    const result=await dispatchExternalAgent(registry,{agentId:agents[0],task,timeoutMs,signal:controller.signal});
     console.log(JSON.stringify(result,null,2));
-    return result.status==='completed'&&['exited','thread-closed'].includes(result.cleanup)?EXIT_CODES.success:EXIT_CODES.runFailed;
+    return successfulExternalReceipt(result)?EXIT_CODES.success:EXIT_CODES.runFailed;
   }finally{process.removeListener('SIGINT',cancel);process.removeListener('SIGTERM',cancel);}
 }

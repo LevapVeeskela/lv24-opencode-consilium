@@ -132,7 +132,8 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
   OpenCode and direct local routes under a read-only policy and opt-in cloud permission.
   See [runtime adapters](docs/runtime-adapters.md).
 - **External agent dispatcher:** explicit trusted registry, bounded advisory review
-  packets over stdio or Agent Bus; see [dispatcher contract](docs/runtime-adapters.md#w6-external-agent-dispatcher-first-package).
+  packets over stdio, native CLI, Agent Bus or LV24-RDC; includes bounded parallel
+  dispatch and a one-shot relay worker. See [dispatcher contract](docs/runtime-adapters.md#w6-native-cli-rdc-executor-one-shot-relay-worker-and-parallel-batch).
 - **State is files:** `.consilium/runs/<id>/run.json`, `report.md`, `experts/<agent>.md`;
   artifacts are written atomically and `run.json` goes last.
 - **Safe by default:** project config is untrusted, read-only denies writes/shell/MCP tools,
