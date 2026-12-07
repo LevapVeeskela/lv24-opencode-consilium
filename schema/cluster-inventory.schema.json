@@ -1,0 +1,125 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Explicit cluster inventory input",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clusterInventory": {
+          "$ref": "cluster-resources.schema.json#/definitions/inventory"
+        }
+      },
+      "required": [
+        "clusterInventory"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "clusterPlanning": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "resources": {
+              "$ref": "cluster-resources.schema.json"
+            },
+            "registry": {
+              "$ref": "external-agents.schema.json"
+            },
+            "workload": {
+              "enum": [
+                "coding",
+                "review",
+                "reasoning",
+                "writing",
+                "translation",
+                "rag",
+                "agent"
+              ]
+            },
+            "complexity": {
+              "enum": [
+                1,
+                2,
+                3
+              ]
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "agentId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+                  },
+                  "workloads": {
+                    "type": "array",
+                    "items": {
+                      "enum": [
+                        "coding",
+                        "review",
+                        "reasoning",
+                        "writing",
+                        "translation",
+                        "rag",
+                        "agent"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 7,
+                    "uniqueItems": true
+                  },
+                  "maxComplexity": {
+                    "enum": [
+                      1,
+                      2,
+                      3
+                    ]
+                  }
+                },
+                "required": [
+                  "agentId",
+                  "workloads",
+                  "maxComplexity"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "quality": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "manifestHash": {
+                  "type": "string",
+                  "pattern": "^[a-f0-9]{64}$"
+                },
+                "report": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "manifestHash",
+                "report"
+              ]
+            }
+          },
+          "required": [
+            "resources",
+            "registry",
+            "workload",
+            "complexity",
+            "candidates"
+          ]
+        }
+      },
+      "required": [
+        "clusterPlanning"
+      ]
+    }
+  ]
+}

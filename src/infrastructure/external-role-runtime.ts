@@ -4,8 +4,12 @@ import type {RunController} from './opencode/controller.js';
 import type {AgentResult} from '../domain/types.js';
 import {assertExternalRoleConfig,resolveExternalRole,type ExternalRoleReceipt} from '../domain/council/external-roles.js';
 import {externalRouteKey} from '../domain/council/external-review.js';
-import {dispatchExternalAgent,successfulExternalReceipt} from '../application/external-dispatch.js';
+import {dispatchExternalAgent,prepareExternalDispatch,successfulExternalReceipt} from '../application/external-dispatch.js';
 import {recordExternalRoleReceipt} from './external-role-history.js';
+import {acquireDeviceLease} from './device-lease.js';
+import {inspectCluster} from './cluster-inventory.js';
+import {clusterAdmission} from '../domain/models/cluster-resources.js';
+import type {ResourceAdmission} from '../domain/models/local-resources.js';
 
 type Queue={policy:string;active:number;waiting:symbol[];devices:Map<string,number>;uncertain:Set<string>};
 const queues=new WeakMap<RunController,Queue>();
@@ -37,24 +41,58 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
       await new Promise<void>(resolve=>setTimeout(resolve,Math.min(20,Math.max(1,remaining()))));
     }
     if(remaining()<min)return skipped('TIMEOUT','External role deadline reached before dispatch');
-    const queueMs=Math.round(performance.now()-started);
+    let queueMs=Math.round(performance.now()-started);
     const signal=new AbortController();
     const watch=setInterval(()=>{if(options.controller.isCancelled())signal.abort();},20);
     if(options.controller.isCancelled())signal.abort();
+    let lease:Awaited<ReturnType<typeof acquireDeviceLease>>,admission:ResourceAdmission|undefined,receipt:ExternalRoleReceipt|undefined;
+    let releaseAllowed=true;
     try{
+      if(policy.clusterResources){
+        const resources=policy.clusterResources;
+        const budget=remaining()-min;
+        if(budget<1)return skipped('TIMEOUT','No time for cluster resource admission');
+        lease=await acquireDeviceLease(resources.leaseDir,agent.deviceId!,{timeoutMs:budget,signal:signal.signal});
+        if(!lease)return skipped(signal.signal.aborted?'CANCELLED':'TIMEOUT','Cluster device lease unavailable');
+        if(signal.signal.aborted)return skipped('CANCELLED','Cancelled before cluster inventory');
+        const time=remaining()-min;
+        if(time<1)return skipped('TIMEOUT','No time for cluster inventory');
+        const inventory=await inspectCluster(resources.inventory,{deviceId:agent.deviceId,timeoutMs:Math.min(time,15000),signal:signal.signal});
+        const observed=inventory.observations[0];
+        const d=resources.devices.find(d=>d.deviceId===agent.deviceId)!;
+        const profile=resources.profiles.find(p=>p.agentId===agent.id)!;
+        admission=clusterAdmission(d,profile,observed.status==='ok'?observed.snapshot:undefined);
+        if(signal.signal.aborted)return skipped('CANCELLED','Cancelled during cluster inventory');
+        if(remaining()<min)return skipped('TIMEOUT','Cluster inventory consumed remaining deadline');
+        if(admission.decision!=='admitted')return {...skipped('RESOURCE_LIMIT','Cluster admission: '+admission.decision),resourceAdmission:admission};
+        queueMs=Math.round(performance.now()-started);
+        // Validate packet before marking a possible remote dispatch. A rejected packet cannot orphan a run.
+        prepareExternalDispatch(policy.registry,{agentId:agent.id,task:options.prompt,timeoutMs:remaining()});
+        if(signal.signal.aborted)return skipped('CANCELLED','Cancelled before remote dispatch');
+        if(remaining()<min)return skipped('TIMEOUT','No time after packet validation');
+        releaseAllowed=false;
+      }
       const r=await dispatchExternalAgent(policy.registry,{agentId:agent.id,task:options.prompt,timeoutMs:remaining(),signal:signal.signal});
       if(!['exited','thread-closed','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup))queue.uncertain.add(device);
       // A relay thread closure is not evidence that a timed-out/cancelled remote execution stopped.
       if(agent.transport==='relay'&&r.status!=='completed'&&r.status!=='declined')queue.uncertain.add(device);
       const success=successfulExternalReceipt(r)&&!options.controller.isCancelled();
-      const receipt:ExternalRoleReceipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true};
+      releaseAllowed=['exited','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup);
+      receipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true};
       if(policy.historyDir&&r.cleanup!=='not-started'&&r.status!=='cancelled')receipt.historyRecorded=recordExternalRoleReceipt(policy.historyDir,receipt,success);
-      return {...base,queueMs,externalReceipt:receipt,text:success?r.text??'':'',success,...(success?{}:{errorCode:options.controller.isCancelled()?'CANCELLED' as const:'EXTERNAL_FAILED' as const,errorMessage:'External role did not complete with confirmed transport receipt'})};
+      return {...base,queueMs,...(admission?{resourceAdmission:admission}:{}),externalReceipt:receipt,text:success?r.text??'':'',success,...(success?{}:{errorCode:options.controller.isCancelled()?'CANCELLED' as const:'EXTERNAL_FAILED' as const,errorMessage:'External role did not complete with confirmed transport receipt'})};
     }catch{
       // Preparation errors and lost acknowledgments are never retried. Conservatively block this group.
       queue.uncertain.add(device);
       return {...base,queueMs,text:'',success:false,errorCode:'EXTERNAL_FAILED',errorMessage:'External role dispatch failed or exceeded packet limits'};
-    }finally{clearInterval(watch);}
+    }finally{
+      clearInterval(watch);
+      if(lease){
+        const released=releaseAllowed&&lease.release();
+        if(!released)queue.uncertain.add(device);
+        if(receipt)receipt.leaseStatus=released?'released':releaseAllowed?'release-unconfirmed':'retained';
+      }
+    }
   }finally{
     if(acquired){queue.active--;queue.devices.set(device,(queue.devices.get(device)??1)-1);}
     else{const i=queue.waiting.indexOf(ticket);if(i>=0)queue.waiting.splice(i,1);}

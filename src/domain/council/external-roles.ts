@@ -3,6 +3,7 @@ import {isAbsolute} from 'node:path';
 import {isRecord} from '../../shared/record.js';
 import {parseExternalRegistry,type ExternalRegistry,type ExternalAgent} from '../external-agent.js';
 import type {ConsiliumConfig,ModelAttempt} from '../types.js';
+import {parseClusterResources,type ClusterResourcePolicy} from '../models/cluster-resources.js';
 export const EXTERNAL_PHASES=['expert','debate','skeptic','chair','judge','revision'] as const;
 export type ExternalPhase=typeof EXTERNAL_PHASES[number];
 export interface ExternalRolePolicy {
@@ -12,17 +13,19 @@ export interface ExternalRolePolicy {
   concurrency:number;
   perDeviceConcurrency:number;
   historyDir?:string;
+  clusterResources?:ClusterResourcePolicy;
   adaptiveRoutes?:{primary:string;candidates:string[]}[];
 }
 export interface ExternalRoleReceipt {
   agentId:string;routeKey:string;phase:ExternalPhase;status:string;cleanup:string;
   durationMs:number;requestId?:string;packetId?:string;remoteRunId?:string;
   identity:string;advisory:true;historyRecorded?:boolean;
+  leaseStatus?:'released'|'retained'|'release-unconfirmed';
 }
 export const isExternalModel=(v:unknown):v is string=>typeof v==='string'&&/^external\/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v);
 const integer=(v:unknown,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=max;
 export function parseExternalRolePolicy(v:unknown):ExternalRolePolicy{
-  if(!isRecord(v)||Object.keys(v).some(k=>!['registry','allowFullPrompt','roles','concurrency','perDeviceConcurrency','historyDir','adaptiveRoutes'].includes(k))||v.allowFullPrompt!==true||!Array.isArray(v.roles)||v.roles.length<1||v.roles.length>32||!integer(v.concurrency,4)||!integer(v.perDeviceConcurrency,4)||v.perDeviceConcurrency>v.concurrency||(v.historyDir!==undefined&&(typeof v.historyDir!=='string'||!isAbsolute(v.historyDir)||v.historyDir.length>4096||/[\x00-\x1f]/.test(v.historyDir))))throw new Error('Invalid externalRolePolicy: explicit full prompt consent and bounded slots required');
+  if(!isRecord(v)||Object.keys(v).some(k=>!['registry','allowFullPrompt','roles','concurrency','perDeviceConcurrency','historyDir','adaptiveRoutes','clusterResources'].includes(k))||v.allowFullPrompt!==true||!Array.isArray(v.roles)||v.roles.length<1||v.roles.length>32||!integer(v.concurrency,4)||!integer(v.perDeviceConcurrency,4)||v.perDeviceConcurrency>v.concurrency||(v.historyDir!==undefined&&(typeof v.historyDir!=='string'||!isAbsolute(v.historyDir)||v.historyDir.length>4096||/[\x00-\x1f]/.test(v.historyDir))))throw new Error('Invalid externalRolePolicy: explicit full prompt consent and bounded slots required');
   const registry=parseExternalRegistry(v.registry);
   if(!registry.allowExport)throw new Error('externalRolePolicy registry forbids export');
   const seen=new Set<string>();
@@ -42,7 +45,18 @@ export function parseExternalRolePolicy(v:unknown):ExternalRolePolicy{
       return {primary:g.primary,candidates:[...g.candidates] as string[]};
     });
   }
-  return {registry,allowFullPrompt:true,roles,concurrency:v.concurrency,perDeviceConcurrency:v.perDeviceConcurrency,...(v.historyDir===undefined?{}:{historyDir:v.historyDir}),...(adaptiveRoutes?{adaptiveRoutes}:{})};
+  const clusterResources=v.clusterResources===undefined?undefined:parseClusterResources(v.clusterResources);
+  if(clusterResources){
+    if(v.perDeviceConcurrency!==1)throw new Error('Cluster resources require one device-wide lease slot');
+    const gateway=clusterResources.inventory.gateway;
+    for(const role of roles){
+      const a=registry.agents.find(a=>a.id===role.agentId)!;
+      const d=clusterResources.devices.find(d=>d.deviceId===a.deviceId),p=clusterResources.profiles.find(p=>p.agentId===a.id);
+      if(a.transport!=='rdc'||a.executable!==gateway.executable||JSON.stringify(a.args)!==JSON.stringify(gateway.args)||!d||!p||p.vramMiB>d.budget.vramMiB||p.ramMiB>d.budget.ramMiB)throw new Error('Cluster resource roles require matching RDC gateway, device and bounded profile');
+    }
+    if(clusterResources.profiles.some(p=>!seen.has(p.agentId)))throw new Error('Cluster resource profile has no authorized role');
+  }
+  return {registry,allowFullPrompt:true,roles,concurrency:v.concurrency,perDeviceConcurrency:v.perDeviceConcurrency,...(v.historyDir===undefined?{}:{historyDir:v.historyDir}),...(adaptiveRoutes?{adaptiveRoutes}:{}),...(clusterResources?{clusterResources}:{})};
 }
 export function resolveExternalRole(policy:ExternalRolePolicy,model:unknown,phase:ModelAttempt['phase']):ExternalAgent{
   if(!isExternalModel(model))throw new Error('External role requires external/agent-id');

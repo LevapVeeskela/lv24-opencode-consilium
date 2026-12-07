@@ -1,0 +1,15 @@
+{
+  "clusterInventory": {
+    "gateway": {
+      "executable": "/absolute/path/to/trusted-rdc-gateway",
+      "args": []
+    },
+    "targets": [
+      {
+        "deviceId": "operator-selected-device",
+        "nodePath": "/usr/bin/node",
+        "cliPath": "/opt/consilium/dist/interfaces/cli/main.js"
+      }
+    ]
+  }
+}

@@ -560,7 +560,7 @@ metadata.costTelemetry is missing (complete cost unavailable).
 
 Artifacts record metadata.runtime = hybrid, hybridRouting (the explicit
 route table, cloud permission, fallback boundary), and the actual physical
-runtime on every model attempt, including OpenCode. Hybrid replay and
+runtime on every model attempt, including OpenCode. At W5, hybrid replay and
 fixed-topology eval remain disabled pending dedicated replay policy and
 multi-runtime benchmark support. Auto-discovered hybrid project config is
 blocked rather than silently downgraded to OpenCode. Existing MCP run
@@ -1002,8 +1002,8 @@ the normal council pipeline and its existing structured findings/judge
 validators; the transport does not establish truth or model identity.
 Run metadata includes selected routes and per-attempt externalReceipt
 (agent ID, phase, route fingerprint, request/packet ID, remote run ID,
-duration, status and cleanup). Total cost remains unknown. Hybrid replay
-and fixed-topology evaluation remain disabled.
+duration, status and cleanup). Total cost remains unknown. External-role
+hybrid replay and fixed-topology hybrid evaluation remain disabled.
 
 ### Distributed slot admission
 
@@ -1089,3 +1089,124 @@ devices and the benchmark CLI were verified using real synthetic
 subprocesses/loopback gateways. Native provider inference, authenticated
 multi-host execution, GPU memory distribution and representative
 quality/cost benchmarks still require explicit live validation.
+
+## W7: cluster inventory, device leases and resource-aware planning
+
+### Explicit distributed hardware discovery
+
+The inventory command still performs local loopback discovery by default.
+An explicitly selected JSON file may instead contain clusterInventory
+(see examples/cluster-inventory.json and schema/cluster-inventory.schema.json):
+
+```bash
+consilium inventory -c ./trusted-cluster.json --json
+```
+
+The operator supplies the absolute trusted RDC MCP stdio gateway executable
+and arguments, and up to 16 exact device IDs with absolute paths to Node
+and the already installed Consilium CLI entrypoint on each target.
+The gateway list_devices response determines whether each configured
+device is online, offline or not listed. Only configured online targets
+receive a fixed execute_command: node <cliPath> inventory --json,
+shell false. There is no remote install, arbitrary prompt-supplied command,
+service start or model generation. The discovery deadline is bounded;
+invalid, truncated, timed out and unavailable responses are not capacity.
+
+The validated projection retains CPU, RAM, NVIDIA GPU and exact Ollama
+installed/loaded model IDs, along with LM Studio advertised IDs.
+Unknown catalogs are distinct from known empty catalogs. LM Studio
+advertisement does not demonstrate residency. Snapshot receipt time is
+local coordinator time; this is trusted gateway/device telemetry, not
+cryptographic attestation or a guarantee of inference readiness. NVIDIA
+only; AMD/Apple GPU allocation is not inferred.
+
+### Conservative cross-process device resource admission
+
+Optional externalRolePolicy.clusterResources is a trusted nested policy.
+See schema/cluster-resources.schema.json. It requires perDeviceConcurrency
+1, matching RDC gateway and device descriptors for every authorized
+external role, and explicit per-agent worst-case RAM/VRAM profiles. It
+rejects relay/native/stdio routes within that policy rather than guessing
+their execution resources. For each device provide gpuIndex, budget and
+reserve in MiB; positive RAM budget and RAM profile are required.
+A RAM-only policy uses zero VRAM budget/profile/reserve; it does not
+enforce CPU placement.
+
+The coordinator acquires an exclusive device lease in an existing
+operator-owned absolute leaseDir before contacting the target. Then it
+samples hardware and admits only if the entire profile fits both the
+static budget and fresh free memory minus the reserve. Missing required
+GPU telemetry and insufficient memory deny dispatch with RESOURCE_LIMIT.
+Queue and lease waiting and sampling consume the attempt timeout.
+Different devices may execute concurrently; each leased device is
+serialized across cooperating processes sharing the same directory and
+device ID namespace. No weights or KV cache discount for reported
+residency. Local direct inference and uncoordinated workloads are outside
+the lease protocol; this is not physical memory reservation.
+
+The file is created exclusively and ownership checked on release.
+Confirmed terminal completion/stop or known not-started releases it.
+After ambiguous dispatch/cleanup or a crashed coordinator, the lease
+has no automatic expiry: verify actual remote inactivity before manually
+removing a stale .lease file. Do not remove live leases. Use a private
+directory with reliable exclusive-create semantics and identical trusted
+gateway/device namespace across coordinators; no distributed consensus
+or cross-filesystem guarantees are provided. Receipt leaseStatus reports
+released, retained or release-unconfirmed for dispatched calls.
+
+### Task-aware, non-executing recommendation
+
+An explicit inventory JSON file can alternatively contain clusterPlanning,
+with resources, registry, workload, complexity (1..3) and candidates.
+Each candidate declares agentId, workloads and maxComplexity. Seven workload
+labels are supported: coding, review, reasoning, writing, translation,
+rag and agent. These are operator declarations, not inferred capability.
+The same route/device/profile validation applies, even when registry
+allowExport is false (planning sends no task to a model).
+
+The planner filters unsuitable and memory-ineligible routes; observations
+older than 30 seconds or missing are not eligible. It uses exact reported
+Ollama residency as a tie-break only for matching remote OpenCode models,
+never subtracting resident memory from the profile. Otherwise compare
+memory headroom and deterministic ID. LM Studio residency remains unknown.
+
+Optional quality contains manifestHash and the prior external benchmark
+report. Matching manifest and route fingerprints, unique case IDs,
+at least five observations for each eligible route and identical case
+sets are required for quality comparison. Compare 95% Wilson lower bounds
+of exact-match outcomes, including failed/skipped cases, before residency
+and headroom. This is a narrow operator-supplied, unverified benchmark
+signal, not general intelligence, quality calibration or independence.
+Incomparable evidence does not affect ranking. Recommendations do not
+acquire leases, rewrite role routes, load/evict models or export prompts.
+inspectAndPlanCluster and recommendClusterRoutes are library entrypoints.
+
+### Restricted hybrid replay
+
+New successful fixed-topology, local-only hybrid runs can record
+metadata.hybridReplay with a SHA-256 comparison fingerprint. Replay
+requires the currently supplied trusted configuration to match, including
+exact routes and roles, cwd, OpenCode paths, loopback ports, memory policy,
+rounds, prompt settings and timeouts. Every expected phase must have one
+successful first attempt with matching requested and reported model IDs.
+The artifact must also match configured expert/chair identities.
+No route, endpoint, credential, executable, session or export permission
+is restored from the artifact. The current local-only execution checks
+still apply. The fingerprint is not a signature, proof of unchanged model
+weights, provider binaries, repository contents or system configuration.
+
+Only the fixed local topology is supported: no fallback, smart experts,
+adaptive deliberation, plugins, custom function prompts, skeptic/judge,
+revision, external routes or external review. Imported changeset replay
+and explicit expert subselection are blocked in this restricted mode.
+Older artifacts without the new matching receipt are refused. Cloud
+hybrid replay and fixed-topology hybrid eval remain disabled.
+
+### Acceptance boundary
+
+Real Home inventory was checked with the existing local CLI. Cluster
+gateway protocol, leases (including independent coordinator subprocesses),
+resource denial and uncertain-start retention, workload recommendation
+and saved-artifact local hybrid replay are covered by synthetic tests.
+No real multi-host model inference, residency control, GPU reservation
+or provider-cost benchmark is claimed.

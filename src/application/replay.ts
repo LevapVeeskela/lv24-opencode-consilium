@@ -8,6 +8,10 @@ import type { ArtifactRun } from '../domain/artifacts/artifacts.js';
 import { planReplay } from '../domain/artifacts/replay.js';
 import type { ReplayPlan } from '../domain/artifacts/replay.js';
 import { resolveRuntime, resolveTextBackend } from '../domain/runtime.js';
+import {localHybridReplayFingerprint,localHybridAttemptsMatch} from './hybrid-replay.js';
+import {assertTextRuntimeConfig} from '../infrastructure/runtime.js';
+import {parseHybridRoutes} from '../infrastructure/hybrid-routing.js';
+import {isRecord} from '../shared/record.js';
 
 /** Опции применения плана повтора */
 export interface ReplayConfigOptions {
@@ -43,7 +47,19 @@ export function applyReplayPlan(
   // Artifacts never select an executable backend or endpoint; require the operator's current config to match.
   if(resolveRuntime(artifact.metadata?.runtime)!==resolveRuntime(config.runtime))throw new Error('Replay runtime mismatch: explicitly configure the original runtime before replay');
   if(config.externalReviewPolicy!==undefined||artifact.metadata?.externalReview!==undefined)throw new Error('External review replay is disabled; explicitly start a new trusted run');
-  if(config.runtime==='hybrid')throw new Error('Hybrid replay is disabled until artifacts attest the explicit route policy; run with trusted config instead');
+  if(config.runtime==='hybrid'){
+    const fingerprint=localHybridReplayFingerprint(config),record=artifact.metadata?.hybridReplay;
+    if(!fingerprint||!isRecord(record)||record.schemaVersion!==1||record.scope!=='local-fixed-topology'||record.fingerprint!==fingerprint||artifact.success!==true||artifact.metadata?.localOnly!==true||artifact.metadata?.externalRoleRouting!==undefined||artifact.metadata?.changeSet!==undefined||artifact.metadata?.session!==undefined||options.experts!==undefined||!localHybridAttemptsMatch(config,artifact.metadata?.modelAttempts))throw new Error('Hybrid replay is disabled for this artifact or configuration; requires matching local-only fixed topology and complete recorded attempts');
+    const recordedRouting=artifact.metadata?.hybridRouting;
+    if(!isRecord(recordedRouting)||recordedRouting.allowCloud!==false||recordedRouting.fallbackBoundary!=='same-trust-class'||JSON.stringify(parseHybridRoutes(recordedRouting.routes))!==JSON.stringify(parseHybridRoutes(config.hybridRoutes)))throw new Error('Hybrid replay artifact route table mismatch');
+    const plan=planReplay(artifact,{chairAgent:config.chair.agent,artifacts:options.artifacts});
+    const expected=config.experts.filter(e=>e.enabled!==false);
+    if(!plan.task.trim()||plan.experts.length!==expected.length||plan.experts.some((e,i)=>e.name!==expected[i].name||e.model!==expected[i].model)||plan.chair.agent!==config.chair.agent||plan.chair.model!==config.chair.model||(options.chairAgent!==undefined&&options.chairAgent!==config.chair.agent)||plan.options.session!==undefined||plan.options.fallbackModels?.length)throw new Error('Hybrid replay artifact does not match configured roles');
+    assertTextRuntimeConfig(config);
+    // Never reconstruct routing or execution policy from artifact fields.
+    if(plan.options.artifacts!==undefined)config.artifacts=plan.options.artifacts;
+    return {plan,missing:[],emptySelection:false};
+  }
   const changeSet=artifact.metadata?.changeSet;
   if(changeSet!==undefined&&(!changeSet||typeof changeSet!=='object'||!('source' in changeSet)||changeSet.source!=='git'))throw new Error('Imported change-set replay requires re-importing the original review input');
   const plan = planReplay(artifact, {

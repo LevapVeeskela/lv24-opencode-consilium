@@ -54,6 +54,7 @@ import { collectFindings } from './findings.js';
 import { buildEvidenceGraph } from '../domain/council/evidence-graph.js';
 import {parseExternalReviewPolicy,emptyExternalReview,type ExternalReviewReport} from '../domain/council/external-review.js';
 import {reviewExternalClaims} from './external-claim-review.js';
+import {localHybridReplayFingerprint,localHybridAttemptsMatch} from './hybrid-replay.js';
 import {assertExternalRoleConfig,isExternalModel,resolveExternalRole} from '../domain/council/external-roles.js';
 import {createExternalSelector,type ExternalSelection} from '../infrastructure/external-selector.js';
 import { assessDeliberation, compareDeliberation, optionalPhaseBlock, type DeliberationReport } from '../domain/council/deliberation.js';
@@ -492,9 +493,11 @@ export class Consilium {
         return {budgetReservations: reservations.report()};
       };
       const modelAttempts: ModelAttempt[] = [];
-      const hybridMetadata=()=>runtime.id==='hybrid'?{hybridRouting:{routes:structuredClone(runConfig.hybridRoutes),allowCloud:runConfig.hybridAllowCloud===true,fallbackBoundary:'same-trust-class'}}:{};
+      const replayConfig={...runConfig,experts:councilExperts,rounds,findings:findingsEnabled,consensus:consensusEnabled,smartExperts:smartEnabled,adaptiveDeliberation:adaptive,skepticModel,judgeModel,revisionRounds,deadlineMs,runDeadlineMs};
+      const replayFingerprint=runtime.id==='hybrid'&&options.experts===undefined&&options.preset===undefined&&!this.plugins.length?localHybridReplayFingerprint(replayConfig):undefined;
+      const hybridMetadata=()=>runtime.id==='hybrid'?{hybridRouting:{routes:structuredClone(runConfig.hybridRoutes),allowCloud:runConfig.hybridAllowCloud===true,fallbackBoundary:'same-trust-class'},hybridReplay:replayFingerprint&&localHybridAttemptsMatch(replayConfig,modelAttempts)?{schemaVersion:1,fingerprint:replayFingerprint,scope:'local-fixed-topology'}:null}:{};
       let externalReview:ExternalReviewReport|undefined=externalPolicy?emptyExternalReview(undefined,'not-reached'):undefined;
-      const externalMetadata=()=>({...externalReview?{externalReview}:{},...rolePolicy?{externalRoleRouting:{advisory:true,allowFullPrompt:true,concurrency:rolePolicy.concurrency,perDeviceConcurrency:rolePolicy.perDeviceConcurrency,historyEnabled:rolePolicy.historyDir!==undefined,roles:rolePolicy.roles,selections:externalSelections}}:{}});
+      const externalMetadata=()=>({...externalReview?{externalReview}:{},...rolePolicy?{externalRoleRouting:{advisory:true,allowFullPrompt:true,concurrency:rolePolicy.concurrency,perDeviceConcurrency:rolePolicy.perDeviceConcurrency,historyEnabled:rolePolicy.historyDir!==undefined,clusterResourceAdmission:rolePolicy.clusterResources!==undefined,roles:rolePolicy.roles,selections:externalSelections}}:{}});
       const markHybridCost=(result:ConsiliumResult)=>{
         if(runtime.id!=='hybrid'&&!externalPolicy)return;
         if(result.usage)delete result.usage.cost;

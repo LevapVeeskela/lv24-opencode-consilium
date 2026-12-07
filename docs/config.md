@@ -26,7 +26,7 @@ Config discovery in the current directory: `consilium.config.json`, `consilium.j
 | `chair.model` | — | Chair model override |
 | `runtime` | `opencode` | Explicit trusted config: `opencode`, `ollama-text`, `lmstudio-text`, `mixed-text`, or `hybrid`; [runtime restrictions and examples](runtime-adapters.md) |
 | `hybridRoutes` | unset | Hybrid only: exact model ID to physical runtime mapping, explicit trusted config |
-| `externalRolePolicy` | unset | Trusted hybrid-only full role prompt export, per-phase permissions, run-scoped distributed slots and optional persistent receipt-based selection. See [external roles](runtime-adapters.md#w6-explicit-external-role-routing-and-distributed-slots). |
+| `externalRolePolicy` | unset | Trusted hybrid-only full role prompt export, per-phase permissions, run-scoped distributed slots and optional persistent receipt-based selection. Optional `clusterResources` adds RDC-only memory admission and cross-process device leases. See [external roles](runtime-adapters.md#w6-explicit-external-role-routing-and-distributed-slots) and [W7](runtime-adapters.md#w7-cluster-inventory-device-leases-and-resource-aware-planning). |
 | `externalReviewPolicy` | unset | Trusted OpenCode/hybrid post-chair advisory claim review; explicit export consent, findings, read-only, no localOnly or monetary budgets. See [external claim review](runtime-adapters.md#w6-external-claim-review-in-opencode-and-hybrid-council). |
 | `hybridAllowCloud` | `false` | Hybrid only: explicit permission for configured cloud roles to receive shared council data |
 | `localRuntimeFailover` | `false` | Mixed-text or hybrid: opt in to fallback on verified local connection refusal |

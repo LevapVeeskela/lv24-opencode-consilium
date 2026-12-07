@@ -5,7 +5,9 @@ import { isRecord } from '../../shared/record.js';
 import type { RelayTransport,RelayTool } from '../../application/relay-review.js';
 export type RdcTool='start_agent_run'|'read_agent_stream'|'stop_agent_run';
 export type RdcTransport=(tool:RdcTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
-type GatewayTool=RelayTool|RdcTool;
+export type ClusterTool='list_devices'|'execute_command';
+export type ClusterTransport=(tool:ClusterTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
+type GatewayTool=RelayTool|RdcTool|ClusterTool;
 type GatewayTransport=(tool:GatewayTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
 import { buildSpawnSpec } from './spawn.js';
 import {killProcessTree,killTimers} from './controller.js';
@@ -74,3 +76,4 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
 
 export function createRelayStdioTransport(command:string,args:readonly string[]=[]):RelayTransport{return createGatewayStdioTransport(command,args);}
 export function createRdcStdioTransport(command:string,args:readonly string[]=[]):RdcTransport{return createGatewayStdioTransport(command,args);}
+export function createClusterStdioTransport(command:string,args:readonly string[]=[]):ClusterTransport{return createGatewayStdioTransport(command,args);}
