@@ -59,7 +59,7 @@ export function parseReservationPolicy(input: unknown): ReservationPolicy {
   const protect: ProtectedPhase[]=[];
   if (input.protect!==undefined) {
     if (!Array.isArray(input.protect)||input.protect.length>2) return invalid('protect');
-    for (const phase of input.protect) {
+    for (const phase of input.protect as unknown[]) {
       if ((phase!=='chair'&&phase!=='judge')||protect.includes(phase)||estimates[phase]===undefined) return invalid('protected phase requires unique estimate');
       protect.push(phase);
     }
