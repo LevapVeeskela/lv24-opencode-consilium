@@ -46,6 +46,7 @@ import {
 } from './spawn.js';
 import { recordModelAttempt } from '../models/reliability.js';
 import { getRuntimeAdapter, assertTextRuntimeConfig } from '../runtime.js';
+import {allowsHybridFallback} from '../hybrid-routing.js';
 
 const DEFAULT_MAX_CONCURRENCY = 3;
 const DEFAULT_MAX_EXPERT_TEXT = 3000;
@@ -177,7 +178,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     const started = performance.now();
     const entry: ModelAttempt = {
       sequence: (options.modelAttempts?.length ?? 0) + 1,
-      ...(runtime.id==='opencode'?{}:{runtime:runtime.id}),
+      ...(runtime.id==='opencode'&&call.config.runtime!=='hybrid'?{}:{runtime:runtime.id}),
       phase: options.phase ?? (options.isChair ? 'chair' : 'expert'),
       agent: call.agentName, retry: call.attempt, requestedModel: call.model,
       durationMs: 0, success: false
@@ -225,8 +226,9 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
   // OpenCode V2 не применяет модель агента из конфигурации при `run --agent`.
   // Заодно проверяем существование агента: для неизвестного имени сразу идём
   // default-агентом, иначе OpenCode создаст сессию с несуществующим агентом.
+  const hybridOpenCode=options.config.runtime==='hybrid'&&getRuntimeAdapter(options.config,model).id==='opencode';
   let agentExists = agentName.length === 0;
-  if (agentName.length > 0 && getRuntimeAdapter(options.config).id==='opencode') {
+  if (agentName.length > 0 && getRuntimeAdapter(options.config,model).id==='opencode') {
     try {
       const resolved = resolveOpenCodeAgent(agentName, {
         opencodeConfigPath: options.config.opencodeConfigPath,
@@ -242,9 +244,10 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
       }
     } catch {
       // Конфигурация OpenCode недоступна: пусть модель и агента выбирает сам OpenCode
-      agentExists = true;
+      agentExists = !hybridOpenCode;
     }
   }
+  if(hybridOpenCode&&(!agentExists||!agentName))return {agent:options.agentName,model,text:'',success:false,errorCode:'AGENT_NOT_FOUND',errorMessage:'Hybrid OpenCode requires an explicit configured agent'};
 
   const agentArg = agentExists && agentName.length > 0 ? agentName : undefined;
   const sessionSuffix =
@@ -287,7 +290,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     Date.now() - startedAt
   );
 
-  if (result.errorCode === 'AGENT_NOT_FOUND') {
+  if (result.errorCode === 'AGENT_NOT_FOUND' && !hybridOpenCode) {
     // Агент не найден: повторяем без --agent и с default-сессией.
     // Старую сессию не переиспользуем — OpenCode запомнил в ней несуществующего агента.
     const fallbackStartedAt = Date.now();
@@ -322,9 +325,10 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
   const chain = buildConfiguredFallbackChain(model, options.fallbackModels ?? []);
   for (const candidate of chain) {
     const resourceFallback=options.config.localResourcePolicy!==undefined&&result.errorCode==='RESOURCE_LIMIT'&&result.dispatchSkipped===true&&result.resourceAdmission?.decision==='insufficient-live-memory';
-    if (result.success || !(shouldFallback(result.errorCode)||(options.config.runtime==='mixed-text'&&options.config.localRuntimeFailover===true&&result.errorCode==='RUNTIME_UNAVAILABLE')||resourceFallback)) break;
+    if (result.success || !(shouldFallback(result.errorCode)||((options.config.runtime==='mixed-text'||options.config.runtime==='hybrid')&&options.config.localRuntimeFailover===true&&result.errorCode==='RUNTIME_UNAVAILABLE')||resourceFallback)) break;
     if (options.controller.isCancelled()) break;
 
+    if(!allowsHybridFallback(options.config,model,candidate))continue;
     const candidateStartedAt = Date.now();
     const attempt = await invoke({
       agentName: options.agentName,
@@ -430,9 +434,9 @@ export async function callAgent(
   const controller = options.controller ?? defaultController;
   const isChair = options.isChair === true;
   const sessionBase = options.session ?? config.session;
-  if(getRuntimeAdapter(config).capabilities.textOnly&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('Text-only runtime cannot use sessions or monetary budget tracking');
+  if(getRuntimeAdapter(config).id!=='opencode'&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('Text-only runtime cannot use sessions or monetary budget tracking');
   const fallbackModels = options.fallbackModels ?? config.fallbackModels ?? [];
-  if(config.runtime==='mixed-text'){
+  if(config.runtime==='mixed-text'||config.runtime==='hybrid'){
     // Validate the effective dispatch and fallback pool before any provider sees text.
     assertTextRuntimeConfig({...config,experts:[{name:agentName,model:options.model}],fallbackModels});
   }

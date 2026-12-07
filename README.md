@@ -128,7 +128,9 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
   optional consensus/debate/findings/gate → chair synthesis → artifacts and reports.
 - **Runtime adapters:** OpenCode is the default (`opencode run --standalone --format json`).
   Explicit local text runtimes support Ollama, LM Studio/OpenAI-compatible loopback,
-  or `mixed-text` with per-model routing and fallback. See [runtime adapters](docs/runtime-adapters.md).
+  or `mixed-text` with per-model routing and fallback. `hybrid` combines explicit
+  OpenCode and direct local routes under a read-only policy and opt-in cloud permission.
+  See [runtime adapters](docs/runtime-adapters.md).
 - **State is files:** `.consilium/runs/<id>/run.json`, `report.md`, `experts/<agent>.md`;
   artifacts are written atomically and `run.json` goes last.
 - **Safe by default:** project config is untrusted, read-only denies writes/shell/MCP tools,

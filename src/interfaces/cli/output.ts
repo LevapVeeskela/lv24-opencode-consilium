@@ -87,9 +87,12 @@ export function printSummary(result: ConsiliumResult, options: CLIOptions): void
       : ` · Findings: ${findings.items.length} (${formatFindingsCounts(findings.counts)}) · contested: ${contested}`;
   console.error('─'.repeat(50));
   console.error(`⏱️ Время: ${(result.totalTime / 1000).toFixed(1)}с · эксперты: ${successful}/${result.experts.length}${findingsSuffix}`);
-  if (result.usage?.cost && result.usage.cost > 0) {
+  if(result.metadata?.costTelemetry==='missing'){
+    const subtotal=result.metadata.reportedCostSubtotal;
+    console.error(typeof subtotal==='number'?`Reported cost subtotal: $${subtotal.toFixed(6)} (complete cost unknown)`:'Cost unknown (incomplete telemetry)');
+  } else if (result.usage?.cost && result.usage.cost > 0) {
     console.error(`💰 Стоимость: $${result.usage.cost.toFixed(6)}`);
-  } else if (result.usage) {
+  } else if (result.usage?.cost===0) {
     console.error('💰 Стоимость: $0 (бесплатные модели)');
   }
   if (typeof result.metadata?.savedFile === 'string') {

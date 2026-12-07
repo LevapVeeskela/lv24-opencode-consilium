@@ -23,7 +23,7 @@ import {
   type RunController
 } from '../infrastructure/opencode/agents.js';
 import { resolveCwd } from '../infrastructure/opencode/spawn.js';
-import { getRuntimeAdapter, assertTextRuntimeConfig } from '../infrastructure/runtime.js';
+import { getRuntimeAdapter, assertTextRuntimeConfig, authorizeHybridOverlay, clearHybridOverlay } from '../infrastructure/runtime.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../shared/redact.js';
 import {
   findProjectConfigRisks,
@@ -291,6 +291,7 @@ export class Consilium {
 
     const runtime = getRuntimeAdapter(runConfig);
     assertTextRuntimeConfig({...runConfig, budgetPolicy, skepticModel, judgeModel});
+    if(runtime.id==='hybrid'&&options.chair!==undefined&&options.chair!==runConfig.chair.agent)throw new Error('hybrid requires the explicitly configured chair');
     // Model selection policy, not a network sandbox.
     if (runConfig.localOnly === true) {
       if (options.chair !== undefined && options.chair !== runConfig.chair.agent) {
@@ -408,7 +409,7 @@ export class Consilium {
         });
       }
 
-      if (readOnly && runtime.id==='opencode') {
+      if (readOnly && runtime.capabilities.projectReadOnly) {
         // Read-only ограничивает инструменты агентов, но не MCP/плагины/провайдеров
         // из проектного opencode.json: предупреждаем до применения слоя.
         const riskWarning = formatProjectConfigRisks(
@@ -417,7 +418,7 @@ export class Consilium {
         if (riskWarning !== undefined) hooks.onLog?.('warn', riskWarning);
       }
 
-      if (readOnly && !isolate && runtime.id==='opencode') {
+      if (readOnly && !isolate && runtime.capabilities.projectReadOnly) {
         // Слой пишется до запуска агентов и снимается в finally.
         // Проектный .opencode/opencode.json приоритетнее прямого opencode.json,
         // поэтому OpenCode читает эти deny-правила для каждого дочернего процесса.
@@ -435,6 +436,7 @@ export class Consilium {
         });
       }
 
+      if(runtime.id==='hybrid'&&readOnlyOverlay)authorizeHybridOverlay(controller,runConfig);
       await hooks.onStart?.(redactHighConfidenceSecrets(task), runConfig);
 
       let councilExperts = selectedExperts;
@@ -461,6 +463,17 @@ export class Consilium {
         return {budgetReservations: reservations.report()};
       };
       const modelAttempts: ModelAttempt[] = [];
+      const hybridMetadata=()=>runtime.id==='hybrid'?{hybridRouting:{routes:structuredClone(runConfig.hybridRoutes),allowCloud:runConfig.hybridAllowCloud===true,fallbackBoundary:'same-trust-class'}}:{};
+      const markHybridCost=(result:ConsiliumResult)=>{
+        if(runtime.id!=='hybrid')return;
+        if(result.usage)delete result.usage.cost;
+        if(result.metadata){
+          delete result.metadata.cost;
+          const known=modelAttempts.filter(a=>typeof a.usage?.cost==='number'&&Number.isFinite(a.usage.cost)&&a.usage.cost>=0);
+          result.metadata.reportedCostSubtotal=known.length?costTracker.report().spent:null;
+          result.metadata.costTelemetry='missing';
+        }
+      };
       const parallelStarted = Date.now();
       let expertResults: AgentResult[];
       let debate: DebateOutcome | undefined;
@@ -634,6 +647,7 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           runtime: runtime.id,
+          ...hybridMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -644,6 +658,7 @@ export class Consilium {
           localOnly: runConfig.localOnly === true
         };
         if (skepticResult !== undefined || judgeResult !== undefined || revisionUsage.length > 0) result.usage = sumUsage([...result.experts, result.chair, ...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined),...revisionUsage]);
+        markHybridCost(result);
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
@@ -828,6 +843,7 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           runtime: runtime.id,
+          ...hybridMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -838,6 +854,7 @@ export class Consilium {
           localOnly: runConfig.localOnly === true
         };
         if (skepticResult !== undefined || judgeResult !== undefined || revisionUsage.length > 0) result.usage = sumUsage([...result.experts, result.chair, ...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined),...revisionUsage]);
+        markHybridCost(result);
         redactResultSecrets(result);
         this.status = 'cancelled';
         saveArtifactRun(result, task, artifactsSetting, runConfig, hooks);
@@ -859,6 +876,7 @@ export class Consilium {
           ...totalDeadlineMetadata(),
           modelAttempts,
           runtime: runtime.id,
+          ...hybridMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -883,6 +901,7 @@ export class Consilium {
       if (judge !== undefined && judge.recommendation !== 'accept') {
         result.text += `\n\n[Independent judge: ${judge.recommendation}; ${judge.status}. See metadata.judge.]`;
       }
+      markHybridCost(result);
       redactResultSecrets(result);
 
       if (deadlineMetadata !== undefined) {
@@ -949,6 +968,7 @@ export class Consilium {
     } finally {
       if (runTimer !== undefined) clearTimeout(runTimer);
       // Снимаем временный слой до выхода из run: успех, ошибка и отмена.
+      clearHybridOverlay(controller);
       readOnlyOverlay?.restore();
       if (this.controller === controller) {
         this.controller = null;

@@ -1,5 +1,8 @@
 /** Shared invocation boundary; admission, retry and provenance remain in calls.ts. */
 import { request } from 'node:http';
+import {readFileSync,lstatSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {join} from 'node:path';
 import type { AgentResult, AgentUsage, ConsiliumConfig } from '../domain/types.js';
 import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, resolveTextBackend, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities, type TextBackend } from '../domain/runtime.js';
 import { runAgentProcess, type ProcessCallOptions } from './opencode/spawn.js';
@@ -9,6 +12,7 @@ import { resolveCwd } from './opencode/spawn.js';
 import { isRecord } from '../shared/record.js';
 import {parseLocalResourcePolicy, fitsEnvelope, decideResourceAdmission, type ResourceAdmission, type ResourceEnvelope} from '../domain/models/local-resources.js';
 import {sampleResourceFree} from './hardware.js';
+import {parseHybridRoutes,hybridRuntime,hybridTrustClass,assertHybridCloudPolicy} from './hybrid-routing.js';
 import type { RunController } from './opencode/controller.js';
 
 export interface RuntimeAdapter {
@@ -19,20 +23,28 @@ export interface RuntimeAdapter {
 }
 export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
   const runtime=resolveRuntime(config.runtime);
-  if(config.localRuntimeFailover!==undefined&&(typeof config.localRuntimeFailover!=='boolean'||(config.localRuntimeFailover&&runtime!=='mixed-text')))throw new Error('localRuntimeFailover requires mixed-text and a boolean');
+  if(config.localRuntimeFailover!==undefined&&(typeof config.localRuntimeFailover!=='boolean'||(config.localRuntimeFailover&&runtime!=='mixed-text'&&runtime!=='hybrid')))throw new Error('localRuntimeFailover requires mixed-text or hybrid and a boolean');
+  if(runtime!=='hybrid'&&(config.hybridRoutes!==undefined||config.hybridAllowCloud!==undefined))throw new Error('hybrid routing options require hybrid runtime');
+  const models=configuredTextModels(config);
+  const routes=runtime==='hybrid'?parseHybridRoutes(config.hybridRoutes):undefined;
+  if(routes){
+    assertHybridCloudPolicy(config,routes);
+    models.forEach(model=>hybridRuntime(config,model));
+    if(config.standalone===false)throw new Error('hybrid requires standalone OpenCode');
+  }
   if(config.localInferenceConcurrency!==undefined&&(!Number.isInteger(config.localInferenceConcurrency)||config.localInferenceConcurrency<1||config.localInferenceConcurrency>8||runtime==='opencode'))throw new Error('localInferenceConcurrency requires a text runtime and integer 1..8');
   if(config.localResourcePolicy!==undefined){
     if(runtime==='opencode')throw new Error('localResourcePolicy requires a text runtime');
     const policy=parseLocalResourcePolicy(config.localResourcePolicy);
-    for(const model of configuredTextModels(config))if(!policy.models.some(p=>p.model===model))throw new Error('localResourcePolicy requires a profile for every configured model');
+    if(routes?.some(r=>hybridTrustClass(config,r.model)==='opencode-local'))throw new Error('hybrid localResourcePolicy cannot account for local OpenCode inference');
+    for(const model of models)if((!routes||hybridRuntime(config,model)!=='opencode')&&!policy.models.some(p=>p.model===model))throw new Error('localResourcePolicy requires a profile for every configured direct model');
   }
   if(runtime==='opencode')return;
-  if(config.localOnly!==true||config.readOnly!==true)throw new Error(runtime+' requires localOnly and readOnly');
+  if(config.readOnly!==true||(runtime!=='hybrid'&&config.localOnly!==true))throw new Error(runtime+' requires readOnly and localOnly (or explicit hybrid cloud permission)');
   if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error(runtime+' does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
   if(config.maxCost!==undefined||config.budgetPolicy!==undefined)throw new Error(runtime+' cannot enforce monetary budget: cost telemetry unavailable');
-  const models=configuredTextModels(config);
-  const backends=runtime==='mixed-text'?new Set(models.map(resolveTextBackend)):new Set([runtime]);
-  if(runtime!=='mixed-text'&&!models.every(runtime==='ollama-text'?isOllamaTextModel:isLmStudioTextModel))throw new Error(runtime+' requires explicit compatible model IDs without variants');
+  const backends=runtime==='hybrid'?new Set(models.map(model=>hybridRuntime(config,model)).filter(id=>id!=='opencode')):runtime==='mixed-text'?new Set(models.map(resolveTextBackend)):new Set([runtime]);
+  if(runtime!=='hybrid'&&runtime!=='mixed-text'&&!models.every(runtime==='ollama-text'?isOllamaTextModel:isLmStudioTextModel))throw new Error(runtime+' requires explicit compatible model IDs without variants');
   for(const backend of backends){
     const port=backend==='ollama-text'?config.ollamaPort??11434:config.lmstudioPort??1234;
     if(!Number.isInteger(port)||port<1||port>65535)throw new Error(backend==='ollama-text'?'Invalid ollamaPort':'Invalid lmstudioPort');
@@ -112,13 +124,54 @@ async function invokeOllama(options:ProcessCallOptions):Promise<AgentResult>{
     return fail('SPAWN_ERROR','Ollama loopback request failed');
   }
 }
+// Hybrid OpenCode calls must pass the run-level read-only overlay boundary.
+const hybridOverlayCwd=new WeakMap<RunController,{cwd:string;policy:string;hash:string}>();
+const hybridPolicyKey=(config:ConsiliumConfig)=>JSON.stringify({routes:parseHybridRoutes(config.hybridRoutes),localOnly:config.localOnly===true,allowCloud:config.hybridAllowCloud===true});
+const overlayHash=(cwd:string)=>{
+  const path=join(cwd,'.opencode','opencode.json');
+  const stat=lstatSync(path);
+  if(!stat.isFile()||stat.size>4*1024*1024)throw new Error('Invalid hybrid read-only overlay');
+  return createHash('sha256').update(readFileSync(path)).digest('hex');
+};
+export function authorizeHybridOverlay(controller:RunController,config:ConsiliumConfig):void{
+  if(config.runtime==='hybrid'&&config.readOnly===true){
+    const cwd=resolveCwd(config);
+    hybridOverlayCwd.set(controller,{cwd,policy:hybridPolicyKey(config),hash:overlayHash(cwd)});
+  }
+}
+export function clearHybridOverlay(controller:RunController):void{hybridOverlayCwd.delete(controller);}
+function assertHybridScope(config:ConsiliumConfig,controller:RunController,requireOverlay:boolean):void{
+  const scope=hybridOverlayCwd.get(controller);
+  if(!scope){if(requireOverlay)throw new Error('hybrid OpenCode requires an active read-only overlay');return;}
+  if(scope.cwd!==resolveCwd(config)||scope.policy!==hybridPolicyKey(config))throw new Error('hybrid route policy changed during the run');
+  if(requireOverlay){
+    let hash:string|undefined;
+    try{hash=overlayHash(scope.cwd);}catch{}
+    if(hash!==scope.hash)throw new Error('hybrid read-only overlay changed during the run');
+  }
+}
 const opencode:RuntimeAdapter={id:'opencode',capabilities:RUNTIME_CAPABILITIES.opencode,
-  async preflight(config,controller){assertExecutionPolicy(config,resolveCwd(config));return checkOpenCodeAvailable(config,controller);},invoke:runAgentProcess};
+  async preflight(config,controller){assertExecutionPolicy(config,resolveCwd(config));return checkOpenCodeAvailable(config,controller);},
+  async invoke(options){
+    if(options.config.runtime!=='hybrid')return runAgentProcess(options);
+    assertTextRuntimeConfig(options.config);
+    if(hybridRuntime(options.config,options.model)!=='opencode'||options.session!==undefined||options.cwdOverride!==undefined)throw new Error('hybrid OpenCode requires its explicit route and active read-only overlay');
+    assertHybridScope(options.config,options.controller,true);
+    if(!options.agentArg||options.agentArg!==options.agentName.trim())throw new Error('hybrid OpenCode requires an explicit configured agent');
+    const local=hybridTrustClass(options.config,options.model!)==='opencode-local';
+    const result=await runAgentProcess({...options,config:{...options.config,localOnly:local}});
+    if(result.success&&result.observedModels?.some(model=>model!==options.model))return {...result,text:'',success:false,errorCode:'PARSE_ERROR',errorMessage:'Hybrid OpenCode reported a different model'};
+    return result;
+  }};
 type LocalQueue={active:number;waiting:symbol[];reserved:ResourceEnvelope;uncertain:boolean;policyKey?:string;limit:number};
 const localQueues=new WeakMap<RunController,LocalQueue>();
 /** A single FIFO slot pool shared by all text backends for one run controller. */
 async function invokeLocal(id:TextBackend,options:ProcessCallOptions,invoke:(options:ProcessCallOptions)=>Promise<AgentResult>):Promise<AgentResult>{
   assertTextRuntimeConfig(options.config);
+  if(options.config.runtime==='hybrid'){
+    if(hybridRuntime(options.config,options.model)!==id)throw new Error('hybrid physical runtime mismatch');
+    assertHybridScope(options.config,options.controller,false);
+  }
   const started=performance.now();
   const skipped=(errorCode:NonNullable<AgentResult['errorCode']>,errorMessage:string):AgentResult=>({
     agent:options.agentName,model:options.model,attempt:options.attempt,text:'',success:false,errorCode,errorMessage,
@@ -262,9 +315,32 @@ const mixed:RuntimeAdapter={id:'mixed-text',capabilities:RUNTIME_CAPABILITIES['m
     return REGISTRY[resolveTextBackend(options.model)].invoke(options);
   }
 };
-const REGISTRY:Readonly<Record<RuntimeId,RuntimeAdapter>>=Object.freeze({opencode,'ollama-text':ollama,'lmstudio-text':lmstudio,'mixed-text':mixed});
+const hybrid:RuntimeAdapter={id:'hybrid',capabilities:RUNTIME_CAPABILITIES.hybrid,
+  async preflight(config,controller){
+    assertTextRuntimeConfig(config);
+    refusedBackends.delete(controller);
+    const models=configuredTextModels(config) as string[];
+    const backends=[...new Set(models.map(model=>hybridRuntime(config,model)))];
+    if(backends.includes('opencode')){
+      const local=models.some(model=>hybridTrustClass(config,model)==='opencode-local');
+      if(!await opencode.preflight({...config,localOnly:local},controller))return false;
+    }
+    const direct=backends.filter((id):id is TextBackend=>id!=='opencode');
+    const health=await Promise.all(direct.map(id=>probeBackend(id,config,controller)));
+    if(controller.isCancelled())return false;
+    if(config.localRuntimeFailover!==true)return health.every(h=>h==='ready');
+    if(health.includes('invalid')||(direct.length>0&&!health.includes('ready')))return false;
+    refusedBackends.set(controller,new Set(direct.filter((_,i)=>health[i]==='refused')));
+    return true;
+  },
+  invoke(options){
+    assertTextRuntimeConfig(options.config);
+    return REGISTRY[hybridRuntime(options.config,options.model)].invoke(options);
+  }
+};
+const REGISTRY:Readonly<Record<RuntimeId,RuntimeAdapter>>=Object.freeze({opencode,'ollama-text':ollama,'lmstudio-text':lmstudio,'mixed-text':mixed,hybrid});
 /** Run-level adapter when model is omitted, actual backend for an individual dispatch. */
-export function getRuntimeAdapter(config:Pick<ConsiliumConfig,'runtime'>,model?:string):RuntimeAdapter{
+export function getRuntimeAdapter(config:Pick<ConsiliumConfig,'runtime'|'hybridRoutes'>,model?:string):RuntimeAdapter{
   const runtime=resolveRuntime(config.runtime);
-  return REGISTRY[runtime==='mixed-text'&&model!==undefined?resolveTextBackend(model):runtime];
+  return REGISTRY[model!==undefined?(runtime==='mixed-text'?resolveTextBackend(model):runtime==='hybrid'?hybridRuntime(config,model):runtime):runtime];
 }

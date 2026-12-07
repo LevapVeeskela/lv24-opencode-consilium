@@ -24,10 +24,12 @@ Config discovery in the current directory: `consilium.config.json`, `consilium.j
 | --- | --- | --- |
 | `experts[].model` | — | `provider/model`; passed as `--model`, overrides the agent's model |
 | `chair.model` | — | Chair model override |
-| `runtime` | `opencode` | Explicit trusted config: `opencode`, `ollama-text`, `lmstudio-text`, or `mixed-text`; [runtime restrictions and examples](runtime-adapters.md) |
-| `localRuntimeFailover` | `false` | Mixed-text only: opt in to fallback on verified local connection refusal |
-| `localInferenceConcurrency` | unset | Text runtimes only: shared FIFO inference slot limit (1..8), explicit trusted config |
-| `localResourcePolicy` | unset | Text runtimes only: explicit per-model RAM/VRAM profiles, live memory admission and aggregate budget; see [resource admission](runtime-adapters.md#w5-explicit-local-resource-admission) |
+| `runtime` | `opencode` | Explicit trusted config: `opencode`, `ollama-text`, `lmstudio-text`, `mixed-text`, or `hybrid`; [runtime restrictions and examples](runtime-adapters.md) |
+| `hybridRoutes` | unset | Hybrid only: exact model ID to physical runtime mapping, explicit trusted config |
+| `hybridAllowCloud` | `false` | Hybrid only: explicit permission for configured cloud roles to receive shared council data |
+| `localRuntimeFailover` | `false` | Mixed-text or hybrid: opt in to fallback on verified local connection refusal |
+| `localInferenceConcurrency` | unset | Direct text calls only (including hybrid): shared FIFO inference slot limit (1..8), explicit trusted config |
+| `localResourcePolicy` | unset | Direct text calls only (including hybrid with no local OpenCode routes): explicit per-model RAM/VRAM profiles, live memory admission and aggregate budget; see [resource admission](runtime-adapters.md#w5-explicit-local-resource-admission) |
 | `ollamaPort` / `lmstudioPort` | 11434 / 1234 | Numeric loopback ports; explicit trusted config only |
 | `timeouts.expert` / `.chair` | 300000 / 600000 | Per attempt, ms |
 | `retry.expertRetries` / `.chairRetries` | 1 | `0` = single attempt |

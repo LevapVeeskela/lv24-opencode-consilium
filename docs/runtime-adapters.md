@@ -476,3 +476,96 @@ offload, alignment, allocator overhead and fragmentation need separate
 measurements. These estimates are advisory; the operator must explicitly
 enter validated RAM/VRAM profiles. No automatic placement or loading is
 performed.
+
+## W5: explicit Hybrid Council
+
+The opt-in `hybrid` runtime runs OpenCode and direct local text agents in
+one council, including debate, chair, skeptic, judge and bounded revision.
+Use an explicitly trusted CLI config (or trusted library configuration).
+The example below contains illustrative model IDs; substitute models that
+are actually configured on your machine.
+
+```json
+{
+  "runtime": "hybrid",
+  "readOnly": true,
+  "localOnly": false,
+  "hybridAllowCloud": true,
+  "standalone": true,
+  "autoDiscoverAgents": false,
+  "hybridRoutes": [
+    {"model":"ollama/model-a:latest","runtime":"ollama-text"},
+    {"model":"lmstudio/publisher/model-b","runtime":"lmstudio-text"},
+    {"model":"provider/reviewer","runtime":"opencode"}
+  ],
+  "experts": [
+    {"name":"build","model":"ollama/model-a:latest"},
+    {"name":"plan","model":"lmstudio/publisher/model-b"}
+  ],
+  "chair":{"agent":"general","model":"provider/reviewer"},
+  "fallbackModels":["lmstudio/publisher/model-b"],
+  "localInferenceConcurrency":1
+}
+```
+
+```bash
+consilium -c ./trusted-hybrid.json --format json "Review the supplied change"
+```
+
+Each exact model ID has one explicit physical route (2..200 entries).
+The route table must contain OpenCode and at least one direct text backend.
+Every configured primary, fallback and effective skeptic/judge model must
+have a route before preflight. There is no prefix-based implicit OpenCode
+route. Use localOnly true and omit hybridAllowCloud (or set false) for a
+local-only council. The existing OpenCode local endpoint guard applies
+to each local OpenCode call, including when a different OpenCode route
+has cloud permission. Ollama cloud variants are excluded from local routes.
+
+**Data boundary:** hybridAllowCloud true explicitly allows configured cloud
+OpenCode agents to receive the task and council material, including local
+expert results during debate/synthesis. Do not enable it for confidential
+inputs that must never leave the machine. Provider classification and
+OpenCode's read-only policy are not an OS-level network/filesystem sandbox;
+local daemon and OpenCode configuration remain trusted boundaries.
+
+Hybrid always requires readOnly, standalone OpenCode and disabled agent
+discovery. Sessions, variants, worktree isolation, autoApprove, raw CLI
+arguments, implicit chair overrides and monetary budgets are rejected.
+OpenCode uses the existing read-only overlay, including deny-by-default
+V2 permissions and V1 compatibility rules. Its route policy and overlay
+hash are checked at dispatch; the overlay is restored in finally.
+Hybrid OpenCode requires an explicit configured agent; it never retries
+with an implicit default agent after AGENT_NOT_FOUND. A reported different
+OpenCode model is rejected; absent identity telemetry remains unverified.
+
+Preflight checks the required OpenCode executable and referenced direct
+backends. Local service failover is opt-in and limited to verified
+connection refusal. At least one referenced direct backend must remain
+available; invalid API/authentication blocks startup. The explicit fallback
+chain is filtered by the primary model's trust class: direct-local to
+direct-local, local OpenCode to local OpenCode, cloud OpenCode to cloud
+OpenCode. It cannot cross these boundaries, even with cloud permission.
+Configured cloud roles are still permitted to consume shared council data.
+
+The shared inference queue and localResourcePolicy apply only to direct
+text calls. A hybrid resource policy is rejected if the route table includes
+local OpenCode inference, because its GPU usage cannot be accounted for
+by direct runtime reservations. It does not reserve memory for arbitrary
+OpenCode processes. A complete monetary budget cannot be enforced while
+direct text usage has unknown costs; maxCost and budgetPolicy are rejected.
+Per-attempt reported usage is preserved, but aggregate usage.cost and
+metadata.cost are omitted in hybrid. metadata.reportedCostSubtotal is the
+known reported subtotal, or null if none, not a full cost estimate.
+metadata.costTelemetry is missing (complete cost unavailable).
+
+Artifacts record metadata.runtime = hybrid, hybridRouting (the explicit
+route table, cloud permission, fallback boundary), and the actual physical
+runtime on every model attempt, including OpenCode. Hybrid replay and
+fixed-topology eval remain disabled pending dedicated replay policy and
+multi-runtime benchmark support. Auto-discovered hybrid project config is
+blocked rather than silently downgraded to OpenCode. Existing MCP run
+does not accept trusted hybrid routing/consent parameters. Use the
+explicit CLI config or trusted library API for this first version.
+
+Validation uses synthetic OpenCode subprocesses and loopback HTTP servers,
+not live cloud inference or actual local model generation.

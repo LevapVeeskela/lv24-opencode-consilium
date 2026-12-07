@@ -3,7 +3,7 @@
  * @module lv24-opencode-consilium
  */
 
-import type { RuntimeId } from './runtime.js';
+import type { RuntimeId, HybridRoute } from './runtime.js';
 import type {LocalResourcePolicy,ResourceAdmission} from './models/local-resources.js';
 import type { ChangeSetProvenance } from './changeset.js';
 import type { FindingsSummary } from './council/findings.js';
@@ -263,7 +263,11 @@ export interface OutputConfig {
 export interface ConsiliumConfig {
   /** Explicit execution backend; defaults to OpenCode. */
   runtime?: RuntimeId;
-  /** Opt-in mixed-text failover on verified connection refusal only. */
+  /** Explicit hybrid model-to-physical-runtime routes, trusted config only. */
+  hybridRoutes?: HybridRoute[];
+  /** Explicit consent to send council content to configured cloud OpenCode providers. */
+  hybridAllowCloud?: boolean;
+  /** Opt-in mixed-text/hybrid failover on verified connection refusal only. */
   localRuntimeFailover?: boolean;
   /** Run-scoped shared local HTTP inference concurrency, 1..8. */
   localInferenceConcurrency?: number;

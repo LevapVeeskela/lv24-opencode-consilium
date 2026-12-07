@@ -5,6 +5,7 @@
 
 import { existsSync } from 'fs';
 import {parseLocalResourcePolicy} from '../../domain/models/local-resources.js';
+import {parseHybridRoutes,assertHybridCloudPolicy} from '../hybrid-routing.js';
 import { parseReservationPolicy } from '../../domain/council/budget-reservations.js';
 import { resolve } from 'path';
 import type {
@@ -105,6 +106,7 @@ export function cloneConfig(config: ConsiliumConfig): ConsiliumConfig {
     hooks: config.hooks ? { ...config.hooks } : undefined,
     opencodeArgs: config.opencodeArgs ? [...config.opencodeArgs] : undefined,
     plugins: config.plugins ? [...config.plugins] : undefined,
+    hybridRoutes:config.hybridRoutes===undefined?undefined:structuredClone(config.hybridRoutes),
     localResourcePolicy: config.localResourcePolicy===undefined?undefined:structuredClone(config.localResourcePolicy),
     presets: clonePresets(config.presets)
   };
@@ -122,6 +124,7 @@ export function mergeWithDefaults(partial: Partial<ConsiliumConfig>): ConsiliumC
   const result: ConsiliumConfig = {
     ...base,
     ...partial,
+    hybridRoutes:partial.hybridRoutes===undefined?undefined:structuredClone(partial.hybridRoutes),
     localResourcePolicy:partial.localResourcePolicy===undefined?undefined:structuredClone(partial.localResourcePolicy),
     experts: partial.experts ? partial.experts.map(expert => ({ ...expert })) : base.experts,
     chair: { ...base.chair, ...partial.chair },
@@ -322,9 +325,10 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     try { parseReservationPolicy(config.budgetPolicy); }
     catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
   }
-  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text') warnings.push('Unsupported runtime.');
+  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text' && config.runtime !== 'hybrid') warnings.push('Unsupported runtime.');
+  if(config.runtime==='hybrid'){try{assertHybridCloudPolicy(config,parseHybridRoutes(config.hybridRoutes));}catch{warnings.push('Invalid hybrid route or cloud permission policy.');}}else if(config.hybridRoutes!==undefined||config.hybridAllowCloud!==undefined)warnings.push('Hybrid routing options require hybrid runtime.');
   if(config.localResourcePolicy!==undefined){try{parseLocalResourcePolicy(config.localResourcePolicy);if(!config.runtime||config.runtime==='opencode')throw new Error('Text runtime required');}catch{warnings.push('Invalid localResourcePolicy for direct text runtime.');}}
-  if (config.localRuntimeFailover !== undefined && (typeof config.localRuntimeFailover !== 'boolean' || (config.localRuntimeFailover && config.runtime !== 'mixed-text'))) warnings.push('localRuntimeFailover requires mixed-text and a boolean.');
+  if (config.localRuntimeFailover !== undefined && (typeof config.localRuntimeFailover !== 'boolean' || (config.localRuntimeFailover && config.runtime !== 'mixed-text' && config.runtime !== 'hybrid'))) warnings.push('localRuntimeFailover requires mixed-text or hybrid and a boolean.');
   if (config.localInferenceConcurrency !== undefined && (!Number.isInteger(config.localInferenceConcurrency) || config.localInferenceConcurrency < 1 || config.localInferenceConcurrency > 8 || config.runtime === undefined || config.runtime === 'opencode')) warnings.push('localInferenceConcurrency requires a text runtime and integer 1..8.');
   if (config.lmstudioPort !== undefined && (!Number.isInteger(config.lmstudioPort) || config.lmstudioPort < 1 || config.lmstudioPort > 65535)) warnings.push('lmstudioPort must be a valid TCP port.');
   if (config.ollamaPort !== undefined && (!Number.isInteger(config.ollamaPort) || config.ollamaPort < 1 || config.ollamaPort > 65535)) warnings.push('ollamaPort must be a valid TCP port.');
@@ -464,7 +468,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency', 'localResourcePolicy'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency', 'localResourcePolicy', 'hybridRoutes', 'hybridAllowCloud'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];
@@ -652,7 +656,15 @@ export function loadConfig(
 
   // Политика доверия: опасные ключи проекта удаляются до merge/валидации и до
   // автоопределения, чтобы они не влияли на пути запуска и рабочую директорию.
+  const blockedHybrid=!trustProjectConfig&&userConfig.runtime==='hybrid';
   applyProjectConfigTrustPolicy(userConfig, trustProjectConfig, warnings);
+  if(blockedHybrid){
+    // Preserve a deliberately unusable mode, even for callers that ignore errors.
+    // Never reinterpret direct-model IDs as OpenCode providers after stripping routes.
+    userConfig.runtime='hybrid';
+    const message='Hybrid runtime requires an explicit trusted configuration; automatic OpenCode downgrade is prohibited.';
+    errors.push(message);warnings.push(message);
+  }
   sanitizeChairAgent(userConfig, warnings);
   sanitizeLocalOnly(userConfig, warnings);
   sanitizePresets(userConfig, warnings);
