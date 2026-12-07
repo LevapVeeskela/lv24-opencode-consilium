@@ -385,3 +385,94 @@ OpenCode provider/catalog discovery remains in the existing models/doctor
 commands, not in this offline inventory. Those catalogs do not prove local
 model residency. Real model inference and hardware-aware admission control
 remain separate acceptance steps.
+
+## W5: explicit local resource admission
+
+Set `localResourcePolicy` in an explicit trusted configuration (or in the
+operator's library config). It is optional and applies only to direct
+text runtimes, not OpenCode. Example below uses **illustrative, not measured**
+memory envelopes; replace IDs and estimates with your actual models,
+context configuration and worst-case measured placement:
+
+```json
+{
+  "runtime": "mixed-text",
+  "localOnly": true,
+  "readOnly": true,
+  "autoDiscoverAgents": false,
+  "localInferenceConcurrency": 2,
+  "experts": [{"name": "arch", "model": "ollama/model-a:latest"}],
+  "chair": {"agent": "general", "model": "lmstudio/model-b"},
+  "fallbackModels": ["lmstudio/model-b"],
+  "localResourcePolicy": {
+    "gpuIndex": 0,
+    "budget": {"vramMiB": 12000, "ramMiB": 20000},
+    "reserve": {"vramMiB": 1024, "ramMiB": 4096},
+    "models": [
+      {"model": "ollama/model-a:latest", "vramMiB": 9000, "ramMiB": 6000},
+      {"model": "lmstudio/model-b", "vramMiB": 5000, "ramMiB": 4000}
+    ]
+  }
+}
+```
+
+All configured role and fallback models must have exact profiles before
+network access. Each profile is a conservative full per-dispatch memory
+envelope, including model weights, KV/cache, working memory and server
+overhead for the operator's configured context and placement. Values are
+integer MiB, RAM must be positive, and each profile must fit the static
+budget. The budget limits aggregate active reservations. Resource policy
+defaults to one inference slot if no explicit concurrency is supplied.
+It cannot be changed or removed within the same run controller.
+
+The FIFO scheduler waits for both a slot and sufficient static budget.
+At the head of the queue, before dispatch, it takes a fresh RAM sample
+and, when VRAM budget/reserve is nonzero, a fresh sample of the selected
+NVIDIA GPU. Effective availability for each dimension is the smaller of
+the configured budget and free memory minus the configured reserve
+(clamped to zero). The new profile plus all active reservations must fit.
+Unavailable required GPU telemetry denies dispatch. A VRAM budget and
+reserve of zero permit RAM-only checks; this does not force the daemon
+to run on CPU. GPU index is never inferred and VRAM is not summed across
+devices.
+
+Reservations release on completion/failure. To avoid assuming server-side
+cancellation, an ambiguous failed dispatched request blocks further
+inference for that run controller, including after expert phase reset.
+An explicit already-refused connection or ordinary recognized model
+unavailability/rate limit/empty completion does not poison the gate.
+Only a skipped RESOURCE_LIMIT with insufficient-live-memory can try an
+existing configured fallback, which is independently checked. Unknown
+telemetry and uncertain previous dispatch never authorize fallback.
+RESOURCE_LIMIT is not retried. Queue waiting and sampling consume the
+attempt timeout; bounded hardware sampling can finish after a deadline,
+but inference is then skipped. No inferred model, cloud escalation, or
+server reconfiguration is introduced.
+
+Each attempt records resourceAdmission.requested, active, available (when
+known) and decision, alongside queueMs, dispatchSkipped and backend identity.
+The guard assumes trusted, accurate profile estimates and server placement.
+It deliberately does not discount weights using /api/ps: a daemon may
+unload/reload a model between observation and dispatch. A live free-memory
+snapshot may already reflect some active reservations; adding all of them
+again is conservative and may deny an otherwise feasible request. Loaded
+models can therefore require explicit unloading outside Consilium. There
+is no actual device reservation, context-length enforcement, server-side
+cancellation guarantee, cross-process coordination, or guaranteed OOM
+prevention.
+
+### Advisory memory estimation (library API)
+
+`estimateQuantizedWeightMiB(totalResidentParameters, effectiveBitsPerWeight,
+extraMiB)` estimates weight storage from total resident parameters, including
+effective quantization block metadata in the bit rate. Do not substitute
+active MoE parameters for total resident parameters. For dense transformers
+with known GQA/MHA dimensions, `estimateTransformerMemory(input)` computes
+KV bytes = 2 * layers * KV heads * head dimension * context tokens *
+parallel sequences * KV bits / 8, rounds up to MiB and adds resident
+weights, workspace and explicit percentage overhead. Quantization block
+padding, nonstandard attention, MLA, recurrent/hybrid architectures,
+offload, alignment, allocator overhead and fragmentation need separate
+measurements. These estimates are advisory; the operator must explicitly
+enter validated RAM/VRAM profiles. No automatic placement or loading is
+performed.

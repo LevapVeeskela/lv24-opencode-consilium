@@ -97,6 +97,7 @@ export function isRetryable(
     code !== 'MODEL_UNAVAILABLE' &&
     code !== 'PARSE_ERROR' &&
     code !== 'AGENT_NOT_FOUND' &&
+    code !== 'RESOURCE_LIMIT' &&
     code !== 'COST_LIMIT'
   );
 }

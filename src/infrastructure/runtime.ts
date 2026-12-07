@@ -7,6 +7,8 @@ import { checkOpenCodeAvailable } from './opencode/version.js';
 import { assertExecutionPolicy } from './opencode/project-config-risk.js';
 import { resolveCwd } from './opencode/spawn.js';
 import { isRecord } from '../shared/record.js';
+import {parseLocalResourcePolicy, fitsEnvelope, decideResourceAdmission, type ResourceAdmission, type ResourceEnvelope} from '../domain/models/local-resources.js';
+import {sampleResourceFree} from './hardware.js';
 import type { RunController } from './opencode/controller.js';
 
 export interface RuntimeAdapter {
@@ -19,6 +21,11 @@ export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
   const runtime=resolveRuntime(config.runtime);
   if(config.localRuntimeFailover!==undefined&&(typeof config.localRuntimeFailover!=='boolean'||(config.localRuntimeFailover&&runtime!=='mixed-text')))throw new Error('localRuntimeFailover requires mixed-text and a boolean');
   if(config.localInferenceConcurrency!==undefined&&(!Number.isInteger(config.localInferenceConcurrency)||config.localInferenceConcurrency<1||config.localInferenceConcurrency>8||runtime==='opencode'))throw new Error('localInferenceConcurrency requires a text runtime and integer 1..8');
+  if(config.localResourcePolicy!==undefined){
+    if(runtime==='opencode')throw new Error('localResourcePolicy requires a text runtime');
+    const policy=parseLocalResourcePolicy(config.localResourcePolicy);
+    for(const model of configuredTextModels(config))if(!policy.models.some(p=>p.model===model))throw new Error('localResourcePolicy requires a profile for every configured model');
+  }
   if(runtime==='opencode')return;
   if(config.localOnly!==true||config.readOnly!==true)throw new Error(runtime+' requires localOnly and readOnly');
   if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error(runtime+' does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
@@ -107,7 +114,7 @@ async function invokeOllama(options:ProcessCallOptions):Promise<AgentResult>{
 }
 const opencode:RuntimeAdapter={id:'opencode',capabilities:RUNTIME_CAPABILITIES.opencode,
   async preflight(config,controller){assertExecutionPolicy(config,resolveCwd(config));return checkOpenCodeAvailable(config,controller);},invoke:runAgentProcess};
-type LocalQueue={active:number;waiting:symbol[]};
+type LocalQueue={active:number;waiting:symbol[];reserved:ResourceEnvelope;uncertain:boolean;policyKey?:string;limit:number};
 const localQueues=new WeakMap<RunController,LocalQueue>();
 /** A single FIFO slot pool shared by all text backends for one run controller. */
 async function invokeLocal(id:TextBackend,options:ProcessCallOptions,invoke:(options:ProcessCallOptions)=>Promise<AgentResult>):Promise<AgentResult>{
@@ -119,28 +126,51 @@ async function invokeLocal(id:TextBackend,options:ProcessCallOptions,invoke:(opt
   });
   if(options.controller.isCancelled())return skipped('CANCELLED','Run cancelled before local dispatch');
   if(options.config.localRuntimeFailover===true&&refusedBackends.get(options.controller)?.has(id))return skipped('RUNTIME_UNAVAILABLE','Backend refused preflight connection');
-  const limit=options.config.localInferenceConcurrency;
-  if(limit===undefined)return invoke(options);
+  const policy=options.config.localResourcePolicy===undefined?undefined:parseLocalResourcePolicy(options.config.localResourcePolicy);
+  const profile=policy?.models.find(p=>p.model===options.model);
+  if(policy&&!profile)throw new Error('localResourcePolicy missing actual dispatch profile');
+  const limit=options.config.localInferenceConcurrency??(policy?1:undefined);
+  const policyKey=policy?JSON.stringify(policy):undefined;
   let queue=localQueues.get(options.controller);
-  if(!queue){queue={active:0,waiting:[]};localQueues.set(options.controller,queue);}
+  if(queue&&(policyKey!==undefined||queue.policyKey!==undefined)&&(queue.policyKey!==policyKey||queue.limit!==limit))throw new Error('localResourcePolicy cannot change within a run controller');
+  if(limit===undefined)return invoke(options);
+  if(!queue){queue={active:0,waiting:[],reserved:{vramMiB:0,ramMiB:0},uncertain:false,policyKey,limit};localQueues.set(options.controller,queue);}
   const ticket=Symbol();
   queue.waiting.push(ticket);
   let acquired=false;
+  let admission:ResourceAdmission|undefined;
+  const denied=(report:ResourceAdmission):AgentResult=>({...skipped('RESOURCE_LIMIT','Local resource admission: '+report.decision),resourceAdmission:report});
   try{
     for(;;){
       if(options.controller.isCancelled())return skipped('CANCELLED','Run cancelled in local inference queue');
       const remaining=options.timeoutMs-(performance.now()-started);
       if(remaining<=0)return skipped('TIMEOUT','Local inference queue deadline reached');
-      if(queue.waiting[0]===ticket&&queue.active<limit){
+      if(policy&&profile&&queue.uncertain)return denied({requested:{vramMiB:profile.vramMiB,ramMiB:profile.ramMiB},active:{...queue.reserved},decision:'uncertain-previous-dispatch'});
+      if(queue.waiting[0]===ticket&&queue.active<limit&&(!policy||!profile||fitsEnvelope(profile,queue.reserved,policy.budget))){
+        if(policy&&profile){
+          // Keep the FIFO ticket at the head while sampling. No second admission
+          // can observe the same free-memory snapshot before reservation.
+          const needsGpu=policy.budget.vramMiB>0||policy.reserve.vramMiB>0;
+          const free=await sampleResourceFree(needsGpu?policy.gpuIndex:undefined);
+          if(options.controller.isCancelled())return skipped('CANCELLED','Run cancelled during resource sampling');
+          if(options.timeoutMs-(performance.now()-started)<=0)return skipped('TIMEOUT','Local resource sampling deadline reached');
+          if(queue.uncertain)return denied({requested:{vramMiB:profile.vramMiB,ramMiB:profile.ramMiB},active:{...queue.reserved},decision:'uncertain-previous-dispatch'});
+          admission=decideResourceAdmission(policy,{vramMiB:profile.vramMiB,ramMiB:profile.ramMiB},queue.reserved,free);
+          if(admission.decision!=='admitted')return denied(admission);
+          queue.reserved.vramMiB+=profile.vramMiB;queue.reserved.ramMiB+=profile.ramMiB;
+        }
         queue.waiting.shift();queue.active++;acquired=true;
         const queueMs=Math.round(performance.now()-started);
-        const result=await invoke({...options,timeoutMs:Math.max(1,Math.floor(remaining))});
-        return {...result,queueMs};
+        try{
+          const result=await invoke({...options,timeoutMs:Math.max(1,Math.floor(options.timeoutMs-(performance.now()-started)))});
+          if(policy&&!result.success&&!result.dispatchSkipped&&!['MODEL_UNAVAILABLE','RATE_LIMITED','EMPTY_RESPONSE'].includes(result.errorCode??''))queue.uncertain=true;
+          return {...result,queueMs,...(admission?{resourceAdmission:admission}:{})};
+        }catch(error){if(policy)queue.uncertain=true;throw error;}
       }
       await new Promise<void>(resolve=>setTimeout(resolve,Math.min(20,Math.max(1,remaining))));
     }
   }finally{
-    if(acquired)queue.active--;
+    if(acquired){queue.active--;if(profile){queue.reserved.vramMiB-=profile.vramMiB;queue.reserved.ramMiB-=profile.ramMiB;}}
     else{const index=queue.waiting.indexOf(ticket);if(index>=0)queue.waiting.splice(index,1);}
   }
 }

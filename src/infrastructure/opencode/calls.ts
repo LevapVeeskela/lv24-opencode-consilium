@@ -187,6 +187,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
       const result = await runtime.invoke(call);
       actualCost = result.usage?.cost;
       options.costTracker?.add(result.agent, result.usage);
+      if(result.resourceAdmission!==undefined)entry.resourceAdmission=result.resourceAdmission;
       if(result.queueMs!==undefined)entry.queueMs=result.queueMs;
       if(result.dispatchSkipped!==undefined)entry.dispatchSkipped=result.dispatchSkipped;
       entry.observedModels = result.observedModels;
@@ -320,7 +321,8 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
   // Запасные модели: включаются только для RATE_LIMITED/MODEL_UNAVAILABLE/EMPTY_RESPONSE.
   const chain = buildConfiguredFallbackChain(model, options.fallbackModels ?? []);
   for (const candidate of chain) {
-    if (result.success || !(shouldFallback(result.errorCode)||(options.config.runtime==='mixed-text'&&options.config.localRuntimeFailover===true&&result.errorCode==='RUNTIME_UNAVAILABLE'))) break;
+    const resourceFallback=options.config.localResourcePolicy!==undefined&&result.errorCode==='RESOURCE_LIMIT'&&result.dispatchSkipped===true&&result.resourceAdmission?.decision==='insufficient-live-memory';
+    if (result.success || !(shouldFallback(result.errorCode)||(options.config.runtime==='mixed-text'&&options.config.localRuntimeFailover===true&&result.errorCode==='RUNTIME_UNAVAILABLE')||resourceFallback)) break;
     if (options.controller.isCancelled()) break;
 
     const candidateStartedAt = Date.now();

@@ -408,3 +408,125 @@ test('project configuration cannot opt in to local failover or concurrency witho
   assert.equal(trusted.localRuntimeFailover,true);
   assert.equal(trusted.localInferenceConcurrency,1);
 });
+
+function resourcePolicy(models,ramMiB=2){
+  return {gpuIndex:0,budget:{vramMiB:0,ramMiB},reserve:{vramMiB:0,ramMiB:0},models:models.map(model=>({model,vramMiB:0,ramMiB:1}))};
+}
+test('resource gate serializes reservations across mixed runtime, ledger records each admission',async t=>{
+  let active=0,peak=0;const observed=[];
+  const delayed=async(res,body,backend)=>{
+    active++;peak=Math.max(peak,active);observed.push(backend+':'+body.model);
+    await new Promise(resolve=>setTimeout(resolve,80));
+    active--;
+    if(backend==='ollama')success(res,body);else compatible(res,body);
+  };
+  const oll=await server(t,(_req,res,body)=>delayed(res,body,'ollama'));
+  const lm=await server(t,(_req,res,body)=>body?delayed(res,body,'lmstudio'):res.end(JSON.stringify({data:[]})));
+  const models=['ollama/a:latest','lmstudio/b','lmstudio/chair'];
+  const config={...oll.config,runtime:'mixed-text',localInferenceConcurrency:3,localResourcePolicy:resourcePolicy(models,1),lmstudioPort:lm.config.ollamaPort,experts:[{name:'a',model:models[0]},{name:'b',model:models[1]}],chair:{agent:'general',model:models[2]}};
+  const r=await new Consilium(config).run('review');
+  assert.equal(r.success,true);
+  assert.equal(peak,1);assert.deepEqual(observed,['ollama:a:latest','lmstudio:b','lmstudio:chair']);
+  assert.ok(r.metadata.modelAttempts.every(a=>a.resourceAdmission.decision==='admitted'&&a.resourceAdmission.active.ramMiB===0&&a.resourceAdmission.requested.ramMiB===1));
+});
+test('resource gate missing model profile or invalid policy fails before network',async t=>{
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body));
+  const models=[...config.experts.map(e=>e.model),config.chair.model];
+  for(const override of [{localResourcePolicy:resourcePolicy(models.slice(0,2))},{localResourcePolicy:resourcePolicy(models),fallbackModels:['ollama/unprofiled:latest']},{localResourcePolicy:resourcePolicy(models),runtime:'opencode'},{localResourcePolicy:resourcePolicy(models),findings:true,skepticModel:'ollama/unprofiled:latest'}]){
+    await assert.rejects(()=>new Consilium({...config,...override}).run('review'),/localResourcePolicy/);
+  }
+  assert.equal(calls.length,0);
+});
+test('resource gate skips every inference when required NVIDIA device is absent',async t=>{
+  const {inspectHardware}=await import('../dist/infrastructure/hardware.js');
+  const h=await inspectHardware();
+  const used=new Set(h.nvidia.gpus.map(g=>g.index));
+  const index=Array.from({length:64},(_,i)=>i).find(i=>!used.has(i));
+  if(index===undefined){t.skip('all supported GPU indices present');return;}
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body));
+  const models=[...config.experts.map(e=>e.model),config.chair.model];
+  const p=resourcePolicy(models);
+  p.gpuIndex=index;p.budget.vramMiB=1;p.models.forEach(m=>m.vramMiB=1);
+  const c={...config,localResourcePolicy:p};
+  const r=await getRuntimeAdapter(c).invoke({config:c,agentName:'a',model:models[0],prompt:'test',timeoutMs:10000,attempt:0,controller:createRunController()});
+  assert.equal(r.errorCode,'RESOURCE_LIMIT');
+  assert.equal(r.dispatchSkipped,true);assert.equal(r.resourceAdmission.decision,'telemetry-unavailable');
+  assert.equal(calls.length,0);
+});
+
+test('resource gate admits concurrent reservations within the same budget',async t=>{
+  let active=0,peak=0,release;
+  const barrier=new Promise(resolve=>{release=resolve;});
+  const {config,calls}=await server(t,async(_req,res,body)=>{
+    if(body.model!=='c:latest'){
+      active++;peak=Math.max(peak,active);
+      if(active===2)release();
+      await Promise.race([barrier,new Promise(resolve=>setTimeout(resolve,3000))]);
+      active--;
+    }
+    success(res,body);
+  });
+  const models=[...config.experts.map(e=>e.model),config.chair.model];
+  const r=await new Consilium({...config,localInferenceConcurrency:2,localResourcePolicy:resourcePolicy(models,2)}).run('review');
+  assert.equal(r.success,true);assert.equal(peak,2);
+  assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.phase==='expert').map(a=>a.resourceAdmission.active.ramMiB).sort(),[0,1]);
+  assert.equal(calls.filter(c=>c.body).length,3);
+});
+test('resource gate blocks subsequent dispatch after ambiguous failure even after controller reset',async t=>{
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body,{model:'wrong:latest'}));
+  const models=[...config.experts.map(e=>e.model),config.chair.model];
+  const c={...config,localResourcePolicy:resourcePolicy(models)};
+  const controller=createRunController();
+  const adapter=getRuntimeAdapter(c);
+  const call=(model,config=c)=>adapter.invoke({config,agentName:'a',model,prompt:'test',timeoutMs:10000,attempt:0,controller});
+  const first=await call(models[0]);
+  assert.equal(first.errorCode,'PARSE_ERROR');
+  assert.equal(first.resourceAdmission.decision,'admitted');
+  controller.reset();
+  const second=await call(models[1]);
+  assert.equal(second.errorCode,'RESOURCE_LIMIT');
+  assert.equal(second.dispatchSkipped,true);assert.equal(second.resourceAdmission.decision,'uncertain-previous-dispatch');
+  await assert.rejects(()=>call(models[1],{...c,localResourcePolicy:undefined}),/cannot change within a run controller/);
+  assert.equal(calls.filter(c=>c.body).length,1);
+});
+test('resource gate times out waiting for budget without issuing a second inference request',async t=>{
+  let release,entered;
+  const hold=new Promise(resolve=>{release=resolve;});
+  const started=new Promise(resolve=>{entered=resolve;});
+  const {config,calls}=await server(t,async(_req,res,body)=>{
+    if(body.model==='a:latest'){entered();await hold;}
+    success(res,body);
+  });
+  const models=[...config.experts.map(e=>e.model),config.chair.model];
+  const c={...config,localResourcePolicy:resourcePolicy(models,1),localInferenceConcurrency:2};
+  const controller=createRunController();
+  const call=(model,timeoutMs)=>getRuntimeAdapter(c).invoke({config:c,agentName:'a',model,prompt:'test',timeoutMs,attempt:0,controller});
+  const first=call(models[0],10000);
+  try{
+    await started;
+    const second=await call(models[1],30);
+    assert.equal(second.errorCode,'TIMEOUT');assert.equal(second.dispatchSkipped,true);
+    assert.equal(calls.filter(c=>c.body).length,1);
+  }finally{release();await first;}
+  assert.equal((await call(models[1],10000)).success,true);
+});
+
+test('resource gate tries only explicitly configured profiled fallback after live memory denial',async t=>{
+  const {totalmem}=await import('node:os');
+  const required=Math.floor(totalmem()/1048576)+1;
+  if(required>1048576){t.skip('host memory exceeds policy range');return;}
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body));
+  const models=[...config.experts.map(e=>e.model),config.chair.model,'ollama/small:latest'];
+  const p=resourcePolicy(models,required);
+  p.models[0].ramMiB=required;
+  const r=await new Consilium({...config,localResourcePolicy:p,fallbackModels:['ollama/small:latest']}).run('review');
+  assert.equal(r.success,true);
+  const a=r.metadata.modelAttempts.filter(a=>a.agent==='arch');
+  assert.equal(a.length,2);
+  assert.equal(a[0].errorCode,'RESOURCE_LIMIT');
+  assert.equal(a[0].resourceAdmission.decision,'insufficient-live-memory');
+  assert.equal(a[0].dispatchSkipped,true);
+  assert.equal(a[1].requestedModel,'ollama/small:latest');
+  assert.equal(a[1].resourceAdmission.decision,'admitted');
+  assert.equal(calls.some(c=>c.body?.model==='a:latest'),false);
+});

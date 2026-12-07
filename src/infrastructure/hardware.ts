@@ -43,3 +43,12 @@ export async function inspectHardware(){
     return {host,nvidia:{status:'ok' as const,gpus:parseNvidiaSnapshot(stdout)}};
   }catch{return {host,nvidia:{status:'unavailable' as const,gpus:[] as NvidiaGpu[]}};}
 }
+
+/** Fresh free-memory sample for one explicitly selected GPU, or RAM-only.
+ * No summation across GPUs and no assumption that a daemon obeys placement. */
+export async function sampleResourceFree(gpuIndex?:number){
+  if(gpuIndex===undefined)return {vramMiB:0,ramMiB:Math.floor(os.freemem()/1048576)};
+  const hardware=await inspectHardware();
+  const gpu=hardware.nvidia.status==='ok'?hardware.nvidia.gpus.find(g=>g.index===gpuIndex):undefined;
+  return gpu?{vramMiB:gpu.freeMiB,ramMiB:Math.floor(os.freemem()/1048576)}:undefined;
+}

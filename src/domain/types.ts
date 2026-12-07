@@ -4,6 +4,7 @@
  */
 
 import type { RuntimeId } from './runtime.js';
+import type {LocalResourcePolicy,ResourceAdmission} from './models/local-resources.js';
 import type { ChangeSetProvenance } from './changeset.js';
 import type { FindingsSummary } from './council/findings.js';
 import type { EvidenceGraph } from './council/evidence-graph.js';
@@ -30,6 +31,7 @@ export type AgentErrorCode =
   | 'AGENT_NOT_FOUND'
   | 'MODEL_UNAVAILABLE'
   | 'RUNTIME_UNAVAILABLE'
+  | 'RESOURCE_LIMIT'
   | 'RATE_LIMITED'
   | 'COST_LIMIT'
   | 'DEADLINE';
@@ -48,6 +50,7 @@ export interface AgentUsage {
 export interface ModelAttempt {
   sequence: number;
   runtime?: RuntimeId;
+  resourceAdmission?: ResourceAdmission;
   /** Local queue wait, included in durationMs. */
   queueMs?: number;
   /** True when no inference request was sent. */
@@ -67,6 +70,7 @@ export interface ModelAttempt {
  * Результат одного агента
  */
 export interface AgentResult {
+  resourceAdmission?: ResourceAdmission;
   queueMs?: number;
   dispatchSkipped?: boolean;
   /** Имя агента */
@@ -263,6 +267,8 @@ export interface ConsiliumConfig {
   localRuntimeFailover?: boolean;
   /** Run-scoped shared local HTTP inference concurrency, 1..8. */
   localInferenceConcurrency?: number;
+  /** Explicit estimates and admission budgets for direct local text runtimes. */
+  localResourcePolicy?: LocalResourcePolicy;
   /** Numeric loopback Ollama port, no arbitrary URLs. */
   ollamaPort?: number;
   /** Numeric loopback OpenAI-compatible chat port (LM Studio by default). */

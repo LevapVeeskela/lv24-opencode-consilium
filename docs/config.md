@@ -27,6 +27,7 @@ Config discovery in the current directory: `consilium.config.json`, `consilium.j
 | `runtime` | `opencode` | Explicit trusted config: `opencode`, `ollama-text`, `lmstudio-text`, or `mixed-text`; [runtime restrictions and examples](runtime-adapters.md) |
 | `localRuntimeFailover` | `false` | Mixed-text only: opt in to fallback on verified local connection refusal |
 | `localInferenceConcurrency` | unset | Text runtimes only: shared FIFO inference slot limit (1..8), explicit trusted config |
+| `localResourcePolicy` | unset | Text runtimes only: explicit per-model RAM/VRAM profiles, live memory admission and aggregate budget; see [resource admission](runtime-adapters.md#w5-explicit-local-resource-admission) |
 | `ollamaPort` / `lmstudioPort` | 11434 / 1234 | Numeric loopback ports; explicit trusted config only |
 | `timeouts.expert` / `.chair` | 300000 / 600000 | Per attempt, ms |
 | `retry.expertRetries` / `.chairRetries` | 1 | `0` = single attempt |

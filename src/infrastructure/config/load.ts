@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from 'fs';
+import {parseLocalResourcePolicy} from '../../domain/models/local-resources.js';
 import { parseReservationPolicy } from '../../domain/council/budget-reservations.js';
 import { resolve } from 'path';
 import type {
@@ -104,6 +105,7 @@ export function cloneConfig(config: ConsiliumConfig): ConsiliumConfig {
     hooks: config.hooks ? { ...config.hooks } : undefined,
     opencodeArgs: config.opencodeArgs ? [...config.opencodeArgs] : undefined,
     plugins: config.plugins ? [...config.plugins] : undefined,
+    localResourcePolicy: config.localResourcePolicy===undefined?undefined:structuredClone(config.localResourcePolicy),
     presets: clonePresets(config.presets)
   };
   if (isTrustedProjectConfig(config)) {
@@ -120,6 +122,7 @@ export function mergeWithDefaults(partial: Partial<ConsiliumConfig>): ConsiliumC
   const result: ConsiliumConfig = {
     ...base,
     ...partial,
+    localResourcePolicy:partial.localResourcePolicy===undefined?undefined:structuredClone(partial.localResourcePolicy),
     experts: partial.experts ? partial.experts.map(expert => ({ ...expert })) : base.experts,
     chair: { ...base.chair, ...partial.chair },
     excludedAgents: Array.isArray(partial.excludedAgents)
@@ -320,6 +323,7 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
   }
   if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text') warnings.push('Unsupported runtime.');
+  if(config.localResourcePolicy!==undefined){try{parseLocalResourcePolicy(config.localResourcePolicy);if(!config.runtime||config.runtime==='opencode')throw new Error('Text runtime required');}catch{warnings.push('Invalid localResourcePolicy for direct text runtime.');}}
   if (config.localRuntimeFailover !== undefined && (typeof config.localRuntimeFailover !== 'boolean' || (config.localRuntimeFailover && config.runtime !== 'mixed-text'))) warnings.push('localRuntimeFailover requires mixed-text and a boolean.');
   if (config.localInferenceConcurrency !== undefined && (!Number.isInteger(config.localInferenceConcurrency) || config.localInferenceConcurrency < 1 || config.localInferenceConcurrency > 8 || config.runtime === undefined || config.runtime === 'opencode')) warnings.push('localInferenceConcurrency requires a text runtime and integer 1..8.');
   if (config.lmstudioPort !== undefined && (!Number.isInteger(config.lmstudioPort) || config.lmstudioPort < 1 || config.lmstudioPort > 65535)) warnings.push('lmstudioPort must be a valid TCP port.');
@@ -460,7 +464,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency', 'localResourcePolicy'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];
