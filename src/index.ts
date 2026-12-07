@@ -19,4 +19,7 @@ export * from './application/relay-handoff.js';
 export * from './domain/external-agent.js';
 export * from './application/external-dispatch.js';
 export * from './application/external-worker.js';
+export * from './domain/council/external-review.js';
+export * from './application/external-claim-review.js';
+export * from './domain/council/external-history.js';
 export {createRdcStdioTransport,type RdcTransport} from './infrastructure/opencode/relay-stdio.js';

@@ -134,6 +134,7 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
 - **External agent dispatcher:** explicit trusted registry, bounded advisory review
   packets over stdio, native CLI, Agent Bus or LV24-RDC; includes bounded parallel
   dispatch and a one-shot relay worker. See [dispatcher contract](docs/runtime-adapters.md#w6-native-cli-rdc-executor-one-shot-relay-worker-and-parallel-batch).
+- **External advisory claim review:** opt-in post-chair verification with explicit export consent, contradictory assessments, offline execution reliability and operator-owned MCP routes. See [external claim review](docs/runtime-adapters.md#w6-external-claim-review-in-opencode-and-hybrid-council).
 - **State is files:** `.consilium/runs/<id>/run.json`, `report.md`, `experts/<agent>.md`;
   artifacts are written atomically and `run.json` goes last.
 - **Safe by default:** project config is untrusted, read-only denies writes/shell/MCP tools,

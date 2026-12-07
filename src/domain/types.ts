@@ -8,6 +8,7 @@ import type {LocalResourcePolicy,ResourceAdmission} from './models/local-resourc
 import type { ChangeSetProvenance } from './changeset.js';
 import type { FindingsSummary } from './council/findings.js';
 import type { EvidenceGraph } from './council/evidence-graph.js';
+import type {ExternalReviewPolicy,ExternalReviewReport} from './council/external-review.js';
 import type { SkepticReport } from './council/skeptic.js';
 import type { JudgeReport } from './council/judge.js';
 import type { RevisionReport } from './council/revision.js';
@@ -107,6 +108,7 @@ export interface AgentResult {
 export interface ConsiliumMetadata extends Record<string, unknown> {
   /** Audit graph of reported evidence, not a verified verdict. */
   evidenceGraph?: EvidenceGraph;
+  externalReview?: ExternalReviewReport;
   skeptic?: SkepticReport;
   judge?: JudgeReport;
   revision?: RevisionReport;
@@ -267,6 +269,8 @@ export interface ConsiliumConfig {
   hybridRoutes?: HybridRoute[];
   /** Explicit consent to send council content to configured cloud OpenCode providers. */
   hybridAllowCloud?: boolean;
+  /** Opt-in trusted post-chair advisory review of selected evidence claims. */
+  externalReviewPolicy?: ExternalReviewPolicy;
   /** Opt-in mixed-text/hybrid failover on verified connection refusal only. */
   localRuntimeFailover?: boolean;
   /** Run-scoped shared local HTTP inference concurrency, 1..8. */

@@ -78,6 +78,7 @@ export function resolveEvalRunner(options: CLIOptions): EvalRunner {
   }
 
   const baseConfig = applyCliOverrides(loaded.config, options);
+  if(baseConfig.externalReviewPolicy!==undefined)throw new UsageError('Evaluation forbids external review policy');
   if(baseConfig.runtime!==undefined&&baseConfig.runtime!=='opencode')throw new UsageError('Evaluation currently requires OpenCode runtime');
   const runnerConfig: Partial<ConsiliumConfig> = {
     ...baseConfig,
@@ -117,6 +118,7 @@ export function resolveEvalRunner(options: CLIOptions): EvalRunner {
 
 /** Fixed topology and fresh workspace per cell; score the final answer only. */
 export function createBenchmarkRunner(base: ConsiliumConfig): BenchmarkRunner {
+  if(base.externalReviewPolicy!==undefined)throw new Error('Fixed-topology benchmark forbids external review policy');
   if(base.runtime!==undefined&&base.runtime!=='opencode')throw new Error('Fixed-topology benchmark currently requires OpenCode runtime');
   return async (fixture, arm, plan) => {
     const cwd = mkdtempSync(join(tmpdir(), 'consilium-bench-'));

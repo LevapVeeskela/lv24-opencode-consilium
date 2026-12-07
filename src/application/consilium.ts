@@ -52,6 +52,8 @@ import {
 } from '../domain/council/prompts.js';
 import { collectFindings } from './findings.js';
 import { buildEvidenceGraph } from '../domain/council/evidence-graph.js';
+import {parseExternalReviewPolicy,emptyExternalReview,type ExternalReviewReport} from '../domain/council/external-review.js';
+import {reviewExternalClaims} from './external-claim-review.js';
 import { assessDeliberation, compareDeliberation, optionalPhaseBlock, type DeliberationReport } from '../domain/council/deliberation.js';
 import { buildSkepticRequest, parseSkepticResponse, type SkepticReport } from '../domain/council/skeptic.js';
 import { sumUsage } from './helpers.js';
@@ -291,6 +293,12 @@ export class Consilium {
 
     const runtime = getRuntimeAdapter(runConfig);
     assertTextRuntimeConfig({...runConfig, budgetPolicy, skepticModel, judgeModel});
+    const externalPolicy=runConfig.externalReviewPolicy===undefined?undefined:parseExternalReviewPolicy(runConfig.externalReviewPolicy);
+    if(externalPolicy){
+      if(!findingsEnabled||!readOnly||runConfig.localOnly===true||isolate||session!==undefined||runConfig.autoApprove===true||(runConfig.opencodeArgs?.length??0)>0)throw new Error('externalReviewPolicy requires findings, readOnly, export permission and no isolation/session/autoApprove/raw arguments');
+      if(maxCost!==undefined||budgetPolicy!==undefined)throw new Error('externalReviewPolicy cannot enforce monetary budgets');
+      if(runtime.id!=='opencode'&&runtime.id!=='hybrid')throw new Error('externalReviewPolicy requires OpenCode or hybrid runtime');
+    }
     if(runtime.id==='hybrid'&&options.chair!==undefined&&options.chair!==runConfig.chair.agent)throw new Error('hybrid requires the explicitly configured chair');
     // Model selection policy, not a network sandbox.
     if (runConfig.localOnly === true) {
@@ -464,8 +472,10 @@ export class Consilium {
       };
       const modelAttempts: ModelAttempt[] = [];
       const hybridMetadata=()=>runtime.id==='hybrid'?{hybridRouting:{routes:structuredClone(runConfig.hybridRoutes),allowCloud:runConfig.hybridAllowCloud===true,fallbackBoundary:'same-trust-class'}}:{};
+      let externalReview:ExternalReviewReport|undefined=externalPolicy?emptyExternalReview(undefined,'not-reached'):undefined;
+      const externalMetadata=()=>externalReview?{externalReview}:{};
       const markHybridCost=(result:ConsiliumResult)=>{
-        if(runtime.id!=='hybrid')return;
+        if(runtime.id!=='hybrid'&&!externalPolicy)return;
         if(result.usage)delete result.usage.cost;
         if(result.metadata){
           delete result.metadata.cost;
@@ -648,6 +658,7 @@ export class Consilium {
           modelAttempts,
           runtime: runtime.id,
           ...hybridMetadata(),
+          ...externalMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -813,11 +824,26 @@ export class Consilium {
         costExceeded=costTracker.exceeded();
         checkRunDeadline();
       }
-      if (runTimer !== undefined) { clearTimeout(runTimer); runTimer = undefined; }
       const findingsSummary = findingsEnabled
         ? collectFindings(expertResults, chairResult)
         : undefined;
       const evidenceGraph = findingsEnabled ? buildEvidenceGraph(expertResults, chairResult, task) : undefined;
+      if(externalPolicy){
+        if(!evidenceGraph||!chairResult.success||this.cancelRequested||checkRunDeadline()||controller.isCancelled()){
+          externalReview=emptyExternalReview(evidenceGraph,'chair-failed-cancelled-or-deadline');
+        }else{
+          const abort=new AbortController();
+          const watch=setInterval(()=>{if(this.cancelRequested||checkRunDeadline()||controller.isCancelled())abort.abort();},20);
+          const remaining=runDeadlineMs===undefined?externalPolicy.timeoutMs:Math.floor(runDeadlineMs-(performance.now()-monotonicStart));
+          try{
+            externalReview=await reviewExternalClaims(evidenceGraph,externalPolicy,{timeoutMs:remaining,signal:abort.signal,localOnly:runConfig.localOnly});
+          }catch{
+            externalReview={...emptyExternalReview(evidenceGraph,'external-review-failed'),status:'unavailable'};
+          }finally{clearInterval(watch);}
+        }
+        checkRunDeadline();
+      }
+      if (runTimer !== undefined) { clearTimeout(runTimer); runTimer = undefined; }
 
       if (this.cancelRequested || (controller.isCancelled() && !runDeadlineHit)) {
         const result = createCancelledResult(
@@ -844,6 +870,7 @@ export class Consilium {
           modelAttempts,
           runtime: runtime.id,
           ...hybridMetadata(),
+          ...externalMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -877,6 +904,7 @@ export class Consilium {
           modelAttempts,
           runtime: runtime.id,
           ...hybridMetadata(),
+          ...externalMetadata(),
           ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
@@ -897,6 +925,7 @@ export class Consilium {
       });
       if (skepticResult !== undefined || judgeResult !== undefined || revisionUsage.length > 0) result.usage = sumUsage([...result.experts,result.chair,...[skepticResult,judgeResult].filter((r): r is AgentResult => r !== undefined),...revisionUsage]);
       if (revision !== undefined) result.text += `\n\n[Revision: ${revision.status}; selected round ${revision.selectedRound}. See metadata.revision.]`;
+      if(externalReview)result.text+='\n\n[External advisory review: '+externalReview.status+'; see metadata.externalReview. Findings and chair verdict unchanged.]';
       if (runDeadlineHit) result.success = false;
       if (judge !== undefined && judge.recommendation !== 'accept') {
         result.text += `\n\n[Independent judge: ${judge.recommendation}; ${judge.status}. See metadata.judge.]`;

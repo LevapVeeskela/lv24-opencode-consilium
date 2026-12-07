@@ -1,5 +1,5 @@
 // Shared run state, coercion helpers and result helpers for MCP tool handlers.
-import type { Consilium } from '../../../application/consilium.js';
+type CancellableRun={cancel():void};
 import { canonicalizePath, resolveInside } from '../../../shared/paths.js';
 import type { RequestId } from '../protocol.js';
 
@@ -18,15 +18,15 @@ export {
   requireNonEmptyString
 } from '../validation.js';
 
-let activeConsilium: Consilium | null = null;
+let activeConsilium: CancellableRun | null = null;
 let activeRunRequestId: RequestId | undefined;
 
-export function setActiveConsilium(consilium: Consilium, requestId?: RequestId): void {
+export function setActiveConsilium(consilium: CancellableRun, requestId?: RequestId): void {
   activeConsilium = consilium;
   activeRunRequestId = requestId;
 }
 
-export function clearActiveConsilium(consilium: Consilium): void {
+export function clearActiveConsilium(consilium: CancellableRun): void {
   if (activeConsilium === consilium) activeConsilium = null;
   if (activeConsilium === null) activeRunRequestId = undefined;
 }

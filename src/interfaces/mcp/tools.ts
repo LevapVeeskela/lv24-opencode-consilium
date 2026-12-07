@@ -263,6 +263,21 @@ export const MCP_TOOLS: McpToolDef[] = [
     }
   },
   {
+    name:'consilium_external_agents',
+    description:'List operator-configured external agent routes without execution. Requires server-owned CONSILIUM_EXTERNAL_REGISTRY.',
+    inputSchema:{type:'object',properties:{},required:[],additionalProperties:false}
+  },
+  {
+    name:'consilium_external_history',
+    description:'Offline advisory reliability summary over up to 100 caller-supplied external review reports. Not a correctness metric; no dispatch.',
+    inputSchema:{type:'object',properties:{reports:{type:'array',maxItems:100,items:{type:'object'}}},required:['reports'],additionalProperties:false}
+  },
+  {
+    name:'consilium_external_dispatch',
+    description:'Explicitly export the supplied task to selected operator-approved external agents, with bounded parallelism. Disabled unless the server operator enables external export and the caller sets export_consent true. Results are advisory, not authenticated.',
+    inputSchema:{type:'object',properties:{agent_ids:{type:'array',minItems:1,maxItems:8,uniqueItems:true,items:{type:'string',maxLength:64}},task:{type:'string',minLength:1,maxLength:32768},timeout_ms:{type:'integer',minimum:1000,maximum:600000},concurrency:{type:'integer',minimum:1,maximum:4},export_consent:{const:true}},required:['agent_ids','task','export_consent'],additionalProperties:false}
+  },
+  {
     name: 'consilium_inventory',
     description: 'Read-only local host RAM/CPU/NVIDIA GPU telemetry and Ollama/LM Studio model inventory on standard loopback ports. No model execution or cloud queries; returns JSON snapshot.',
     inputSchema: {type:'object',properties:{},required:[],additionalProperties:false}

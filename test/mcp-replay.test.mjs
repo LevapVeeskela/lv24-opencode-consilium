@@ -553,6 +553,9 @@ test('consilium_replay: схема инструмента и полный спи
   assert.deepEqual(names, [
     'consilium_diff_runs',
     'consilium_doctor',
+    'consilium_external_agents',
+    'consilium_external_dispatch',
+    'consilium_external_history',
     'consilium_free_models',
     'consilium_get_run',
     'consilium_init_free',

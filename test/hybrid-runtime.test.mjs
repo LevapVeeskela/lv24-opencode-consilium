@@ -263,3 +263,23 @@ test('hybrid service failover skips refused loopback backend but never escalates
   assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.phase==='expert').map(a=>[a.runtime,a.errorCode,a.dispatchSkipped]),[['ollama-text','RUNTIME_UNAVAILABLE',true],['lmstudio-text',undefined,undefined]]);
   assert.equal(lm.calls.filter(c=>c.body).length,1);
 });
+
+test('hybrid council executes external advisory phase after three-backend synthesis without replacing chair',async t=>{
+  const finding={claim:'synthetic auth defect',category:'security',severity:'high',evidence:'missing check'};
+  const text='\x60\x60\x60json\n'+JSON.stringify({findings:[finding],rejected:[]})+'\n\x60\x60\x60';
+  const {f,config}=await setup(t,fakeBody.replace("emit('OpenCode synthetic review')","emit("+JSON.stringify(text)+")"));
+  const path=join(f.dir,'external-review.mjs');
+  writeFileSync(path,"let raw='';for await(const chunk of process.stdin)raw+=chunk;const p=JSON.parse(raw),c=JSON.parse(p.task);console.log(JSON.stringify({schemaVersion:1,kind:'consilium.external-result',requestId:p.requestId,packetId:p.packetId,agentId:p.agentId,status:'completed',text:JSON.stringify({schemaVersion:1,kind:'consilium.claim-verdicts',packetId:c.packetId,verdicts:c.claims.map(x=>({claimId:x.id,verdict:'unsupported',reason:'synthetic challenge'}))})}));");
+  config.findings=true;
+  config.externalReviewPolicy={registry:{schemaVersion:1,allowExport:true,agents:[{id:'reviewer',kind:'custom',transport:'stdio',executable:process.execPath,args:[path]}]},agentIds:['reviewer'],maxClaims:1,timeoutMs:10000,concurrency:1};
+  const r=await new Consilium(config).run('synthetic task');
+  assert.equal(r.success,true,JSON.stringify(r.metadata));
+  assert.equal(r.metadata.runtime,'hybrid');
+  assert.equal(r.metadata.externalReview.status,'completed');
+  assert.equal(r.metadata.externalReview.claims[0].pattern,'objection-reported');
+  assert.equal(r.chair.success,true);
+  assert.match(r.chair.text,/synthetic auth defect/);
+  assert.ok(r.metadata.modelAttempts.some(a=>a.runtime==='ollama-text'));
+  assert.ok(r.metadata.modelAttempts.some(a=>a.runtime==='lmstudio-text'));
+  assert.ok(r.metadata.modelAttempts.some(a=>a.runtime==='opencode'));
+});

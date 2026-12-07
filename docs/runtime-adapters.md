@@ -812,3 +812,127 @@ run, or live worker against the authenticated gateway was performed in
 this package. Automatic integration of external agents into Hybrid
 Council, independent adjudication, live authentication/health checks and
 external-agent MCP API remain separate tasks.
+
+## W6: external claim review in OpenCode and Hybrid Council
+
+An explicit trusted `externalReviewPolicy` adds a post-chair advisory
+phase after internal judge/revision. This is intentionally not an
+external replacement for expert, skeptic, judge or chair roles.
+It exports only selected claims and bounded evidence/objections using
+the existing claim-review handoff contract, not the original task,
+repository, full conversation or chair answer.
+
+Example trusted configuration fragment (illustrative route):
+
+```json
+{
+  "readOnly": true,
+  "findings": true,
+  "localOnly": false,
+  "externalReviewPolicy": {
+    "registry": {
+      "schemaVersion": 1,
+      "allowExport": true,
+      "agents": [
+        {
+          "id": "reviewer",
+          "kind": "custom",
+          "transport": "stdio",
+          "executable": "/absolute/path/to/node",
+          "args": ["/absolute/path/to/trusted-bridge.mjs"]
+        }
+      ]
+    },
+    "agentIds": ["reviewer"],
+    "maxClaims": 3,
+    "timeoutMs": 60000,
+    "concurrency": 2
+  }
+}
+```
+
+Specify the config explicitly with `-c` or via a trusted library config.
+Untrusted auto-discovered project configs cannot enable this policy.
+The registry must explicitly permit export; every selected ID must
+exist. Duplicate conservative alias classes (e.g. same native kind/model
+or same relay reviewer) are rejected. This does not establish genuine
+model independence. External review requires findings and read-only,
+forbids localOnly, isolation, sessions, autoApprove, arbitrary OpenCode
+args and monetary budgets. Hybrid cloud permissions still apply.
+The policy is evaluated on each run of an explicitly trusted config,
+including repeated invocations; no background watcher is created here.
+
+Contested claims rank first, then maximum reported assertion severity
+and stable claim ID. Up to five claims are selected; oversized packets
+reduce the selected prefix, never silently clip the packet hash.
+Selected evidence and objections are bounded by the existing handoff
+format, which records omissions and graph incompleteness. The content is
+redacted, but selecting nonconfidential inputs remains the operator's
+responsibility; claim/evidence strings may contain sensitive text.
+External reviewers must return the strict claim-verdict JSON inside
+their ordinary result text, with the supplied claim packet ID and one
+verdict per selected claim. A real model may fail to follow this format;
+invalid, missing or unconfirmed replies cannot count as assessments.
+The phase is bounded by the smaller of policy timeout and remaining
+run deadline; cancellation reaches the active batch. Cleanup can extend
+wall time. It is skipped when the chair fails, claims are absent or time
+is insufficient. A failed advisory review alone does not rewrite a
+successful chair response; a global deadline/cancel still applies.
+
+### External adjudication and execution reliability
+
+`metadata.externalReview` records selected claim IDs, omitted claims,
+graph incompleteness, status, per-route observations and dispatch
+receipts. Counts describe supported, unsupported or uncertain
+assessments. Contradictions are explicit; agreement is not truth.
+The original graph, finding severities, policy gate, internal judge,
+revision selection and chair answer are not changed. The HTML evidence
+report presents this advisory section using escaped, bounded text.
+Overall cost is unknown for any run configured with external review:
+known internal subtotal is separate, never a complete monetary budget.
+Replay and fixed-topology evaluation cannot auto-export a configured
+external review or restore external review authority from an artifact.
+
+`summarizeExternalReviewHistory(registry, reports)` is an offline,
+non-executing recommendation API. It accepts up to 100 caller-supplied
+reports, matches full configured route fingerprints, deduplicates
+request IDs and discards conflicting duplicate receipts. It reports
+valid/invalid/unavailable attempts, skipped entries, median duration,
+valid correlated assessment rate and a 95% Wilson lower bound.
+A minimum of five samples is required for ranking, with median duration
+and ID as tie-breakers. Conservative alias duplicates are omitted from
+recommendations. These are execution-format reliability statistics,
+not calibrated accuracy, independence or measured task quality.
+History is unverified caller data; no automatic routing, persistence,
+provider authentication or silent dispatch is performed.
+
+### Operator-owned External Agent MCP API
+
+Set `CONSILIUM_EXTERNAL_REGISTRY` on the MCP server to the absolute path
+of a trusted registry file (bounded to 128 KiB). The caller cannot supply
+a registry path, executable, credentials, command arguments or new route.
+The server exposes:
+- consilium_external_agents: non-executing registry listing.
+- consilium_external_history: non-executing history summary; input reports
+  are explicitly supplied and unverified.
+- consilium_external_dispatch: explicit batch export, disabled by default.
+  Requires server environment `CONSILIUM_EXTERNAL_MCP_EXPORT=1`,
+  registry allowExport true and caller export_consent true. Selected
+  agent IDs, task text, timeout and concurrency are the only dispatch
+  inputs. Project localOnly and monetary-budget restrictions deny export.
+
+Example dispatch arguments (only after operator enablement):
+
+```json
+{"agent_ids":["reviewer"],"task":"Review this nonconfidential example.",
+ "export_consent":true,"timeout_ms":60000,"concurrency":1}
+```
+
+MCP request cancellation is connected to the active external batch.
+Local process tree termination and remote stop remain best-effort;
+server termination or lost remote responses can leave cleanup uncertain.
+No automatic activation of external review in consilium_run from
+untrusted config. The new phase and MCP API were verified using
+synthetic subprocesses and loopback backends; real model/remote
+inference remains unverified. Full external role substitution and
+quality-calibrated autonomous routing are future work.

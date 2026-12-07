@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from 'fs';
+import {parseExternalReviewPolicy} from '../../domain/council/external-review.js';
 import {parseLocalResourcePolicy} from '../../domain/models/local-resources.js';
 import {parseHybridRoutes,assertHybridCloudPolicy} from '../hybrid-routing.js';
 import { parseReservationPolicy } from '../../domain/council/budget-reservations.js';
@@ -107,6 +108,7 @@ export function cloneConfig(config: ConsiliumConfig): ConsiliumConfig {
     opencodeArgs: config.opencodeArgs ? [...config.opencodeArgs] : undefined,
     plugins: config.plugins ? [...config.plugins] : undefined,
     hybridRoutes:config.hybridRoutes===undefined?undefined:structuredClone(config.hybridRoutes),
+    externalReviewPolicy:config.externalReviewPolicy===undefined?undefined:structuredClone(config.externalReviewPolicy),
     localResourcePolicy: config.localResourcePolicy===undefined?undefined:structuredClone(config.localResourcePolicy),
     presets: clonePresets(config.presets)
   };
@@ -125,6 +127,7 @@ export function mergeWithDefaults(partial: Partial<ConsiliumConfig>): ConsiliumC
     ...base,
     ...partial,
     hybridRoutes:partial.hybridRoutes===undefined?undefined:structuredClone(partial.hybridRoutes),
+    externalReviewPolicy:partial.externalReviewPolicy===undefined?undefined:structuredClone(partial.externalReviewPolicy),
     localResourcePolicy:partial.localResourcePolicy===undefined?undefined:structuredClone(partial.localResourcePolicy),
     experts: partial.experts ? partial.experts.map(expert => ({ ...expert })) : base.experts,
     chair: { ...base.chair, ...partial.chair },
@@ -327,6 +330,7 @@ export function validateConfig(config: ConsiliumConfig): string[] {
   }
   if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text' && config.runtime !== 'hybrid') warnings.push('Unsupported runtime.');
   if(config.runtime==='hybrid'){try{assertHybridCloudPolicy(config,parseHybridRoutes(config.hybridRoutes));}catch{warnings.push('Invalid hybrid route or cloud permission policy.');}}else if(config.hybridRoutes!==undefined||config.hybridAllowCloud!==undefined)warnings.push('Hybrid routing options require hybrid runtime.');
+  if(config.externalReviewPolicy!==undefined){try{parseExternalReviewPolicy(config.externalReviewPolicy);}catch{warnings.push('Invalid externalReviewPolicy; explicit trusted review routes required.');}}
   if(config.localResourcePolicy!==undefined){try{parseLocalResourcePolicy(config.localResourcePolicy);if(!config.runtime||config.runtime==='opencode')throw new Error('Text runtime required');}catch{warnings.push('Invalid localResourcePolicy for direct text runtime.');}}
   if (config.localRuntimeFailover !== undefined && (typeof config.localRuntimeFailover !== 'boolean' || (config.localRuntimeFailover && config.runtime !== 'mixed-text' && config.runtime !== 'hybrid'))) warnings.push('localRuntimeFailover requires mixed-text or hybrid and a boolean.');
   if (config.localInferenceConcurrency !== undefined && (!Number.isInteger(config.localInferenceConcurrency) || config.localInferenceConcurrency < 1 || config.localInferenceConcurrency > 8 || config.runtime === undefined || config.runtime === 'opencode')) warnings.push('localInferenceConcurrency requires a text runtime and integer 1..8.');
@@ -468,7 +472,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency', 'localResourcePolicy', 'hybridRoutes', 'hybridAllowCloud'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency', 'localResourcePolicy', 'hybridRoutes', 'hybridAllowCloud', 'externalReviewPolicy'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];

@@ -21,6 +21,7 @@ import { toolListAgents } from './agents.js';
 import { toolDiffRuns, toolGetRun, toolListRuns, toolSarif } from './artifacts.js';
 import { toolDoctor } from './doctor.js';
 import {toolInventory} from './inventory.js';
+import {toolExternalAgents,toolExternalHistory,toolExternalDispatch} from './external.js';
 import { toolInitFree } from './init-free.js';
 import { toolFreeModels } from './models.js';
 import { toolConsiliumReplay } from './replay.js';
@@ -48,6 +49,12 @@ export async function executeTool(
         return await toolDoctor();
       case 'consilium_inventory':
         return await toolInventory(args);
+      case 'consilium_external_agents':
+        return await toolExternalAgents(args);
+      case 'consilium_external_history':
+        return await toolExternalHistory(args);
+      case 'consilium_external_dispatch':
+        return await toolExternalDispatch(args,requestId);
       case 'consilium_init_free':
         return await toolInitFree(args);
       case 'consilium_list_runs':
@@ -86,7 +93,7 @@ function buildInitializeResult(
     },
     serverInfo: { name: SERVER_NAME, version },
     instructions:
-      'lv24-opencode-consilium runs a council of expert AI agents through the OpenCode CLI. Use consilium_run to ask the council a task, consilium_replay to re-run a saved run with its task, models and replayable options, consilium_list_agents to inspect configured experts, consilium_free_models to discover free models, consilium_doctor to diagnose setup issues, consilium_inventory to inspect local hardware and model endpoints, and consilium_init_free to propose or apply a free-model configuration. Saved runs are read-only: consilium_list_runs, consilium_get_run, consilium_sarif and consilium_diff_runs inspect them without calling a model. Long runs stream notifications/progress when the request supplies _meta.progressToken; no partial result chunks are returned.'
+      'lv24-opencode-consilium runs a council of expert AI agents through the OpenCode CLI. Use consilium_run to ask the council a task, consilium_replay to re-run a saved run with its task, models and replayable options, consilium_list_agents to inspect configured experts, consilium_free_models to discover free models, consilium_doctor to diagnose setup issues, consilium_inventory to inspect local hardware and model endpoints, and consilium_init_free to propose or apply a free-model configuration. External agent tools require an operator-owned registry; consilium_external_agents and consilium_external_history are non-executing, while consilium_external_dispatch requires separately enabled export and explicit consent. Saved runs are read-only: consilium_list_runs, consilium_get_run, consilium_sarif and consilium_diff_runs inspect them without calling a model. Long runs stream notifications/progress when the request supplies _meta.progressToken; no partial result chunks are returned.'
   };
 }
 

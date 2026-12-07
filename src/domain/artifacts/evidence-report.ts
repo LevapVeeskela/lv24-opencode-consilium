@@ -53,6 +53,13 @@ export function renderEvidenceReport(metadata:unknown):string{
     html+=details('Excluded responses',list(arr(g.excluded,64).map(e=>label(e.agent)+' — '+label(e.reason))))+'</section>';
   }else if(m.evidenceGraph!==undefined){html+='<section><h2>Evidence Graph</h2><p>Unsupported or malformed graph metadata.</p></section>';}
   html+=assessmentSection('Skeptic Agent',m.skeptic)+assessmentSection('Independent Judge',m.judge);
+  const external=obj(m.externalReview);
+  if(external.schemaVersion===1&&external.advisory===true){
+    html+='<section><h3>External advisory review</h3><p>Status: '+label(external.status)+'; omitted claims: '+count(external.omittedClaims)+'. Reported assessments are not verified findings or independent proof.</p>'
+      +(external.graphIncomplete===true?'<p class="err">Source graph incomplete.</p>':'')
+      +list(arr(external.claims,5).map(c=>'<code>'+label(c.claimId)+'</code>: '+label(c.pattern)+'; support '+count(c.supported)+', objection '+count(c.unsupported)+', uncertain '+count(c.uncertain)))
+      +arr(external.observations,8).map(o=>details(label(o.agentId)+' - '+label(o.status),'<p>Dispatch: '+label(o.receiptStatus)+'; cleanup: '+label(o.cleanup)+'</p>'+list(arr(o.verdicts,5).map(v=>'<code>'+label(v.claimId)+'</code> '+label(v.verdict)+': '+label(v.reason))))).join('')+'</section>';
+  }
   const revision=obj(m.revision);
   if(Object.keys(revision).length){
     const candidates=arr(revision.candidates,2);

@@ -42,6 +42,7 @@ export function applyReplayPlan(
 ): ReplayConfigResult {
   // Artifacts never select an executable backend or endpoint; require the operator's current config to match.
   if(resolveRuntime(artifact.metadata?.runtime)!==resolveRuntime(config.runtime))throw new Error('Replay runtime mismatch: explicitly configure the original runtime before replay');
+  if(config.externalReviewPolicy!==undefined||artifact.metadata?.externalReview!==undefined)throw new Error('External review replay is disabled; explicitly start a new trusted run');
   if(config.runtime==='hybrid')throw new Error('Hybrid replay is disabled until artifacts attest the explicit route policy; run with trusted config instead');
   const changeSet=artifact.metadata?.changeSet;
   if(changeSet!==undefined&&(!changeSet||typeof changeSet!=='object'||!('source' in changeSet)||changeSet.source!=='git'))throw new Error('Imported change-set replay requires re-importing the original review input');

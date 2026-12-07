@@ -87,7 +87,7 @@ test('model-bound reservation rejects uncalibrated fallback before dispatch',asy
   try{
     const ledger=createBudgetReservations({limitMicros:1000000,estimates:{expert:200000},phaseModels:{expert:['ollama/primary']}});
     const tracker=createCostTracker(1,ledger);
-    const cfg=createFakeConfig(f.opencodePath,f.dir,{fallbackModels:['ollama/other']});
+    const cfg=createFakeConfig(f.opencodePath,f.dir,{fallbackModels:['ollama/other'],timeouts:{expert:20000,chair:5000,shutdown:1000}});
     const attempts=[];
     const r=await callAgent('build','review',cfg,{model:'ollama/primary',retries:0,costTracker:tracker,modelAttempts:attempts});
     assert.equal(r.errorCode,'COST_LIMIT');
