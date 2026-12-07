@@ -174,9 +174,10 @@ bundle in a localOnly runtime. Dry-run validates the reference without making
 network calls.
 
 Metadata is fetched before and after the raw diff. A changed base/head/count
-causes an error rather than accepting an inconsistent review input. GitHub
-base SHA denotes the reported target branch commit, not necessarily the
-merge base. The GitHub changed-files count must match the patch headers;
+or changed line totals cause an error rather than accepting an inconsistent
+review input. GitHub base SHA denotes the reported target branch commit, not
+necessarily the merge base. GitHub changed-files and additions/deletions
+counts must be present and match the patch headers and text hunk totals;
 GitLab raw diffs are conservatively marked incomplete because API limits
 cannot be ruled out. Even a matching count and well-formed hunks do not prove
 that all hunks are present or rule out an intervening change that was reverted.
@@ -215,3 +216,28 @@ Local protocol tests use synthetic HTTP endpoints and relay responses.
 Live server availability, actual model inference, real remote API credential
 behavior and autonomous external reviewer collaboration are separate
 acceptance tasks. No release is published by this implementation.
+
+### Manual live acceptance (2026-12-07)
+
+The following unauthenticated public API checks were executed through the
+actual CLI on Windows/Node 24 (no credentials or private repository code):
+
+- `consilium fetch-change --remote-change 'github:octokit/rest.js#659'`:
+  exit 0, bundle complete=true (747 patch characters).
+- `consilium fetch-change --remote-change 'gitlab:gitlab-org/gitlab-runner#8115'`:
+  exit 0, bundle complete=false (1012 patch characters), as designed.
+
+The actual LV24 Agent Bus gateway also passed a synthetic create/post/reply/
+read/close round trip with correlated request and reply sequences. This
+exercises the gateway contract, not the Consilium relay helper process or an
+independent model reviewer. No project artifact or secret was exported.
+
+For real local inference, start an operator-trusted local daemon, choose an
+already installed model and use the explicit text runtime config above.
+Run a harmless synthetic task with `--format json` and verify successful
+expert/chair attempts, matching requested and observed model IDs, correct
+runtime provenance and no invented USD cost. No model downloads or daemon
+configuration changes are required by the smoke procedure. If the daemon
+is unavailable, record the check as blocked, not passed. On the above test
+machine both standard loopback ports were unavailable; real inference and
+authenticated private API access are still unverified.

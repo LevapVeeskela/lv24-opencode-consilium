@@ -12,7 +12,7 @@ import {buildRelayHandoff,requestRelayHandoff,parseHandoffVerdicts} from '../dis
 
 const patch='diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n-old\n+new\n';
 const base='a'.repeat(40),head='b'.repeat(40);
-const gh={number:1,base:{sha:base,repo:{full_name:'owner/repo'}},head:{sha:head},changed_files:1};
+const gh={number:1,base:{sha:base,repo:{full_name:'owner/repo'}},head:{sha:head},changed_files:1,additions:1,deletions:1};
 const gl={iid:1,references:{full:'group/project!1'},diff_refs:{base_sha:base,head_sha:head},changes_count:'1'};
 function transport(before,after=before,body=patch){
  const calls=[];
@@ -42,6 +42,15 @@ test('remote fetch rejects moved refs, invalid identity and malformed reference;
  assert.equal((await fetchRemoteChange('github:owner/repo#1',{get:transport({...gh,changed_files:2}).get})).manifest.complete,false);
  for(const r of ['https://example.com','github:owner/repo/extra#1','github:owner/../repo#1','gitlab:group/project#0'])assert.throws(()=>parseRemoteChangeRef(r));
  await assert.rejects(()=>getRemoteText('https://example.com/a',{},1000,100),/Unsupported remote origin/);
+});
+test('GitHub completeness requires stable and matching line totals, not only file count',async()=>{
+ const fetchWith=(metadata,body=patch)=>fetchRemoteChange('github:owner/repo#1',{get:transport(metadata,metadata,body).get});
+ assert.equal((await fetchWith({...gh,additions:2,deletions:2})).manifest.complete,false);
+ assert.equal((await fetchWith({...gh,additions:undefined})).manifest.complete,false);
+ assert.equal((await fetchWith({...gh,deletions:-1})).manifest.complete,false);
+ await assert.rejects(()=>fetchRemoteChange('github:owner/repo#1',{get:transport(gh,{...gh,additions:2}).get}),/moved/);
+ const twoHunks=patch+'@@ -5 +5 @@\n---old\n+++new\n';
+ assert.equal((await fetchWith({...gh,additions:2,deletions:2},twoHunks)).manifest.complete,true);
 });
 test('fetch-change dry-run performs no network, localOnly rejects explicit fetch',async t=>{
  const logs=[];t.mock.method(console,'log',(...a)=>logs.push(a.join(' ')));

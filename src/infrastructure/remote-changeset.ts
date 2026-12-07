@@ -44,10 +44,10 @@ export const getRemoteText:RemoteGet=async(url,headers,timeoutMs,maxBytes)=>{
 function snapshot(source:RemoteChangeRef['source'],raw:string,ref:RemoteChangeRef){
   let v:unknown;try{v=JSON.parse(raw);}catch{throw new Error('Invalid remote metadata JSON');}
   check(isRecord(v),'Invalid remote metadata');
-  let base:unknown,head:unknown,count:unknown;
+  let base:unknown,head:unknown,count:unknown,additions:unknown,deletions:unknown;
   if(source==='github'){
     check(v.number===ref.number&&isRecord(v.base)&&isRecord(v.head)&&isRecord(v.base.repo)&&typeof v.base.repo.full_name==='string'&&v.base.repo.full_name.toLowerCase()===ref.repository.toLowerCase(),'GitHub PR identity mismatch');
-    base=v.base.sha;head=v.head.sha;count=v.changed_files;
+    base=v.base.sha;head=v.head.sha;count=v.changed_files;additions=v.additions;deletions=v.deletions;
   }else{
     check(v.iid===ref.number&&isRecord(v.diff_refs)&&isRecord(v.references)&&v.references.full===ref.repository+'!'+ref.number,'GitLab MR identity mismatch');
     base=v.diff_refs.base_sha;head=v.diff_refs.head_sha;
@@ -55,7 +55,8 @@ function snapshot(source:RemoteChangeRef['source'],raw:string,ref:RemoteChangeRe
     count=typeof v.changes_count==='string'&&/^\d+$/.test(v.changes_count)?Number(v.changes_count):undefined;
   }
   check(commit(base)&&commit(head)&&base!==head,'Missing remote commit identity');
-  return {base,head,count:typeof count==='number'&&Number.isSafeInteger(count)&&count>0?count:undefined};
+  const nonnegative=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0?n:undefined;
+  return {base,head,count:typeof count==='number'&&Number.isSafeInteger(count)&&count>0?count:undefined,additions:nonnegative(additions),deletions:nonnegative(deletions)};
 }
 export async function fetchRemoteChange(refInput:unknown,options:{token?:string;timeoutMs?:number;get?:RemoteGet}={}):Promise<RemoteChangeBundle>{
   const ref=parseRemoteChangeRef(refInput);
@@ -77,10 +78,18 @@ export async function fetchRemoteChange(refInput:unknown,options:{token?:string;
   const before=snapshot(ref.source,await read(url,'application/json',1024*1024),ref);
   const patch=await read(ref.source==='github'?url:url+'/raw_diffs',ref.source==='github'?'application/vnd.github.diff':'text/plain',4*1024*1024);
   const after=snapshot(ref.source,await read(url,'application/json',1024*1024),ref);
-  check(before.base===after.base&&before.head===after.head&&before.count===after.count,'Remote change moved during fetch; retry explicitly');
-  const files=patch.split('\n').filter(l=>l.startsWith('diff --git ')).length;
-  // Counts cannot prove that all hunks are present; GitLab limits are less predictable.
-  const complete=ref.source==='github'&&before.count!==undefined&&files===before.count;
+  check(before.base===after.base&&before.head===after.head&&before.count===after.count&&before.additions===after.additions&&before.deletions===after.deletions,'Remote change moved during fetch; retry explicitly');
+  let files=0,additions=0,deletions=0,inHunk=false;
+  for(const line of patch.split('\n')){
+    if(line.startsWith('diff --git ')){files++;inHunk=false;continue;}
+    if(line.startsWith('@@ ')){inHunk=true;continue;}
+    if(inHunk&&line.startsWith('+'))additions++;
+    if(inHunk&&line.startsWith('-'))deletions++;
+  }
+  // Aggregate line counts detect missing whole hunks even when file counts match.
+  // Counts still do not authenticate the content; GitLab limits remain unknown.
+  const complete=ref.source==='github'&&before.count!==undefined&&files===before.count&&
+    before.additions!==undefined&&before.deletions!==undefined&&additions===before.additions&&deletions===before.deletions;
   const manifest=parseChangeSetManifest({schemaVersion:1,source:ref.source,repository:ref.repository,number:ref.number,baseSha:before.base,headSha:before.head,patchFile:'inline.diff',patchSha256:createHash('sha256').update(patch,'utf8').digest('hex'),complete});
   const normalized=normalizeImportedChangeSet(manifest,patch,1000000);
   // Preserve original bytes, mark incomplete if syntax checks or caps failed.
