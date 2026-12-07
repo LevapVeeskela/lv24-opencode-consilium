@@ -52,6 +52,7 @@ import {
 } from '../domain/council/prompts.js';
 import { collectFindings } from './findings.js';
 import { buildEvidenceGraph } from '../domain/council/evidence-graph.js';
+import { assessDeliberation, compareDeliberation, optionalPhaseBlock, type DeliberationReport } from '../domain/council/deliberation.js';
 import { buildSkepticRequest, parseSkepticResponse, type SkepticReport } from '../domain/council/skeptic.js';
 import { sumUsage } from './helpers.js';
 import { buildJudgeRequest, emptyJudgeReport, parseJudgeResponse, type JudgeReport } from '../domain/council/judge.js';
@@ -242,6 +243,10 @@ export class Consilium {
     const readOnly = options.readOnly ?? runConfig.readOnly === true;
     const isolate = options.isolate ?? runConfig.isolate === true;
     const safety = { readOnly, isolate };
+    const adaptive = options.adaptiveDeliberation ?? runConfig.adaptiveDeliberation ?? false;
+    if (typeof adaptive !== 'boolean') throw new Error('adaptiveDeliberation must be boolean');
+    if (adaptive && (!findingsEnabled || !readOnly)) throw new Error('adaptiveDeliberation requires findings and readOnly');
+    if (adaptive && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('adaptiveDeliberation forbids autoApprove and arbitrary opencodeArgs');
     const judgeModel = options.judgeModel ?? runConfig.judgeModel;
     const revisionRounds = options.revisionRounds ?? runConfig.revisionRounds ?? 0;
     if (!Number.isInteger(revisionRounds) || revisionRounds < 0 || revisionRounds > 2) throw new Error('revisionRounds must be 0, 1 or 2');
@@ -437,6 +442,13 @@ export class Consilium {
       let expertResults: AgentResult[];
       let debate: DebateOutcome | undefined;
       let deadlineHit: boolean;
+      let deliberation: DeliberationReport | undefined;
+      const optionalBlock = () => optionalPhaseBlock(costTracker.report(),modelAttempts,checkRunDeadline()||controller.isCancelled());
+      const initializeDeliberation=(results:AgentResult[])=>{
+        const initial=assessDeliberation(results,task);
+        deliberation={mode:'adaptive',maxRounds:rounds,rounds:1,initial:initial.signals,final:initial.signals,debate:'skipped',debateReason:rounds===1?'round-limit':'not-started',skeptic:skepticModel===undefined?'not-configured':'skipped',judge:judgeModel===undefined?'not-configured':'skipped'};
+        return initial;
+      };
 
       if (rounds === 2) {
         const debatePhase = await runExpertPhaseWithDeadline(
@@ -449,6 +461,13 @@ export class Consilium {
               modelAttempts
             });
 
+            const initial=adaptive?initializeDeliberation(firstRound):undefined;
+            if(initial&&deliberation){
+              const block=optionalBlock();
+              if(block||firstRound.filter(r=>r.success).length<2){deliberation.debate='blocked';deliberation.debateReason=block??'fewer-than-two-successful-experts';return {results:firstRound,debate:undefined};}
+              if(initial.signals.reasons.length===0){deliberation.debateReason='low-risk-literal-support';return {results:firstRound,debate:undefined};}
+              deliberation.debateReason=initial.signals.reasons.join(', ');
+            }
             const successful = firstRound.filter(result => result.success);
             if (successful.length < 2 || controller.isCancelled()) {
               return { results: firstRound, debate: undefined };
@@ -469,6 +488,30 @@ export class Consilium {
               costTracker,
               modelAttempts
             });
+            if(initial&&deliberation){
+              if(!outcome){deliberation.debate='blocked';deliberation.debateReason='debate-not-started';}
+              else{
+                deliberation.debate='performed';deliberation.rounds=2;
+                const candidate=assessDeliberation(outcome.results,task);
+                const completed=new Set(modelAttempts.filter(a=>a.phase==='debate'&&a.success).map(a=>a.agent));
+                if(outcome.metadata.participants.some(a=>!completed.has(a))){
+                  candidate.signals.incomplete=true;candidate.signals.reasons.push('incomplete-debate');
+                }
+                const comparison=compareDeliberation(initial,candidate);
+                deliberation.progress=comparison.progress;
+                deliberation.missingOriginalClaimIds=comparison.missingOriginalClaimIds;
+                deliberation.final=candidate.signals;
+                if(comparison.missingOriginalClaimIds.length){
+                  deliberation.retainedInitial=true;
+                  deliberation.initialGraph=initial.graph;deliberation.candidateGraph=candidate.graph;
+                  deliberation.final={...initial.signals,reasons:[...initial.signals.reasons,'original-claims-lost-in-debate']};
+                  // Retain original positions, but preserve combined per-expert usage.
+                  const retained=firstRound.map((r,i)=>({...r,usage:outcome.results[i]?.usage??r.usage,duration:outcome.results[i]?.duration??r.duration}));
+                  outcome.note='Adaptive debate: original positions retained because a candidate omitted original claim IDs; candidate graph preserved in metadata.';
+                  return {results:retained,debate:outcome};
+                }
+              }
+            }
             return {
               results: outcome?.results ?? firstRound,
               debate: outcome
@@ -487,6 +530,7 @@ export class Consilium {
         );
         expertResults = expertPhase.value;
         deadlineHit = expertPhase.hit;
+        if(adaptive)initializeDeliberation(expertResults);
       }
 
       const parallelTime = Date.now() - parallelStarted;
@@ -511,7 +555,11 @@ export class Consilium {
       let judgeResult: AgentResult | undefined;
       let revision: RevisionReport | undefined;
       const revisionUsage: AgentResult[] = [];
-      if (skepticModel !== undefined) {
+      if(deliberation&&deadlineHit){deliberation.final={...deliberation.final,incomplete:true,reasons:[...deliberation.final.reasons,'expert-deadline']};}
+      const skepticBlock=deliberation?optionalBlock():undefined;
+      const skepticNeeded=!deliberation||deliberation.final.reasons.length>0;
+      if(deliberation&&skepticModel!==undefined){deliberation.skeptic=skepticNeeded&&!skepticBlock?'requested':'skipped';deliberation.skepticReason=skepticBlock??(skepticNeeded?'evidence-risk':'low-risk-literal-support');}
+      if (skepticModel !== undefined && skepticNeeded && !skepticBlock) {
         const request = buildSkepticRequest(buildEvidenceGraph(expertResults, undefined, task), task);
         skeptic = {status:'skipped',requestedModel:skepticModel,assessments:[],missingClaimIds:request.selected.map(c=>c.claimId),omittedClaims:request.omittedClaims};
         if (!checkRunDeadline() && !controller.isCancelled() && !costTracker.exceeded() && request.selected.length > 0) {
@@ -524,7 +572,10 @@ export class Consilium {
           } catch {
             skeptic = {...skeptic,status:'failed',error:'review dispatch failed'};
           }
-        } else skeptic.error = request.selected.length === 0 ? 'no claims to assess' : 'cancelled, deadline or budget';
+        } else {
+          skeptic.error = request.selected.length === 0 ? 'no claims to assess' : 'cancelled, deadline or budget';
+          if(deliberation){deliberation.skeptic='skipped';deliberation.skepticReason=skeptic.error;}
+        }
       }
       let costExceeded = costTracker.exceeded();
       if (costExceeded) {
@@ -559,6 +610,7 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),
           ...(revision === undefined ? {} : {revision}),
@@ -637,11 +689,15 @@ export class Consilium {
         chairResult = { ...chairResult, success: false, errorCode: 'DEADLINE', errorMessage: `Run deadline ${runDeadlineMs} ms reached`, text: '[Дедлайн всего запуска]' };
       }
       // Preserve the actual chair answer; judge failures cannot rewrite it.
-      if (judgeModel !== undefined) {
+      const judgeBlock=deliberation?optionalBlock():undefined;
+      const judgeNeeded=!deliberation||revisionRounds>0||deliberation.final.reasons.length>0||deliberation.skeptic==='requested'||assessDeliberation(expertResults,task,chairResult).signals.reasons.length>0;
+      if(deliberation&&judgeModel!==undefined){deliberation.judge=judgeNeeded&&!judgeBlock?'requested':'skipped';deliberation.judgeReason=judgeBlock??(judgeNeeded?'evidence-risk-or-revision':'low-risk-literal-support');}
+      if (judgeModel !== undefined && judgeNeeded && !judgeBlock) {
         const request = buildJudgeRequest(buildEvidenceGraph(expertResults,chairResult,task),chairResult,task,skeptic);
         judge = emptyJudgeReport(request,judgeModel);
         if (!chairResult.success || checkRunDeadline() || controller.isCancelled() || costTracker.exceeded() || request.selected.length === 0) {
           judge.error = !chairResult.success ? 'chair failed' : request.selected.length === 0 ? 'no claims to assess' : 'cancelled, deadline or budget';
+          if(deliberation){deliberation.judge='skipped';deliberation.judgeReason=judge.error;}
         } else {
           try {
             const cfg=cloneConfig(runConfig);
@@ -667,7 +723,7 @@ export class Consilium {
           for (let round=1;round<=revisionRounds;round++) {
             if (this.cancelRequested) {revision.status='cancelled';break;}
             if (checkRunDeadline() || controller.isCancelled()) {revision.status='deadline';break;}
-            if (costTracker.exceeded()) {revision.status='budget';break;}
+            if (costTracker.exceeded() || (deliberation && optionalBlock())) {revision.status='budget';break;}
             try {
               // No session continuation or fallback for either re-review call.
               const cfg=cloneConfig(runConfig);
@@ -685,7 +741,7 @@ export class Consilium {
               if(!candidate.success){revision.status='failed';break;}
               row.graph=buildEvidenceGraph(expertResults,candidate,task);
               row.missingOriginalClaimIds=missingOriginalClaims(originalGraph,row.graph);
-              if(costTracker.exceeded()){revision.status='budget';break;}
+              if(costTracker.exceeded()||(deliberation&&optionalBlock())){revision.status='budget';break;}
               const request=buildJudgeRequest(row.graph,candidate,task,skeptic);
               if(request.selected.length===0){row.judge={...emptyJudgeReport(request,judgeModel),error:'no claims to assess'};break;}
               const reviewed=await callAgent('general',request.prompt,cfg,{model:judgeModel,retries:0,fallbackModels:[],controller,costTracker,modelAttempts,phase:'judge'});
@@ -693,7 +749,7 @@ export class Consilium {
               row.judge=reviewed.success&&!checkRunDeadline()?parseJudgeResponse(reviewed.text,request,judgeModel):{...emptyJudgeReport(request,judgeModel),status:'failed',error:reviewed.errorCode??'review failed or deadline'};
               if(this.cancelRequested){revision.status='cancelled';break;}
               if(checkRunDeadline()||controller.isCancelled()){revision.status='deadline';break;}
-              if(costTracker.exceeded()){revision.status='budget';break;}
+              if(costTracker.exceeded()||(deliberation&&optionalBlock())){revision.status='budget';break;}
               if(row.judge.recommendation==='accept'&&row.missingOriginalClaimIds.length===0&&!originalGraph.truncated){
                 // Usage of the replaced chair is retained, candidate usage is now the selected chair.
                 revisionUsage.splice(revisionUsage.indexOf(candidate),1);
@@ -743,6 +799,7 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),
           ...(revision === undefined ? {} : {revision}),
@@ -770,6 +827,7 @@ export class Consilium {
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),
           ...(revision === undefined ? {} : {revision}),

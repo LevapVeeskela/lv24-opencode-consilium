@@ -8,6 +8,7 @@ import type { EvidenceGraph } from './council/evidence-graph.js';
 import type { SkepticReport } from './council/skeptic.js';
 import type { JudgeReport } from './council/judge.js';
 import type { RevisionReport } from './council/revision.js';
+import type { DeliberationReport } from './council/deliberation.js';
 import type { FailOnLevel } from './artifacts/baseline.js';
 import type { PolicyGateStatus } from './artifacts/policy-gate.js';
 import type { CouncilPreset } from './council/presets.js';
@@ -94,6 +95,7 @@ export interface ConsiliumMetadata extends Record<string, unknown> {
   skeptic?: SkepticReport;
   judge?: JudgeReport;
   revision?: RevisionReport;
+  deliberation?: DeliberationReport;
   modelAttempts?: ModelAttempt[];
   runDeadline?: { limitMs: number; hit: boolean };
   /** Сводка структурированных находок (только при findings: true) */
@@ -277,6 +279,8 @@ export interface ConsiliumConfig {
   judgeModel?: string;
   /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
   revisionRounds?: number;
+  /** Opt-in evidence-driven deliberation within configured round limit. */
+  adaptiveDeliberation?: boolean;
   /** Автоматически выбирать экспертов по задаче/диффу */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD; при превышении председатель не запускается */
@@ -374,6 +378,8 @@ export interface RunOptions {
   judgeModel?: string;
   /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
   revisionRounds?: number;
+  /** Opt-in evidence-driven deliberation within configured round limit. */
+  adaptiveDeliberation?: boolean;
   /** Переопределить умный выбор экспертов */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD */
@@ -510,6 +516,8 @@ export interface CLIOptions {
   judgeModel?: string;
   /** Opt-in bounded revision attempts (0 disables, 1 or 2 enables). */
   revisionRounds?: number;
+  /** Opt-in evidence-driven deliberation within configured round limit. */
+  adaptiveDeliberation?: boolean;
   /** Отключить структурированные находки */
   noFindings?: boolean;
   /** Отключить джиттер retry */

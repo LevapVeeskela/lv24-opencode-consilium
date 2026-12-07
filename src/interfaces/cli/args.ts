@@ -415,6 +415,12 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--no-consensus':
         options.noConsensus = true;
         break;
+      case '--adaptive-deliberation':
+        options.adaptiveDeliberation = true;
+        break;
+      case '--no-adaptive-deliberation':
+        options.adaptiveDeliberation = false;
+        break;
       case '--revision-rounds':
         options.revisionRounds = parseNonNegativeInt(requireNumericValue(argv, ++i, arg), arg);
         if (options.revisionRounds > 2) throw new UsageError('--revision-rounds must be 0, 1 or 2');

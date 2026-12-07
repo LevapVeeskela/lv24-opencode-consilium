@@ -89,6 +89,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'Collect structured findings (severity, category, file, line, claim, evidence, confidence) into metadata.findings.'
         },
+        adaptive_deliberation: {type: 'boolean', description: 'Opt-in evidence-driven deliberation within rounds limit; requires findings and read_only.'},
         revision_rounds: {
           type: 'integer', minimum: 0, maximum: 2, description: 'Opt-in bounded chair revision attempts; requires judge_model.'
         },

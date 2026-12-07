@@ -8,3 +8,4 @@ export * from './domain/council/revision.js';
 export * from './domain/models/intelligence.js';
 export * from './domain/models/router.js';
 export * from './domain/council/expert-selection.js';
+export * from './domain/council/deliberation.js';

@@ -54,6 +54,7 @@ export function applyCliOverrides(config: ConsiliumConfig, options: CLIOptions):
   if (options.noArtifacts) result.artifacts = false;
   if (options.consensus === true) result.consensus = true;
   if (options.noConsensus) result.consensus = false;
+  if (options.adaptiveDeliberation !== undefined) result.adaptiveDeliberation = options.adaptiveDeliberation;
   if (options.revisionRounds !== undefined) result.revisionRounds = options.revisionRounds;
   if (options.judgeModel !== undefined) result.judgeModel = options.judgeModel;
   if (options.skepticModel !== undefined) result.skepticModel = options.skepticModel;
