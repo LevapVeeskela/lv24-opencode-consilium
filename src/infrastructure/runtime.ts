@@ -1,7 +1,7 @@
 /** Shared invocation boundary; admission, retry and provenance remain in calls.ts. */
 import { request } from 'node:http';
 import type { AgentResult, AgentUsage, ConsiliumConfig } from '../domain/types.js';
-import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities } from '../domain/runtime.js';
+import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, resolveTextBackend, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities } from '../domain/runtime.js';
 import { runAgentProcess, type ProcessCallOptions } from './opencode/spawn.js';
 import { checkOpenCodeAvailable } from './opencode/version.js';
 import { assertExecutionPolicy } from './opencode/project-config-risk.js';
@@ -21,12 +21,17 @@ export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
   if(config.localOnly!==true||config.readOnly!==true)throw new Error(runtime+' requires localOnly and readOnly');
   if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error(runtime+' does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
   if(config.maxCost!==undefined||config.budgetPolicy!==undefined)throw new Error(runtime+' cannot enforce monetary budget: cost telemetry unavailable');
-  const port=runtime==='ollama-text'?config.ollamaPort??11434:config.lmstudioPort??1234;
-  if(!Number.isInteger(port)||port<1||port>65535)throw new Error(runtime==='ollama-text'?'Invalid ollamaPort':'Invalid lmstudioPort');
-  const models=[...config.experts.map(e=>e.model),config.chair.model,...(config.fallbackModels??[])];
-  if(config.skepticModel!==undefined)models.push(config.skepticModel);
-  if(config.judgeModel!==undefined)models.push(config.judgeModel);
-  if(!models.every(runtime==='ollama-text'?isOllamaTextModel:isLmStudioTextModel))throw new Error(runtime+' requires explicit compatible model IDs without variants');
+  const models=configuredTextModels(config);
+  const backends=runtime==='mixed-text'?new Set(models.map(resolveTextBackend)):new Set([runtime]);
+  if(runtime!=='mixed-text'&&!models.every(runtime==='ollama-text'?isOllamaTextModel:isLmStudioTextModel))throw new Error(runtime+' requires explicit compatible model IDs without variants');
+  for(const backend of backends){
+    const port=backend==='ollama-text'?config.ollamaPort??11434:config.lmstudioPort??1234;
+    if(!Number.isInteger(port)||port<1||port>65535)throw new Error(backend==='ollama-text'?'Invalid ollamaPort':'Invalid lmstudioPort');
+  }
+
+}
+function configuredTextModels(config:ConsiliumConfig):Array<string|undefined>{
+  return [...config.experts.map(e=>e.model),config.chair.model,...(config.fallbackModels??[]),...(config.skepticModel===undefined?[]:[config.skepticModel]),...(config.judgeModel===undefined?[]:[config.judgeModel])];
 }
 const MAX_BODY=1024*1024;
 type HttpResult={status:number;value:unknown};
@@ -154,7 +159,21 @@ const lmstudio:RuntimeAdapter={id:'lmstudio-text',capabilities:RUNTIME_CAPABILIT
       return r.status===200&&isRecord(r.value)&&Array.isArray(r.value.data);
     }catch{return false;}
   },invoke:invokeLmStudio};
-export function getRuntimeAdapter(config:Pick<ConsiliumConfig,'runtime'>):RuntimeAdapter{
+const mixed:RuntimeAdapter={id:'mixed-text',capabilities:RUNTIME_CAPABILITIES['mixed-text'],
+  async preflight(config,controller){
+    assertTextRuntimeConfig(config);
+    const backends=new Set(configuredTextModels(config).map(resolveTextBackend));
+    const ready=await Promise.all([...backends].map(id=>REGISTRY[id].preflight(config,controller)));
+    return ready.every(Boolean);
+  },
+  invoke(options){
+    assertTextRuntimeConfig(options.config);
+    return REGISTRY[resolveTextBackend(options.model)].invoke(options);
+  }
+};
+const REGISTRY:Readonly<Record<RuntimeId,RuntimeAdapter>>=Object.freeze({opencode,'ollama-text':ollama,'lmstudio-text':lmstudio,'mixed-text':mixed});
+/** Run-level adapter when model is omitted, actual backend for an individual dispatch. */
+export function getRuntimeAdapter(config:Pick<ConsiliumConfig,'runtime'>,model?:string):RuntimeAdapter{
   const runtime=resolveRuntime(config.runtime);
-  return runtime==='opencode'?opencode:runtime==='ollama-text'?ollama:lmstudio;
+  return REGISTRY[runtime==='mixed-text'&&model!==undefined?resolveTextBackend(model):runtime];
 }

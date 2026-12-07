@@ -7,7 +7,7 @@ import type { ConsiliumConfig } from '../domain/types.js';
 import type { ArtifactRun } from '../domain/artifacts/artifacts.js';
 import { planReplay } from '../domain/artifacts/replay.js';
 import type { ReplayPlan } from '../domain/artifacts/replay.js';
-import { resolveRuntime } from '../domain/runtime.js';
+import { resolveRuntime, resolveTextBackend } from '../domain/runtime.js';
 
 /** Опции применения плана повтора */
 export interface ReplayConfigOptions {
@@ -50,6 +50,22 @@ export function applyReplayPlan(
   });
 
   const byName = new Map(config.experts.map(expert => [expert.name, expert]));
+  if(config.runtime==='mixed-text'){
+    // In a mixed run the model ID selects the backend. Do not let an artifact
+    // silently change the explicitly authorized role or fallback routing.
+    const same=(actual:unknown,expected:unknown)=>{
+      resolveTextBackend(actual);
+      if(actual!==expected)throw new Error('Mixed-text replay requires matching explicit role model IDs');
+    };
+    for(const expert of plan.experts)same(expert.model,byName.get(expert.name)?.model);
+    if(plan.chair.agent!==config.chair.agent)throw new Error('Mixed-text replay requires matching explicit chair agent');
+    same(plan.chair.model,config.chair.model);
+    const recorded=plan.options.fallbackModels??[];
+    const configured=config.fallbackModels??[];
+    if(recorded.length!==configured.length||recorded.some((m,i)=>m!==configured[i]))throw new Error('Mixed-text replay requires matching explicit fallback models');
+    recorded.forEach(resolveTextBackend);
+    if(plan.options.session!==undefined)throw new Error('Mixed-text replay cannot restore sessions');
+  }
   config.experts = plan.experts.map((expert, index) => {
     const base = byName.get(expert.name) ?? {
       name: expert.name,

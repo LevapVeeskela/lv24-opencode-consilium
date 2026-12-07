@@ -168,7 +168,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     if (call.controller.isCancelled()) {
       return cancelledResult(call.agentName, call.attempt, call.model);
     }
-    const runtime = getRuntimeAdapter(call.config);
+    const runtime = getRuntimeAdapter(call.config,call.model);
     const phase = options.phase ?? (options.isChair ? 'chair' : 'expert');
     const reservation = options.costTracker?.reservations?.admit(phase, call.model);
     if (reservation && !reservation.admitted) return { agent: call.agentName, model: call.model, text: '', success: false,
@@ -428,6 +428,10 @@ export async function callAgent(
   const sessionBase = options.session ?? config.session;
   if(getRuntimeAdapter(config).capabilities.textOnly&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('Text-only runtime cannot use sessions or monetary budget tracking');
   const fallbackModels = options.fallbackModels ?? config.fallbackModels ?? [];
+  if(config.runtime==='mixed-text'){
+    // Validate the effective dispatch and fallback pool before any provider sees text.
+    assertTextRuntimeConfig({...config,experts:[{name:agentName,model:options.model}],fallbackModels});
+  }
 
   const defaultTimeout = isChair
     ? sanitizeTimeout(config.timeouts?.chair, DEFAULT_CHAIR_TIMEOUT)

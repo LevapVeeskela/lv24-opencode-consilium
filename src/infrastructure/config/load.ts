@@ -319,7 +319,7 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     try { parseReservationPolicy(config.budgetPolicy); }
     catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
   }
-  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text') warnings.push('Unsupported runtime.');
+  if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text') warnings.push('Unsupported runtime.');
   if (config.lmstudioPort !== undefined && (!Number.isInteger(config.lmstudioPort) || config.lmstudioPort < 1 || config.lmstudioPort > 65535)) warnings.push('lmstudioPort must be a valid TCP port.');
   if (config.ollamaPort !== undefined && (!Number.isInteger(config.ollamaPort) || config.ollamaPort < 1 || config.ollamaPort > 65535)) warnings.push('ollamaPort must be a valid TCP port.');
   if (config.adaptiveDeliberation !== undefined && typeof config.adaptiveDeliberation !== 'boolean') warnings.push('adaptiveDeliberation must be boolean.');

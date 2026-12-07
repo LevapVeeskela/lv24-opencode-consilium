@@ -382,7 +382,7 @@ export class Consilium {
       );
     }
 
-      if (!checkRunDeadline() && !(await runtime.preflight(runConfig, controller)) && !checkRunDeadline() && !this.cancelRequested) {
+      if (!checkRunDeadline() && !(await runtime.preflight({...runConfig,skepticModel,judgeModel}, controller)) && !checkRunDeadline() && !this.cancelRequested) {
         throw new Error(
           runtime.id==='opencode'?'OpenCode CLI не найден. Установите: npm install -g opencode-ai (или укажите opencodePath в конфиге)':'Configured loopback API unavailable: '+runtime.id
         );

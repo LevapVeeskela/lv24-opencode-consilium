@@ -69,8 +69,8 @@ from an artifact. Legacy artifacts without runtime metadata imply OpenCode.
 
 The current alternative adapter is for API and explicit CLI config. No
 automatic runtime switching, arbitrary remote endpoint selection, direct MCP
-runtime override, LM Studio adapter or alternate-runtime fixed benchmark
-is enabled. Existing eval and benchmark commands require OpenCode.
+runtime override or alternate-runtime fixed benchmark is enabled. Explicit
+mixed-text routing is described below. Existing eval and benchmark commands require OpenCode.
 Use a real daemon smoke test separately; automated tests use a fake loopback
 HTTP server, not actual inference.
 
@@ -241,3 +241,59 @@ configuration changes are required by the smoke procedure. If the daemon
 is unavailable, record the check as blocked, not passed. On the above test
 machine both standard loopback ports were unavailable; real inference and
 authenticated private API access are still unverified.
+
+## W5: explicit mixed-text council
+
+The optional `mixed-text` run mode routes each explicitly named model to the
+matching direct text backend: `ollama/<name>:<tag>` or `lmstudio/<exact ID>`.
+The expert, debate, chair, skeptic, judge and revision call paths share this
+router. OpenCode remains the default single runtime and is not a target of
+mixed-text; tool-enabled and cloud calls are never implicit fallback targets.
+
+Example (replace the IDs with installed local models):
+
+```json
+{
+  "runtime": "mixed-text",
+  "localOnly": true,
+  "readOnly": true,
+  "autoDiscoverAgents": false,
+  "ollamaPort": 11434,
+  "lmstudioPort": 1234,
+  "experts": [
+    {"name": "arch", "model": "ollama/qwen:latest"},
+    {"name": "sec", "model": "lmstudio/publisher/model"}
+  ],
+  "chair": {"agent": "general", "model": "lmstudio/publisher/model"},
+  "fallbackModels": ["ollama/qwen:latest"],
+  "findings": true
+}
+```
+
+All configured model IDs, including fallbacks and effective skeptic/judge
+models, must be valid before inference. Every referenced backend is probed
+once at run preflight; a missing or invalid service prevents the run from
+starting. A backend can be used without the other when no model refers to
+it. During a run, the existing explicit fallback chain can switch backend
+on MODEL_UNAVAILABLE, RATE_LIMITED or EMPTY_RESPONSE, but not on malformed
+responses, cancellation, or authentication errors. This is model-level
+fallback, not service-outage failover. Retries and concurrency limits remain
+shared; the current scheduler does not allocate VRAM or enforce per-backend
+limits. Skeptic and judge calls retain their existing no-fallback policy.
+
+The run metadata records `runtime: "mixed-text"`; each individual dispatched
+attempt records the actual backend, requested and observed model IDs, and
+server-reported tokens when available. Monetary telemetry remains missing,
+not zero. Replay requires the same explicit run mode, exact configured role model IDs,
+chair agent and fallback order; it cannot select a backend or endpoint from
+an artifact. If a prior fallback changed the final model, explicitly configure
+that model for the replayed role first. Alternate-runtime fixed-topology eval
+is still disabled. Mixed-text retains all text-only restrictions: localOnly,
+readOnly, no discovery, tools, sessions, worktree isolation, autoApprove,
+raw OpenCode flags, variants or monetary budgets. The local daemon remains
+a trusted boundary and may not be an OS-level network sandbox.
+
+Validation uses separate synthetic loopback servers for both protocols,
+including CLI dispatch, debate, cross-backend model fallback and preflight
+failure. Real inference requires both configured services and installed
+models; no automatic downloads or server startup are performed.

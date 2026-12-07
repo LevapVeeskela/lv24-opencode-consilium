@@ -169,3 +169,111 @@ test('LM Studio compatible response rejects mismatched identity, tool calls and 
     assert.equal(r.success,false,m);assert.equal(r.errorCode,'PARSE_ERROR');
   }
 });
+
+test('mixed-text routes experts, debate and chair by exact model ID to both backends',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const lm=await server(t,(_req,res,body)=>{
+    if(!body){res.end(JSON.stringify({data:[{id:'reviewer'}]}));return;}
+    res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'review'}}],usage:{prompt_tokens:7,completion_tokens:3}}));
+  });
+  const config={...oll.config,runtime:'mixed-text',lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'},{name:'sec',model:'lmstudio/reviewer'}],chair:{agent:'general',model:'lmstudio/reviewer'}};
+  const r=await new Consilium(config).run('synthetic review',{rounds:2});
+  assert.equal(r.success,true);
+  assert.equal(r.metadata.runtime,'mixed-text');
+  assert.equal(r.metadata.costTelemetry,'missing');
+  assert.equal(r.usage.cost,undefined);
+  assert.equal(oll.calls.filter(c=>c.path==='/api/version').length,1);
+  assert.equal(lm.calls.filter(c=>c.path==='/v1/models').length,1);
+  assert.ok(oll.calls.filter(c=>c.body).every(c=>c.body.model==='a:latest'));
+  assert.ok(lm.calls.filter(c=>c.body).every(c=>c.body.model==='reviewer'));
+  assert.ok(r.metadata.modelAttempts.some(a=>a.phase==='debate'));
+  assert.ok(r.metadata.modelAttempts.some(a=>a.phase==='chair'&&a.runtime==='lmstudio-text'));
+  assert.ok(r.metadata.modelAttempts.every(a=>a.runtime===(a.requestedModel.startsWith('ollama/')?'ollama-text':'lmstudio-text')&&a.requestedModel===a.observedModels[0]));
+  assert.equal(existsSync(join(config.cwd,'.opencode')),false);
+});
+
+test('mixed-text fallback changes backend only on eligible failure, records both attempts',async t=>{
+  const oll=await server(t,(_req,res,body)=>{
+    if(body.model==='missing:latest'){res.statusCode=404;res.end('{}');return;}
+    success(res,body);
+  });
+  const lm=await server(t,(_req,res,body)=>{
+    if(!body){res.end(JSON.stringify({data:[]}));return;}
+    res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'review'}}]}));
+  });
+  const config={...oll.config,runtime:'mixed-text',lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/missing:latest'}],chair:{agent:'general',model:'ollama/c:latest'},fallbackModels:['lmstudio/backup']};
+  const r=await new Consilium(config).run('synthetic review');
+  assert.equal(r.success,true);
+  assert.equal(r.experts[0].model,'lmstudio/backup');
+  assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.phase==='expert').map(a=>[a.runtime,a.requestedModel,a.success,a.errorCode]),[
+    ['ollama-text','ollama/missing:latest',false,'MODEL_UNAVAILABLE'],
+    ['lmstudio-text','lmstudio/backup',true,undefined]
+  ]);
+  assert.equal(lm.calls.filter(c=>c.path==='/v1/chat/completions').length,1);
+  assert.equal(r.usage.cost,undefined);
+});
+
+test('mixed-text validates every role and fallback before network, forbids unsafe configuration',async t=>{
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body));
+  const mixed={...config,runtime:'mixed-text'};
+  for(const override of [{localOnly:false},{readOnly:false},{autoDiscoverAgents:true},{isolate:true},{session:'x'},{maxCost:0},{fallbackModels:['openai/cloud']},{experts:[{name:'arch'}]},{chair:{agent:'general',model:'ollama/a:cloud'}},{lmstudioPort:0,fallbackModels:['lmstudio/backup']}])
+    await assert.rejects(()=>new Consilium({...mixed,...override}).run('synthetic review'),/mixed-text|lmstudioPort|monetary budget/);
+  assert.equal(calls.length,0);
+  assert.throws(()=>createBenchmarkRunner(mixed),/requires OpenCode/);
+});
+
+test('mixed-text CLI accepts explicit trusted configuration and emits actual backend provenance',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const lm=await server(t,(_req,res,body)=>{
+    if(!body){res.end(JSON.stringify({data:[]}));return;}
+    res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'review'}}]}));
+  });
+  const conf=join(oll.config.cwd,'mixed.json');
+  writeFileSync(conf,JSON.stringify({...oll.config,runtime:'mixed-text',lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'}}));
+  const cli=fileURLToPath(new URL('../dist/interfaces/cli/main.js',import.meta.url));
+  const result=await new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,[cli,'--config',conf,'--format','json','--silent','synthetic task'],{cwd:oll.config.cwd,stdio:['ignore','pipe','pipe']});
+    let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
+    child.once('error',reject);child.once('close',code=>resolve({code,stdout,stderr}));
+  });
+  assert.equal(result.code,0,result.stderr+' '+result.stdout);
+  const json=JSON.parse(result.stdout);
+  assert.equal(json.metadata.runtime,'mixed-text');
+  assert.deepEqual(json.metadata.modelAttempts.map(a=>[a.phase,a.runtime]),[['expert','ollama-text'],['chair','lmstudio-text']]);
+});
+test('mixed-text refuses inference when a configured backend fails protocol preflight',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const lm=await server(t,(_req,res)=>{res.statusCode=401;res.end('{}');});
+  const config={...oll.config,runtime:'mixed-text',lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'}};
+  await assert.rejects(()=>new Consilium(config).run('synthetic review'),/Configured loopback API unavailable: mixed-text/);
+  assert.ok(oll.calls.every(c=>c.body===undefined));
+  assert.ok(lm.calls.every(c=>c.body===undefined));
+});
+
+test('mixed-text routes skeptic, judge and bounded revision without weakening review policy',async t=>{
+  const block=payload=>'\x60\x60\x60json\n'+JSON.stringify(payload)+'\n\x60\x60\x60';
+  const claim={claim:'does not filter by owner',severity:'high',category:'security',evidence:'changed lookup'};
+  const reply=(model,prompt)=>{
+    if(prompt.startsWith('You are a skeptical code reviewer')||prompt.startsWith('You are an independent final-review judge')){
+      const data=JSON.parse(prompt.slice(prompt.indexOf('\n\n')+2));
+      const skeptic=prompt.startsWith('You are a skeptical');
+      return block({assessments:data.claims.map(c=>({claimId:c.claimId,verdict:skeptic?'supported':data.chair.includes('REVISED_MARKER')?'adequate':'needs-revision',reason:'synthetic evidence',assertionIds:[c.assertions[0].id]}))});
+    }
+    if(model==='chair'){
+      const revised=prompt.includes('Revise the prior answer');
+      return (revised?'REVISED_MARKER\n':'')+block({findings:revised?[claim]:[],rejected:[]});
+    }
+    return block({findings:[claim],rejected:[]});
+  };
+  const oll=await server(t,(_req,res,body)=>success(res,body,{response:reply(body.model,body.prompt.slice(body.prompt.indexOf('\n\n')+2))}));
+  const lm=await server(t,(_req,res,body)=>{
+    if(!body){res.end(JSON.stringify({data:[]}));return;}
+    res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:reply(body.model,body.messages[1].content)}}]}));
+  });
+  const config={...oll.config,runtime:'mixed-text',lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'},{name:'sec',model:'lmstudio/expert'}],chair:{agent:'general',model:'lmstudio/chair'},findings:true,revisionRounds:1};
+  const r=await new Consilium(config).run('review changed lookup',{skepticModel:'ollama/skeptic:latest',judgeModel:'lmstudio/judge'});
+  assert.equal(r.success,true);
+  assert.equal(r.metadata.revision.selectedRound,1);
+  assert.equal(r.metadata.judge.recommendation,'accept');
+  assert.deepEqual(r.metadata.modelAttempts.filter(a=>['skeptic','judge','revision'].includes(a.phase)).map(a=>[a.phase,a.runtime]),[['skeptic','ollama-text'],['judge','lmstudio-text'],['revision','lmstudio-text'],['judge','lmstudio-text']]);
+});

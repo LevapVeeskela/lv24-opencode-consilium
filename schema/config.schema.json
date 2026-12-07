@@ -67,7 +67,7 @@
         "protect": {"type": "array", "uniqueItems": true, "maxItems": 2, "items": {"enum": ["chair", "judge"]}}
       }
     },
-    "runtime": {"enum": ["opencode", "ollama-text", "lmstudio-text"], "default": "opencode"},
+    "runtime": {"enum": ["opencode", "ollama-text", "lmstudio-text", "mixed-text"], "default": "opencode"},
     "ollamaPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "lmstudioPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "adaptiveDeliberation": { "type": "boolean", "default": false },

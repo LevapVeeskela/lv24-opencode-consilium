@@ -125,8 +125,9 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
   I/O-free, public subpaths stay backward compatible.
 - **Run:** resolve experts and models → parallel experts with bounded concurrency (default 3) →
   optional consensus/debate/findings/gate → chair synthesis → artifacts and reports.
-- **OpenCode is the runtime:** each call spawns `opencode run --standalone --format json` with
-  the prompt on stdin; NDJSON usage/cost/errors become typed `errorCode`s.
+- **Runtime adapters:** OpenCode is the default (`opencode run --standalone --format json`).
+  Explicit local text runtimes support Ollama, LM Studio/OpenAI-compatible loopback,
+  or `mixed-text` with per-model routing and fallback. See [runtime adapters](docs/runtime-adapters.md).
 - **State is files:** `.consilium/runs/<id>/run.json`, `report.md`, `experts/<agent>.md`;
   artifacts are written atomically and `run.json` goes last.
 - **Safe by default:** project config is untrusted, read-only denies writes/shell/MCP tools,

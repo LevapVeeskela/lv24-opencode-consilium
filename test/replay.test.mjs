@@ -210,3 +210,20 @@ test('вход не мутирует: артефакт и defaults неизме�
   assert.equal(JSON.stringify(defaults), beforeDefaults);
   assert.deepEqual(planReplay(run, defaults).options.fallbackModels, ['f/m1', 'f/m2']);
 });
+
+test('mixed-text replay cannot authorize new role, backend, fallback or session from artifact',()=>{
+  const artifact=makeRun({
+    chairAgent:'general',
+    experts:[{agent:'arch',model:'ollama/a:latest',success:true,text:'t'}],
+    models:{arch:'ollama/a:latest',general:'lmstudio/chair'},
+    metadata:{runtime:'mixed-text',fallbackModels:['lmstudio/backup'],localOnly:true}
+  });
+  const cfg=()=>mergeWithDefaults({runtime:'mixed-text',experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'},fallbackModels:['lmstudio/backup'],ollamaPort:12345,lmstudioPort:12346,localOnly:true,readOnly:true,autoDiscoverAgents:false});
+  assert.doesNotThrow(()=>applyReplayPlan(cfg(),artifact));
+  const changed=cfg();
+  assert.throws(()=>applyReplayPlan(changed,{...artifact,experts:[{agent:'arch',model:'lmstudio/other',success:true,text:'t'}]}),/matching explicit role model IDs/);
+  assert.equal(changed.experts[0].model,'ollama/a:latest');
+  assert.throws(()=>applyReplayPlan(cfg(),{...artifact,metadata:{...artifact.metadata,fallbackModels:['ollama/other:latest']}}),/matching explicit fallback models/);
+  assert.throws(()=>applyReplayPlan(cfg(),{...artifact,metadata:{...artifact.metadata,session:'unsafe'}}),/cannot restore sessions/);
+  assert.throws(()=>applyReplayPlan({...cfg(),runtime:'opencode'},artifact),/Replay runtime mismatch/);
+});
