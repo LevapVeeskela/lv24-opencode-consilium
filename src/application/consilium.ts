@@ -19,14 +19,13 @@ import {
   callAgent,
   callExpertsParallel,
   callChair,
-  checkOpenCodeAvailable,
   createRunController,
   type RunController
 } from '../infrastructure/opencode/agents.js';
 import { resolveCwd } from '../infrastructure/opencode/spawn.js';
+import { getRuntimeAdapter, assertTextRuntimeConfig } from '../infrastructure/runtime.js';
 import { redactDeep, redactHighConfidenceSecrets } from '../shared/redact.js';
 import {
-  assertExecutionPolicy,
   findProjectConfigRisks,
   formatProjectConfigRisks
 } from '../infrastructure/opencode/project-config-risk.js';
@@ -290,6 +289,8 @@ export class Consilium {
       delete runConfig.deadlineMs;
     }
 
+    const runtime = getRuntimeAdapter(runConfig);
+    assertTextRuntimeConfig({...runConfig, budgetPolicy, skepticModel, judgeModel});
     // Model selection policy, not a network sandbox.
     if (runConfig.localOnly === true) {
       if (options.chair !== undefined && options.chair !== runConfig.chair.agent) {
@@ -381,10 +382,9 @@ export class Consilium {
       );
     }
 
-      assertExecutionPolicy(runConfig, resolveCwd(runConfig));
-      if (!checkRunDeadline() && !(await checkOpenCodeAvailable(runConfig, controller)) && !checkRunDeadline() && !this.cancelRequested) {
+      if (!checkRunDeadline() && !(await runtime.preflight(runConfig, controller)) && !checkRunDeadline() && !this.cancelRequested) {
         throw new Error(
-          'OpenCode CLI не найден. Установите: npm install -g opencode-ai (или укажите opencodePath в конфиге)'
+          runtime.id==='opencode'?'OpenCode CLI не найден. Установите: npm install -g opencode-ai (или укажите opencodePath в конфиге)':'Ollama loopback API unavailable'
         );
       }
 
@@ -408,7 +408,7 @@ export class Consilium {
         });
       }
 
-      if (readOnly) {
+      if (readOnly && runtime.id==='opencode') {
         // Read-only ограничивает инструменты агентов, но не MCP/плагины/провайдеров
         // из проектного opencode.json: предупреждаем до применения слоя.
         const riskWarning = formatProjectConfigRisks(
@@ -417,7 +417,7 @@ export class Consilium {
         if (riskWarning !== undefined) hooks.onLog?.('warn', riskWarning);
       }
 
-      if (readOnly && !isolate) {
+      if (readOnly && !isolate && runtime.id==='opencode') {
         // Слой пишется до запуска агентов и снимается в finally.
         // Проектный .opencode/opencode.json приоритетнее прямого opencode.json,
         // поэтому OpenCode читает эти deny-правила для каждого дочернего процесса.
@@ -633,6 +633,8 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          runtime: runtime.id,
+          ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
@@ -825,6 +827,8 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          runtime: runtime.id,
+          ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
@@ -854,6 +858,8 @@ export class Consilium {
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          runtime: runtime.id,
+          ...(runtime.capabilities.reportedCost?{}:{costTelemetry:'missing'}),
           ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),

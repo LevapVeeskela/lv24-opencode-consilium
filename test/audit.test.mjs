@@ -148,6 +148,8 @@ test('buildAuditRequest формирует задачу с diff и маркер�
   const request = await buildAuditRequest({ since: 'HEAD~1', cwd: root });
 
   assert.equal(request.ref, 'HEAD~1');
+  assert.equal(request.changeSet.source, 'git');
+  assert.equal(request.changeSet.scope, 'range');
   assert.equal(request.truncated, false);
   assert.deepEqual(sorted(request.files), ['src/app.ts', 'src/new.ts']);
   assert.match(request.task, /Audit the changes since HEAD~1/);

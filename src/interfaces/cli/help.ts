@@ -91,6 +91,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
   --verify                (models/init) Проверить модели реальным запросом
   --no-verify             (init) Не проверять модели (быстрее)
 
+  --changeset-file <file>  Import a hash-bound GitHub/GitLab unified patch manifest (read-only)
   --diff                  Добавить git diff текущих изменений к задаче
   --staged                Использовать staged-изменения
   --base <ref>            Сравнить с веткой/коммитом

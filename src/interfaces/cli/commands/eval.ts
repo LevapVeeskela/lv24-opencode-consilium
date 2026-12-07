@@ -78,6 +78,7 @@ export function resolveEvalRunner(options: CLIOptions): EvalRunner {
   }
 
   const baseConfig = applyCliOverrides(loaded.config, options);
+  if(baseConfig.runtime!==undefined&&baseConfig.runtime!=='opencode')throw new UsageError('Evaluation currently requires OpenCode runtime');
   const runnerConfig: Partial<ConsiliumConfig> = {
     ...baseConfig,
     findings: true,
@@ -116,6 +117,7 @@ export function resolveEvalRunner(options: CLIOptions): EvalRunner {
 
 /** Fixed topology and fresh workspace per cell; score the final answer only. */
 export function createBenchmarkRunner(base: ConsiliumConfig): BenchmarkRunner {
+  if(base.runtime!==undefined&&base.runtime!=='opencode')throw new Error('Fixed-topology benchmark currently requires OpenCode runtime');
   return async (fixture, arm, plan) => {
     const cwd = mkdtempSync(join(tmpdir(), 'consilium-bench-'));
     const start = performance.now();
@@ -223,6 +225,7 @@ async function commandBenchmark(options: CLIOptions, fixturesDir: string, deps: 
     config.fallbackModels = [];
     if (config.opencodeArgs?.length) throw new UsageError('Benchmark rejects arbitrary opencodeArgs');
     const base = applyCliOverrides(config, {task:'',localOnly:options.localOnly});
+    if(base.runtime!==undefined&&base.runtime!=='opencode')throw new UsageError('Fixed-topology benchmark currently requires OpenCode runtime');
     base.opencodePath = resolveOpenCodePath(base);
     const probeDir = mkdtempSync(join(tmpdir(), 'consilium-bench-probe-'));
     let version: string | null;

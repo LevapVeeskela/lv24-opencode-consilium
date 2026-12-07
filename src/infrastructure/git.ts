@@ -69,15 +69,15 @@ const DEFAULT_TIMEOUT_MS = 30000;
 /** Собирает аргументы git diff */
 function buildDiffArgs(options: GitDiffOptions): string[] {
   if (options.staged) {
-    return ['diff', '--staged', '--no-color'];
+    return ['diff', '--staged', '--no-color', '--no-ext-diff', '--no-textconv', '--'];
   }
 
   const base = options.base;
   if (base !== undefined && base.trim().length > 0) {
-    return ['diff', base, '--no-color'];
+    return ['diff', '--no-color', '--no-ext-diff', '--no-textconv', validateGitRef(base), '--'];
   }
 
-  return ['diff', '--no-color'];
+  return ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--'];
 }
 
 /** Запускает git и возвращает stdout */
@@ -434,7 +434,7 @@ export async function getCommitRangeDiff(
     : COMMIT_RANGE_TIMEOUT_MS;
 
   const result = await execGitCapture(
-    ['diff', '--no-color', '--unified=3', `${validatedRef}...HEAD`],
+    ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '--unified=3', `${validatedRef}...HEAD`, '--'],
     options.cwd,
     timeoutMs
   );

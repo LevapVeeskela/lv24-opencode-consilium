@@ -82,6 +82,7 @@ export async function commandAudit(
     // Аудит — ревью: по умолчанию без права записи. --allow-write снимает запрет.
     readOnly: options.readOnly ?? true,
     // Diff уже встроен в задачу: сообщаем run, пуст ли он и обрезан ли.
+    changeSetInfo: request.changeSet,
     diffInfo: {
       empty: request.diff.trim().length === 0,
       truncated: request.truncated,

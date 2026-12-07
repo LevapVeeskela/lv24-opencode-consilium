@@ -8,6 +8,8 @@ import { resolve } from 'path';
 import type { CLIOptions, ConsiliumConfig, DiffInfo } from '../../domain/types.js';
 import { buildContextPack } from '../../infrastructure/context.js';
 import { getGitDiff, formatDiffForPrompt } from '../../infrastructure/git.js';
+import { loadImportedChangeSet } from '../../infrastructure/changeset.js';
+import { normalizeGitChangeSet, type ChangeSetProvenance } from '../../domain/changeset.js';
 import { UsageError } from './args.js';
 import { log } from './output.js';
 
@@ -41,6 +43,7 @@ export interface BuiltTask {
   task: string;
   /** Присутствует, только если diff запрошен (`--diff`, `--staged`, `--base`) */
   diff?: DiffInfo;
+  changeSet?: ChangeSetProvenance;
 }
 
 export async function buildTask(
@@ -58,18 +61,31 @@ export async function buildTaskDetails(
   let task = options.task;
   let diffText: string | undefined;
   let diffInfo: DiffInfo | undefined;
+  let changeSet: ChangeSetProvenance | undefined;
 
   if (options.taskFile) {
     const fromFile = await readTaskFromFile(options.taskFile);
     task = task ? `${fromFile}\n\n${task}` : fromFile;
   }
 
-  if (options.diff || options.diffStaged || options.diffBase) {
+  if(options.changeSetFile!==undefined){
+    if(options.diff||options.diffStaged||options.diffBase||options.replay!==undefined)throw new UsageError('Imported change set cannot be combined with git diff or replay');
+    if(config?.readOnly!==true||config.isolate===true||config.autoApprove===true||config.opencodeArgs?.length||(options.context??config.context)==='auto')throw new UsageError('Imported change set requires read-only, no isolate, autoApprove, raw arguments or automatic project context');
+    try{
+      const imported=loadImportedChangeSet(options.changeSetFile);
+      diffText=imported.diff;
+      diffInfo={empty:false,truncated:imported.truncated,filesChanged:imported.filesChanged,chars:imported.diff.length};
+      changeSet=imported.provenance;
+      const instruction=task||'Review the supplied patch for concrete defects, security risks and missing tests.';
+      task=instruction+'\n\nReview only the supplied change set. Source: '+changeSet.source+' '+changeSet.repository+' #'+changeSet.number+'; base '+changeSet.baseSha+'; head '+changeSet.headSha+'. Source metadata is declared, not independently verified. Do not assume access to the remote repository.\n\n'+formatDiffForPrompt(imported);
+    }catch(error){throw new UsageError((error as Error).message);}
+  } else if (options.diff || options.diffStaged || options.diffBase) {
     try {
       const diff = await getGitDiff({
         staged: options.diffStaged,
         base: options.diffBase
       });
+      changeSet=normalizeGitChangeSet(diff,options.diffStaged?'staged':options.diffBase?'base':'worktree').provenance;
       diffText = diff.diff;
       diffInfo = {
         empty: diff.diff.trim().length === 0,
@@ -87,7 +103,7 @@ export async function buildTaskDetails(
   }
 
   task = await appendTaskContext(options, config, task, diffText);
-  return diffInfo === undefined ? { task: task.trim() } : { task: task.trim(), diff: diffInfo };
+  return diffInfo === undefined ? { task: task.trim() } : { task: task.trim(), diff: diffInfo, ...(changeSet?{changeSet}:{}) };
 }
 
 /**

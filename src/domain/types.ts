@@ -3,6 +3,8 @@
  * @module lv24-opencode-consilium
  */
 
+import type { RuntimeId } from './runtime.js';
+import type { ChangeSetProvenance } from './changeset.js';
 import type { FindingsSummary } from './council/findings.js';
 import type { EvidenceGraph } from './council/evidence-graph.js';
 import type { SkepticReport } from './council/skeptic.js';
@@ -44,6 +46,7 @@ export interface AgentUsage {
 /** Evidence emitted by OpenCode, not independent provider verification. */
 export interface ModelAttempt {
   sequence: number;
+  runtime?: RuntimeId;
   phase: 'expert' | 'debate' | 'skeptic' | 'chair' | 'judge' | 'revision';
   agent: string;
   retry: number;
@@ -99,6 +102,7 @@ export interface ConsiliumMetadata extends Record<string, unknown> {
   deliberation?: DeliberationReport;
   budgetReservations?: ReservationSnapshot;
   modelAttempts?: ModelAttempt[];
+  runtime?: RuntimeId;
   runDeadline?: { limitMs: number; hit: boolean };
   /** Сводка структурированных находок (только при findings: true) */
   findings?: FindingsSummary;
@@ -113,6 +117,7 @@ export interface ConsiliumMetadata extends Record<string, unknown> {
   policyGate?: PolicyGateStatus;
   /** Сведения о git diff, добавленном к задаче (`--diff`, `audit`) */
   diff?: DiffInfo;
+  changeSet?: ChangeSetProvenance;
 }
 
 /** Что именно из diff попало на ревью */
@@ -245,6 +250,10 @@ export interface OutputConfig {
  * Полная конфигурация
  */
 export interface ConsiliumConfig {
+  /** Explicit execution backend; defaults to OpenCode. */
+  runtime?: RuntimeId;
+  /** Numeric loopback Ollama port, no arbitrary URLs. */
+  ollamaPort?: number;
   version?: string;
   experts: ExpertConfig[];
   chair: ChairConfig;
@@ -607,6 +616,9 @@ export interface CLIOptions {
   gateAllowPartial?: boolean;
   /** Сведения о diff, уже встроенном в задачу вызывающей командой (audit) */
   diffInfo?: DiffInfo;
+  changeSetFile?: string;
+  /** Internal audit provenance for a prebuilt task. */
+  changeSetInfo?: ChangeSetProvenance;
   /** Действие команды baseline */
   baselineAction?: 'accept' | 'prune';
   /** Аргумент baseline accept: id артефакта или latest */

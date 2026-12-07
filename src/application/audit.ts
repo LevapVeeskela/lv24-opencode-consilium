@@ -9,6 +9,8 @@ import {
   type CommitRangeDiffResult
 } from '../infrastructure/git.js';
 
+import { normalizeGitChangeSet, type ChangeSetProvenance } from '../domain/changeset.js';
+
 export { GitRefError as AuditRefError } from '../infrastructure/git.js';
 export type { GitRefErrorCode as AuditRefErrorCode } from '../infrastructure/git.js';
 
@@ -39,6 +41,7 @@ export interface AuditRequest {
   diff: string;
   files: string[];
   truncated: boolean;
+  changeSet: ChangeSetProvenance;
 }
 
 /** Выбирает инструкцию аудита: пользовательскую или по умолчанию */
@@ -78,7 +81,8 @@ export async function buildAuditRequest(input: BuildAuditRequestInput): Promise<
     task,
     diff: result.diff,
     files: result.files,
-    truncated: result.truncated
+    truncated: result.truncated,
+    changeSet: normalizeGitChangeSet({diff:result.diff,truncated:result.truncated,filesChanged:result.files.length},'range').provenance
   };
 }
 

@@ -4,6 +4,7 @@
  */
 
 import type { CLIOptions, RunOptions } from '../../../domain/types.js';
+import type { ChangeSetProvenance } from '../../../domain/changeset.js';
 import { Consilium, loadConfig } from '../../../application/consilium.js';
 import { diffArtifacts, type ArtifactRun } from '../../../domain/artifacts/artifacts.js';
 import {
@@ -156,6 +157,7 @@ export async function commandRun(options: CLIOptions): Promise<number> {
   let replayArtifact: ArtifactRun | undefined;
   let task: string;
   let diffInfo: DiffInfo | undefined = options.diffInfo;
+  let changeSet: ChangeSetProvenance | undefined = options.changeSetInfo;
   if (options.replay !== undefined) {
     try {
       replayArtifact = loadArtifact(options.replay, artifactsRoot);
@@ -196,6 +198,7 @@ export async function commandRun(options: CLIOptions): Promise<number> {
     }
     task = built.task;
     diffInfo = built.diff ?? diffInfo;
+    changeSet = built.changeSet ?? changeSet;
   }
 
   // Задача с diff — это ревью кода: совещательные промпты («3–5 предложений,
@@ -261,6 +264,7 @@ export async function commandRun(options: CLIOptions): Promise<number> {
     runOptions.metadata = { ...(runOptions.metadata ?? {}), diff: diffInfo };
   }
 
+  if(changeSet!==undefined)runOptions.metadata={...(runOptions.metadata??{}),changeSet};
   try {
     const result = await consilium.run(task, runOptions);
 

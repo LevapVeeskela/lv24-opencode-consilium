@@ -7,6 +7,7 @@ import type { ConsiliumConfig } from '../domain/types.js';
 import type { ArtifactRun } from '../domain/artifacts/artifacts.js';
 import { planReplay } from '../domain/artifacts/replay.js';
 import type { ReplayPlan } from '../domain/artifacts/replay.js';
+import { resolveRuntime } from '../domain/runtime.js';
 
 /** Опции применения плана повтора */
 export interface ReplayConfigOptions {
@@ -39,6 +40,10 @@ export function applyReplayPlan(
   artifact: ArtifactRun,
   options: ReplayConfigOptions = {}
 ): ReplayConfigResult {
+  // Artifacts never select an executable backend or endpoint; require the operator's current config to match.
+  if(resolveRuntime(artifact.metadata?.runtime)!==resolveRuntime(config.runtime))throw new Error('Replay runtime mismatch: explicitly configure the original runtime before replay');
+  const changeSet=artifact.metadata?.changeSet;
+  if(changeSet!==undefined&&(!changeSet||typeof changeSet!=='object'||!('source' in changeSet)||changeSet.source!=='git'))throw new Error('Imported change-set replay requires re-importing the original review input');
   const plan = planReplay(artifact, {
     chairAgent: options.chairAgent,
     artifacts: options.artifacts

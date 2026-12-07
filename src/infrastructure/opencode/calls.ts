@@ -45,6 +45,7 @@ import {
   runAgentProcess
 } from './spawn.js';
 import { recordModelAttempt } from '../models/reliability.js';
+import { getRuntimeAdapter, assertTextRuntimeConfig } from '../runtime.js';
 
 const DEFAULT_MAX_CONCURRENCY = 3;
 const DEFAULT_MAX_EXPERT_TEXT = 3000;
@@ -61,6 +62,9 @@ function recordAttemptBestEffort(
   errorCode: string | undefined,
   latencyMs: number
 ): void {
+  // Keep the legacy OpenCode-only reliability store separate from alternate runtimes.
+  // Alternate runtime attempts remain in the run-scoped provenance ledger.
+  if(getRuntimeAdapter(config).id!=='opencode')return;
   // Budget-denied calls never reached a provider; do not penalize reliability.
   if (errorCode === 'COST_LIMIT' || model === undefined || model.trim().length === 0) return;
   try {
@@ -164,6 +168,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     if (call.controller.isCancelled()) {
       return cancelledResult(call.agentName, call.attempt, call.model);
     }
+    const runtime = getRuntimeAdapter(call.config);
     const phase = options.phase ?? (options.isChair ? 'chair' : 'expert');
     const reservation = options.costTracker?.reservations?.admit(phase, call.model);
     if (reservation && !reservation.admitted) return { agent: call.agentName, model: call.model, text: '', success: false,
@@ -172,13 +177,14 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     const started = performance.now();
     const entry: ModelAttempt = {
       sequence: (options.modelAttempts?.length ?? 0) + 1,
+      ...(runtime.id==='opencode'?{}:{runtime:runtime.id}),
       phase: options.phase ?? (options.isChair ? 'chair' : 'expert'),
       agent: call.agentName, retry: call.attempt, requestedModel: call.model,
       durationMs: 0, success: false
     };
     options.modelAttempts?.push(entry);
     try {
-      const result = await runAgentProcess(call);
+      const result = await runtime.invoke(call);
       actualCost = result.usage?.cost;
       options.costTracker?.add(result.agent, result.usage);
       entry.observedModels = result.observedModels;
@@ -217,7 +223,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
   // Заодно проверяем существование агента: для неизвестного имени сразу идём
   // default-агентом, иначе OpenCode создаст сессию с несуществующим агентом.
   let agentExists = agentName.length === 0;
-  if (agentName.length > 0) {
+  if (agentName.length > 0 && getRuntimeAdapter(options.config).id==='opencode') {
     try {
       const resolved = resolveOpenCodeAgent(agentName, {
         opencodeConfigPath: options.config.opencodeConfigPath,
@@ -416,9 +422,11 @@ export async function callAgent(
     phase?: ModelAttempt['phase'];
   } = {}
 ): Promise<AgentResult> {
+  assertTextRuntimeConfig(config);
   const controller = options.controller ?? defaultController;
   const isChair = options.isChair === true;
   const sessionBase = options.session ?? config.session;
+  if(getRuntimeAdapter(config).id==='ollama-text'&&(sessionBase!==undefined||options.costTracker?.report().limit!==undefined||options.costTracker?.reservations!==undefined))throw new Error('ollama-text cannot use sessions or monetary budget tracking');
   const fallbackModels = options.fallbackModels ?? config.fallbackModels ?? [];
 
   const defaultTimeout = isChair

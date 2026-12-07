@@ -9,7 +9,8 @@ import type { AgentResult, AgentUsage } from '../domain/types.js';
 /** Суммирует расход токенов и стоимость по результатам агентов */
 export function sumUsage(results: AgentResult[]): AgentUsage | undefined {
   let found = false;
-  const total: Required<AgentUsage> = {
+  let hasCost = false;
+  const total: Required<Omit<AgentUsage,'cost'>> & Pick<AgentUsage,'cost'> = {
     inputTokens: 0,
     outputTokens: 0,
     reasoningTokens: 0,
@@ -27,9 +28,10 @@ export function sumUsage(results: AgentResult[]): AgentUsage | undefined {
     total.reasoningTokens += usage.reasoningTokens ?? 0;
     total.cacheReadTokens += usage.cacheReadTokens ?? 0;
     total.cacheWriteTokens += usage.cacheWriteTokens ?? 0;
-    total.cost += usage.cost ?? 0;
+    if(typeof usage.cost==='number'&&Number.isFinite(usage.cost)&&usage.cost>=0){total.cost=(total.cost??0)+usage.cost;hasCost=true;}
   }
 
+  if(!hasCost)delete total.cost;
   return found ? total : undefined;
 }
 

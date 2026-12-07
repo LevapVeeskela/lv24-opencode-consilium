@@ -303,6 +303,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--force':
         options.force = true;
         break;
+      case '--changeset-file':
+        options.changeSetFile = requireValue(argv, ++i, arg);
+        break;
       case '--diff':
         options.diff = true;
         break;
@@ -551,6 +554,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.expertPolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length || options.routePolicy !== undefined)) throw new UsageError('--expert-policy requires models --intelligence and cannot be combined with --route-policy');
   if (options.budgetPolicy !== undefined && !options.help && !options.version && options.command !== undefined && options.command !== 'run') throw new UsageError('--budget-policy requires run');
   if (options.feedbackFile !== undefined && !options.help && !options.version && options.command !== 'feedback' && !(options.command==='models'&&options.routePolicy!==undefined&&options.intelligenceFiles?.length)) throw new UsageError('--feedback-file requires feedback or models --intelligence --route-policy');
+  if(options.changeSetFile!==undefined&&!options.help&&!options.version&&((options.command!==undefined&&options.command!=='run')||options.diff||options.diffStaged||options.diffBase||options.replay!==undefined||options.diffRuns!==undefined))throw new UsageError('--changeset-file requires run and cannot be combined with git diff or replay');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');
