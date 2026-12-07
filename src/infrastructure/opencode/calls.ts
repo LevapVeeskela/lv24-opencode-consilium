@@ -165,7 +165,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
       return cancelledResult(call.agentName, call.attempt, call.model);
     }
     const phase = options.phase ?? (options.isChair ? 'chair' : 'expert');
-    const reservation = options.costTracker?.reservations?.admit(phase);
+    const reservation = options.costTracker?.reservations?.admit(phase, call.model);
     if (reservation && !reservation.admitted) return { agent: call.agentName, model: call.model, text: '', success: false,
       errorCode: 'COST_LIMIT', errorMessage: 'Budget reservation denied: ' + reservation.reason };
     let actualCost: number | undefined;

@@ -81,3 +81,22 @@ test('budget policy tightens existing limit and validates protections before spa
     assert.throws(()=>parseArgs(['--budget-policy','{}','review']),/budget-policy/);
   }finally{cleanupDir(f.dir);}
 });
+
+test('model-bound reservation rejects uncalibrated fallback before dispatch',async()=>{
+  const f=createFakeOpenCode(usage+"if(args.includes('--model=ollama/primary')){process.stderr.write('Model unavailable');process.exitCode=1;}else emit('unexpected fallback');");
+  try{
+    const ledger=createBudgetReservations({limitMicros:1000000,estimates:{expert:200000},phaseModels:{expert:['ollama/primary']}});
+    const tracker=createCostTracker(1,ledger);
+    const cfg=createFakeConfig(f.opencodePath,f.dir,{fallbackModels:['ollama/other']});
+    const attempts=[];
+    const r=await callAgent('build','review',cfg,{model:'ollama/primary',retries:0,costTracker:tracker,modelAttempts:attempts});
+    assert.equal(r.errorCode,'COST_LIMIT');
+    assert.match(r.errorMessage,/model-not-calibrated/);
+    assert.equal(attempts.length,1);
+    assert.equal(ledger.report().denied,1);
+    assert.equal(ledger.report().knownSpentMicros,100000);
+    assert.equal(ledger.report().pendingCalls,0);
+    assert.deepEqual(ledger.admit('expert'),{admitted:false,reason:'model-not-calibrated'});
+    assert.throws(()=>createBudgetReservations({limitMicros:1000000,estimates:{expert:100,chair:100},phaseModels:{expert:['ollama/primary']}}),/missing model allowlist/);
+  }finally{cleanupDir(f.dir);}
+});

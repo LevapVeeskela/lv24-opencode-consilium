@@ -21,6 +21,7 @@ export const COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'feedback',
   'history',
   'stats',
   'presets',
@@ -38,6 +39,7 @@ const START_ONLY_COMMANDS = new Set([
   'baseline',
   'eval',
   'relay-review',
+  'feedback',
   'history',
   'stats',
   'presets',
@@ -339,6 +341,9 @@ export function parseArgs(argv: string[]): CLIOptions {
       case '--route-policy':
         options.routePolicy = requireValue(argv, ++i, arg);
         break;
+      case '--feedback-file':
+        options.feedbackFile = requireValue(argv, ++i, arg);
+        break;
       case '--intelligence':
         (options.intelligenceFiles ??= []).push(requireValue(argv, ++i, arg));
         if (options.intelligenceFiles.length > 16) throw new UsageError('--intelligence supports at most 16 reports');
@@ -545,6 +550,7 @@ export function parseArgs(argv: string[]): CLIOptions {
   if (options.routePolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length)) throw new UsageError('--route-policy requires models --intelligence <benchmark.json>');
   if (options.expertPolicy !== undefined && !options.help && !options.version && (options.command !== 'models' || !options.intelligenceFiles?.length || options.routePolicy !== undefined)) throw new UsageError('--expert-policy requires models --intelligence and cannot be combined with --route-policy');
   if (options.budgetPolicy !== undefined && !options.help && !options.version && options.command !== undefined && options.command !== 'run') throw new UsageError('--budget-policy requires run');
+  if (options.feedbackFile !== undefined && !options.help && !options.version && options.command !== 'feedback' && !(options.command==='models'&&options.routePolicy!==undefined&&options.intelligenceFiles?.length)) throw new UsageError('--feedback-file requires feedback or models --intelligence --route-policy');
   const benchmarkFlags = options.benchmarkModel !== undefined || options.benchmarkRepeats !== undefined || options.benchmarkSeed !== undefined || options.benchmarkArmCost !== undefined || options.benchmarkAdversarial === true;
   if (benchmarkFlags && !options.help && !options.version && (options.command !== 'eval' || options.benchmarkModel === undefined)) {
     throw new UsageError('Benchmark flags require eval --benchmark <provider/model>');

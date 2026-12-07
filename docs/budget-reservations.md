@@ -53,6 +53,8 @@ Example CLI (shell quoting may vary):
 consilium run --budget-policy '{"limitMicros":1000000,"estimates":{"expert":300000,"chair":250000},"protect":["chair"]}' "Review this code"
 ```
 
-This implementation uses caller-provided estimates, not learned model price
+The optional phaseModels field binds estimates to explicit requested model IDs per phase; every estimated phase must be covered. Unlisted or missing requested IDs deny admission before dispatch. See [feedback and calibration](feedback.md) for generating a model-bound policy from reviewed run history.
+
+This implementation uses caller-provided or explicitly calibrated estimates, not learned model price
 forecasts, and offers no hard spend guarantee. Real model benchmarking and
 provider price validation remain necessary.

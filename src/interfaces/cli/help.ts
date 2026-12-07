@@ -21,6 +21,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
                  [--fail-under <pct>] [--max-cost <usd>]
   consilium baseline accept <runId|latest> [--dry-run]
   consilium baseline prune [--older-than <дни>] [--all] [--yes] [--dry-run]
+  consilium feedback --feedback-file <manifest.json> [--json]
   consilium history [--limit N] [--json]
   consilium stats [--json] [--html <файл>]
   consilium audit --since <ref> [--dry-run] [--json] [--findings|--no-findings]

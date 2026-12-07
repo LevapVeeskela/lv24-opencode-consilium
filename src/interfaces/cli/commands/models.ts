@@ -10,6 +10,7 @@ import { parseRoutingPolicy, recommendModel } from '../../../domain/models/route
 import { parseExpertSelectionPolicy, selectExpertRoster } from '../../../domain/council/expert-selection.js';
 import { isExplicitLocalModel } from '../../../infrastructure/local-models.js';
 import { UsageError } from '../args.js';
+import { loadFeedbackManifest } from './feedback.js';
 import type { CLIOptions } from '../../../domain/types.js';
 import { fetchFreeModels } from '../../../infrastructure/models/sources.js';
 import {
@@ -89,8 +90,11 @@ function commandIntelligence(options: CLIOptions,deps: ModelsCommandDependencies
     const info=statSync(path);
     if(!info.isFile()||info.size>64*1024)throw new UsageError('Routing policy must be a regular JSON file up to 64 KiB');
     const policy=parseRoutingPolicy(JSON.parse(readFileSync(path,'utf8').replace(/^\uFEFF/,'')));
-    const decision=recommendModel(registry,{...policy,localOnly:policy.localOnly||options.localOnly===true||options.local===true},isExplicitLocalModel);
-    if(options.json)console.log(JSON.stringify(decision,null,2));
+    const feedback=options.feedbackFile===undefined?undefined:loadFeedbackManifest(options.feedbackFile,cwd);
+    const review=feedback?.routingReview;
+    if(feedback&&(!review||review.corpusHash!==policy.corpusHash||review.arm!==policy.arm))throw new UsageError('Feedback routing review must explicitly match routing corpus and arm');
+    const decision=recommendModel(registry,{...policy,localOnly:policy.localOnly||options.localOnly===true||options.local===true},isExplicitLocalModel,new Set(review?.excludedModels));
+    if(options.json)console.log(JSON.stringify({...decision,...(feedback?{feedbackHash:feedback.feedbackHash,routingReview:review}:{})},null,2));
     else {
       console.log('Advisory routing: '+decision.status+' · '+(decision.selectedModel??'no selection'));
       console.log(decision.explanation);
@@ -123,6 +127,7 @@ export async function commandModels(
   options: CLIOptions,
   deps: ModelsCommandDependencies = {}
 ): Promise<number> {
+  if(options.feedbackFile!==undefined&&(!options.intelligenceFiles?.length||options.routePolicy===undefined||options.expertPolicy!==undefined))throw new UsageError('--feedback-file requires explicit intelligence routing policy');
   if(options.intelligenceFiles !== undefined) return commandIntelligence(options,deps);
   if(options.routePolicy!==undefined||options.expertPolicy!==undefined)throw new UsageError('Routing policies require --intelligence');
   const cwd = deps.cwd ?? process.cwd();

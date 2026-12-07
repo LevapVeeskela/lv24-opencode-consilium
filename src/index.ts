@@ -10,3 +10,4 @@ export * from './domain/models/router.js';
 export * from './domain/council/expert-selection.js';
 export * from './domain/council/deliberation.js';
 export * from './domain/council/budget-reservations.js';
+export * from './domain/models/feedback.js';

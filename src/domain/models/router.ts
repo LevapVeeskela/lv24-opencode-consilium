@@ -78,7 +78,7 @@ function f1(e:CompetencyEvidence):number {
  * are not automatically trusted. No model invocation, config write, or implicit fallback.
  * A local predicate is required for localOnly (absence denies all models).
  */
-export function recommendModel(registry:ModelIntelligenceRegistry,input:unknown,isLocal?:(model:string)=>boolean):RoutingDecision {
+export function recommendModel(registry:ModelIntelligenceRegistry,input:unknown,isLocal?:(model:string)=>boolean,feedbackExclusions:ReadonlySet<string>=new Set()):RoutingDecision {
   const policy=parseRoutingPolicy(input);
   const profiles=new Map(registry.profiles.map(p=>[p.requestedModel,p]));
   const relevant=(model:string)=> (profiles.get(model)?.studies??[]).filter(s=>s.corpusHash===policy.corpusHash&&s.evidence.some(e=>e.arm===policy.arm));
@@ -95,6 +95,7 @@ export function recommendModel(registry:ModelIntelligenceRegistry,input:unknown,
     const row:RoutingCandidate={model,evidenceIds:[],reasons:[]};
     result.candidates.push(row);
     if(!local(model)){row.reasons.push('local-only-provider-policy');continue;}
+    if(feedbackExclusions.has(model)){row.reasons.push('human-feedback-review-exclusion');continue;}
     const studies=relevant(model);
     if(!studies.length){row.reasons.push('no-matching-corpus-and-arm');continue;}
     const trusted=studies.filter(s=>s.runtimeTrust==='runtime-reported');

@@ -2,18 +2,22 @@
  * All policy amounts are integer micro-US dollars. Actual provider usage may
  * exceed estimates or be unavailable; this is NOT a hard provider spend cap.
  */
+import { validRegistryModel } from '../models/intelligence.js';
+
 export const BUDGET_PHASES = ['expert','debate','skeptic','chair','judge','revision'] as const;
 export type BudgetPhase = typeof BUDGET_PHASES[number];
 export type ProtectedPhase = 'chair' | 'judge';
 export interface ReservationPolicy {
   limitMicros: number;
   estimates: Partial<Record<BudgetPhase, number>>;
+  /** Optional exact model allowlists per estimated phase, e.g. from calibration. */
+  phaseModels?: Partial<Record<BudgetPhase, string[]>>;
   /** Protect one initial invocation of each listed phase. */
   protect?: readonly ProtectedPhase[];
 }
 export type Admission =
   | { admitted: true; id: number; phase: BudgetPhase; estimateMicros: number }
-  | { admitted: false; reason: 'missing-estimate'|'unknown-spend'|'budget-exhausted'|'protected-or-pending'|'admission-limit' };
+  | { admitted: false; reason: 'missing-estimate'|'model-not-calibrated'|'unknown-spend'|'budget-exhausted'|'protected-or-pending'|'admission-limit' };
 export interface ReservationSnapshot {
   limitMicros: number;
   knownSpentMicros: number;
@@ -30,7 +34,7 @@ export interface ReservationSnapshot {
   estimateOverruns: number;
 }
 export interface BudgetReservations {
-  admit(phase: BudgetPhase): Admission;
+  admit(phase: BudgetPhase, model?: string): Admission;
   /** Settle exactly once, with the actual reported USD or undefined if unknown. */
   settle(id: number, actualUsd?: number): ReservationSnapshot;
   /** Release an unused protected slot only when the caller has skipped that phase. */
@@ -47,7 +51,7 @@ const invalid = (field: string): never => { throw new Error('Invalid budget rese
 
 export function parseReservationPolicy(input: unknown): ReservationPolicy {
   if (!isRecord(input)) return invalid('root');
-  if (Object.keys(input).some(k=>!['limitMicros','estimates','protect'].includes(k))) return invalid('unknown field');
+  if (Object.keys(input).some(k=>!['limitMicros','estimates','protect','phaseModels'].includes(k))) return invalid('unknown field');
   if (!validMicros(input.limitMicros)) return invalid('limitMicros');
   if (!isRecord(input.estimates)) return invalid('estimates');
   const estimates: Partial<Record<BudgetPhase,number>> = {};
@@ -65,7 +69,18 @@ export function parseReservationPolicy(input: unknown): ReservationPolicy {
     }
   }
   if (protect.reduce((sum,p)=>sum+estimates[p]!,0)>input.limitMicros) return invalid('protected reservations exceed limit');
-  return {limitMicros:input.limitMicros,estimates,protect};
+  let phaseModels: ReservationPolicy['phaseModels'];
+  if(input.phaseModels!==undefined){
+    if(!isRecord(input.phaseModels))return invalid('phaseModels');
+    phaseModels={};
+    for(const [p,models] of Object.entries(input.phaseModels)){
+      const phase=p as BudgetPhase;
+      if(!BUDGET_PHASES.includes(phase)||estimates[phase]===undefined||!Array.isArray(models)||models.length<1||models.length>16||!models.every(validRegistryModel))return invalid('phaseModels.'+p);
+      phaseModels[phase]=[...new Set(models as string[])].sort();
+    }
+    if(Object.keys(estimates).some(p=>!phaseModels![p as BudgetPhase]))return invalid('missing model allowlist for estimated phase');
+  }
+  return {limitMicros:input.limitMicros,estimates,protect,...(phaseModels?{phaseModels}:{})};
 }
 
 /**
@@ -89,10 +104,11 @@ export function createBudgetReservations(input: unknown): BudgetReservations {
   };
   const reject=(reason:Extract<Admission,{admitted:false}>['reason']):Admission=>{denied++;return {admitted:false,reason};};
   return {
-    admit(phase){
+    admit(phase,model){
       if(!BUDGET_PHASES.includes(phase))throw new Error('Unknown budget phase');
       const estimateMicros=policy.estimates[phase];
       if(estimateMicros===undefined)return reject('missing-estimate');
+      if(policy.phaseModels!==undefined&&(model===undefined||!policy.phaseModels[phase]?.includes(model)))return reject('model-not-calibrated');
       if(unknownCalls>0)return reject('unknown-spend');
       if(admissions>=MAX_ADMISSIONS)return reject('admission-limit');
       if(knownSpentMicros>policy.limitMicros||estimateMicros>policy.limitMicros-knownSpentMicros)return reject('budget-exhausted');

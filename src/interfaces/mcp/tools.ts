@@ -89,7 +89,7 @@ export const MCP_TOOLS: McpToolDef[] = [
           description:
             'Collect structured findings (severity, category, file, line, claim, evidence, confidence) into metadata.findings.'
         },
-        budget_policy: {type: 'object', description: 'Opt-in budget reservations, amounts in micro-USD', properties: {limitMicros: {type:'integer',minimum:0}, estimates:{type:'object',additionalProperties:{type:'integer',minimum:0}}, protect:{type:'array',items:{type:'string',enum:['chair','judge']}}},required:['limitMicros','estimates'],additionalProperties:false},
+        budget_policy: {type: 'object', description: 'Opt-in budget reservations, amounts in micro-USD', properties: {limitMicros: {type:'integer',minimum:0}, estimates:{type:'object',additionalProperties:{type:'integer',minimum:0}}, phaseModels:{type:'object',additionalProperties:{type:'array',items:{type:'string'},minItems:1,maxItems:16}}, protect:{type:'array',items:{type:'string',enum:['chair','judge']}}},required:['limitMicros','estimates'],additionalProperties:false},
         adaptive_deliberation: {type: 'boolean', description: 'Opt-in evidence-driven deliberation within rounds limit; requires findings and read_only.'},
         revision_rounds: {
           type: 'integer', minimum: 0, maximum: 2, description: 'Opt-in bounded chair revision attempts; requires judge_model.'

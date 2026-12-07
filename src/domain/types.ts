@@ -453,7 +453,7 @@ export interface CLIOptions {
     | 'baseline'
     | 'eval'
     | 'relay-review'
-    | 'history'
+    | 'feedback' | 'history'
     | 'stats'
     | 'presets'
     | 'audit'
@@ -595,6 +595,8 @@ export interface CLIOptions {
   reliability?: boolean;
   /** Explicit offline benchmark inputs for the intelligence registry. */
   intelligenceFiles?: string[];
+  /** Explicit feedback manifest file. */
+  feedbackFile?: string;
   /** Explicit JSON policy for advisory model routing. */
   routePolicy?: string;
   /** Explicit offline council assignment policy. */
