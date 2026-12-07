@@ -11,6 +11,7 @@ import {Consilium, RUNTIME_CAPABILITIES, resolveRuntime, isOllamaTextModel} from
 import {getRuntimeAdapter} from '../dist/infrastructure/runtime.js';
 import {createRunController} from '../dist/infrastructure/opencode/controller.js';
 import {createBenchmarkRunner} from '../dist/interfaces/cli/commands/eval.js';
+import {loadConfig} from '../dist/config.js';
 
 async function server(t,respond){
   const calls=[];
@@ -29,7 +30,7 @@ async function server(t,respond){
     experts:[{name:'arch',model:'ollama/a:latest'},{name:'sec',model:'ollama/b:latest'}],chair:{agent:'general',model:'ollama/c:latest'},
     retry:{expertRetries:0,chairRetries:0,delay:0,exponentialBackoff:false,maxConcurrency:2},
     output:{file:false,progress:false,logLevel:'silent',format:'json'},artifacts:false,opencodePath:'never-spawn-this'};
-  return {calls,config};
+  return {calls,config,close:()=>new Promise((resolve,reject)=>s.close(e=>e?reject(e):resolve()))};
 }
 const success=(res,body,more={})=>res.end(JSON.stringify({model:body.model,response:'answer',done:true,prompt_eval_count:12,eval_count:3,...more}));
 test('runtime capability contract is explicit and rejects unknown runtime',()=>{
@@ -276,4 +277,134 @@ test('mixed-text routes skeptic, judge and bounded revision without weakening re
   assert.equal(r.metadata.revision.selectedRound,1);
   assert.equal(r.metadata.judge.recommendation,'accept');
   assert.deepEqual(r.metadata.modelAttempts.filter(a=>['skeptic','judge','revision'].includes(a.phase)).map(a=>[a.phase,a.runtime]),[['skeptic','ollama-text'],['judge','lmstudio-text'],['revision','lmstudio-text'],['judge','lmstudio-text']]);
+});
+
+async function unusedLoopbackPort(){
+  const s=createServer();
+  await new Promise((resolve,reject)=>{s.once('error',reject);s.listen(0,'127.0.0.1',resolve);});
+  const port=s.address().port;
+  await new Promise((resolve,reject)=>s.close(e=>e?reject(e):resolve()));
+  return port;
+}
+const compatible=(res,body)=>res.end(JSON.stringify({model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'review'}}]}));
+test('mixed-text opt-in failover skips refused backend and records skipped dispatches',async t=>{
+  const lm=await server(t,(_req,res,body)=>body?compatible(res,body):res.end(JSON.stringify({data:[]})));
+  const config={...lm.config,runtime:'mixed-text',ollamaPort:await unusedLoopbackPort(),lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'},fallbackModels:['ollama/b:latest','lmstudio/backup']};
+  await assert.rejects(()=>new Consilium(config).run('review'),/Configured loopback API unavailable/);
+  const r=await new Consilium({...config,localRuntimeFailover:true}).run('review');
+  assert.equal(r.success,true);
+  const attempts=r.metadata.modelAttempts.filter(a=>a.phase==='expert');
+  assert.deepEqual(attempts.map(a=>[a.runtime,a.errorCode,a.dispatchSkipped]),[['ollama-text','RUNTIME_UNAVAILABLE',true],['ollama-text','RUNTIME_UNAVAILABLE',true],['lmstudio-text',undefined,undefined]]);
+  assert.equal(r.experts[0].model,'lmstudio/backup');
+  assert.equal(lm.calls.filter(c=>c.body).length,2);
+});
+test('mixed-text failover refuses invalid authentication/protocol and all-unavailable startup',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const lm=await server(t,(_req,res)=>{res.statusCode=401;res.end('{}');});
+  const config={...oll.config,runtime:'mixed-text',localRuntimeFailover:true,lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'},fallbackModels:['ollama/b:latest']};
+  await assert.rejects(()=>new Consilium(config).run('review'),/Configured loopback API unavailable/);
+  assert.ok(oll.calls.every(c=>!c.body));
+  assert.ok(lm.calls.every(c=>!c.body));
+  await assert.rejects(async()=>new Consilium({...config,ollamaPort:await unusedLoopbackPort(),lmstudioPort:await unusedLoopbackPort()}).run('review'),/Configured loopback API unavailable/);
+});
+test('mixed-text handles a refused connection during dispatch, without classifying it as a model failure',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const config={...oll.config,runtime:'mixed-text',localRuntimeFailover:true,lmstudioPort:await unusedLoopbackPort(),fallbackModels:['lmstudio/backup']};
+  const r=await getRuntimeAdapter(config,'lmstudio/backup').invoke({config,agentName:'arch',model:'lmstudio/backup',prompt:'test',timeoutMs:1000,attempt:0,controller:createRunController()});
+  assert.equal(r.errorCode,'RUNTIME_UNAVAILABLE');
+  assert.equal(r.dispatchSkipped,true);
+  const strict={...config,localRuntimeFailover:false};
+  const denied=await getRuntimeAdapter(strict,'lmstudio/backup').invoke({config:strict,agentName:'arch',model:'lmstudio/backup',prompt:'test',timeoutMs:1000,attempt:0,controller:createRunController()});
+  assert.equal(denied.errorCode,'SPAWN_ERROR');
+});
+
+test('local inference slots are shared across Ollama and LM Studio and preserve FIFO',async t=>{
+  let active=0,peak=0;const observed=[];
+  const delayed=async(res,body,backend)=>{
+    active++;peak=Math.max(peak,active);observed.push(backend+':'+body.model);
+    await new Promise(resolve=>setTimeout(resolve,30));
+    active--;
+    if(backend==='ollama')success(res,body);else compatible(res,body);
+  };
+  const oll=await server(t,(_req,res,body)=>delayed(res,body,'ollama'));
+  const lm=await server(t,(_req,res,body)=>body?delayed(res,body,'lmstudio'):res.end(JSON.stringify({data:[]})));
+  const config={...oll.config,runtime:'mixed-text',localInferenceConcurrency:1,lmstudioPort:lm.config.ollamaPort,experts:[{name:'a',model:'ollama/a:latest'},{name:'b',model:'lmstudio/b'},{name:'c',model:'ollama/c:latest'}],chair:{agent:'general',model:'lmstudio/chair'},retry:{...oll.config.retry,maxConcurrency:3}};
+  const r=await new Consilium(config).run('review');
+  assert.equal(r.success,true);
+  assert.equal(peak,1);
+  assert.deepEqual(observed,['ollama:a:latest','lmstudio:b','ollama:c:latest','lmstudio:chair']);
+  assert.ok(r.metadata.modelAttempts.every(a=>Number.isSafeInteger(a.queueMs)&&a.queueMs>=0));
+  assert.ok(r.metadata.modelAttempts[1].queueMs>0);
+});
+test('local queue timeout and cancellation never dispatch waiting requests, and slots release',async t=>{
+  let release,started;
+  const entered=new Promise(resolve=>{started=resolve;});
+  const hold=new Promise(resolve=>{release=resolve;});
+  const oll=await server(t,async(_req,res,body)=>{
+    if(body.model==='a:latest'){started();await hold;}
+    success(res,body);
+  });
+  const config={...oll.config,localInferenceConcurrency:1};
+  const controller=createRunController();
+  const adapter=getRuntimeAdapter(config);
+  const call=(model,timeoutMs)=>adapter.invoke({config,agentName:'arch',model,prompt:'test',timeoutMs,attempt:0,controller});
+  const running=call('ollama/a:latest',3000);
+  try{
+    await entered;
+    const queued=await call('ollama/b:latest',30);
+    assert.equal(queued.errorCode,'TIMEOUT');
+    assert.equal(queued.dispatchSkipped,true);
+    assert.equal(oll.calls.filter(c=>c.body).length,1);
+    const waiting=call('ollama/b:latest',3000);
+    controller.cancel();
+    const cancelled=await waiting;
+    assert.equal(cancelled.errorCode,'CANCELLED');
+    assert.equal(cancelled.dispatchSkipped,true);
+    assert.equal((await running).errorCode,'CANCELLED');
+    controller.reset();
+    assert.equal((await call('ollama/b:latest',1000)).success,true);
+    assert.deepEqual(oll.calls.filter(c=>c.body).map(c=>c.body.model),['a:latest','b:latest']);
+  }finally{release();}
+});
+test('local concurrency configuration is validated before network and budget limits remain prohibited',async t=>{
+  const {config,calls}=await server(t,(_req,res,body)=>success(res,body));
+  for(const override of [{localInferenceConcurrency:0},{localInferenceConcurrency:9},{localInferenceConcurrency:1.5},{localRuntimeFailover:true},{localRuntimeFailover:'true'},{localInferenceConcurrency:1,maxCost:0},{runtime:'opencode',localInferenceConcurrency:1}]){
+    await assert.rejects(()=>new Consilium({...config,...override}).run('review'),/localInferenceConcurrency|localRuntimeFailover|monetary budget/);
+  }
+  assert.equal(calls.length,0);
+});
+
+test('mixed-text failover works when a ready backend stops before inference',async t=>{
+  const oll=await server(t,(_req,res,body)=>success(res,body));
+  const lm=await server(t,(_req,res,body)=>body?compatible(res,body):res.end(JSON.stringify({data:[]})));
+  const config={...oll.config,runtime:'mixed-text',localRuntimeFailover:true,lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'}],chair:{agent:'general',model:'lmstudio/chair'},fallbackModels:['lmstudio/backup'],hooks:{onExpertStart:()=>oll.close()}};
+  const r=await new Consilium(config).run('review');
+  assert.equal(r.success,true);
+  assert.equal(r.experts[0].model,'lmstudio/backup');
+  assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.phase==='expert').map(a=>[a.runtime,a.errorCode,a.dispatchSkipped]),[['ollama-text','RUNTIME_UNAVAILABLE',true],['lmstudio-text',undefined,undefined]]);
+  assert.equal(oll.calls.filter(c=>c.body).length,0);
+});
+test('mixed-text opt-in does not fall back on authenticated API errors or invalid generation',async t=>{
+  let mode='auth';
+  const oll=await server(t,(_req,res,body)=>{if(mode==='auth'){res.statusCode=401;res.end('{}');}else success(res,body,{model:'wrong:latest'});});
+  const lm=await server(t,(_req,res,body)=>body?compatible(res,body):res.end(JSON.stringify({data:[]})));
+  const config={...oll.config,runtime:'mixed-text',localRuntimeFailover:true,lmstudioPort:lm.config.ollamaPort,experts:[{name:'arch',model:'ollama/a:latest'},{name:'sec',model:'lmstudio/sec'}],chair:{agent:'general',model:'lmstudio/chair'},fallbackModels:['lmstudio/backup']};
+  for(const m of ['auth','identity']){
+    mode=m;
+    const r=await new Consilium(config).run('review');
+    assert.equal(r.experts[0].success,false);
+    assert.deepEqual(r.metadata.modelAttempts.filter(a=>a.agent==='arch').map(a=>a.errorCode),[m==='auth'?'EXIT_ERROR':'PARSE_ERROR']);
+  }
+  assert.ok(lm.calls.filter(c=>c.body).every(c=>c.body.model!=='backup'));
+});
+test('project configuration cannot opt in to local failover or concurrency without explicit trust',async t=>{
+  const {config}=await server(t,(_req,res,body)=>success(res,body));
+  const path=join(config.cwd,'mixed.json');
+  writeFileSync(path,JSON.stringify({...config,runtime:'mixed-text',localRuntimeFailover:true,localInferenceConcurrency:1}));
+  const untrusted=loadConfig(path,{trustProjectConfig:false}).config;
+  assert.equal(untrusted.localRuntimeFailover,undefined);
+  assert.equal(untrusted.localInferenceConcurrency,undefined);
+  const trusted=loadConfig(path,{trustProjectConfig:true}).config;
+  assert.equal(trusted.localRuntimeFailover,true);
+  assert.equal(trusted.localInferenceConcurrency,1);
 });

@@ -272,14 +272,48 @@ Example (replace the IDs with installed local models):
 
 All configured model IDs, including fallbacks and effective skeptic/judge
 models, must be valid before inference. Every referenced backend is probed
-once at run preflight; a missing or invalid service prevents the run from
-starting. A backend can be used without the other when no model refers to
-it. During a run, the existing explicit fallback chain can switch backend
-on MODEL_UNAVAILABLE, RATE_LIMITED or EMPTY_RESPONSE, but not on malformed
-responses, cancellation, or authentication errors. This is model-level
-fallback, not service-outage failover. Retries and concurrency limits remain
-shared; the current scheduler does not allocate VRAM or enforce per-backend
-limits. Skeptic and judge calls retain their existing no-fallback policy.
+once at run preflight; by default, a missing or invalid service prevents the
+run from starting. A backend can be used without the other when no model
+refers to it. During a run, the existing explicit fallback chain can switch
+backend on MODEL_UNAVAILABLE, RATE_LIMITED or EMPTY_RESPONSE. Skeptic and
+judge calls retain their existing no-fallback policy.
+
+### Local service failover and shared inference queue
+
+Set the following in an explicit trusted configuration (both are optional):
+
+```json
+{
+  "runtime": "mixed-text",
+  "localRuntimeFailover": true,
+  "localInferenceConcurrency": 1
+}
+```
+
+- `localRuntimeFailover` defaults to false and can only be enabled in
+  mixed-text. A verified loopback ECONNREFUSED is eligible for the existing
+  configured fallback chain. At least one referenced backend must pass
+  preflight; any invalid protocol, authentication error, or ambiguous probe
+  failure blocks startup. A backend that refused its preflight connection is
+  skipped for the rest of that run. An actual connection refusal during
+  inference also returns RUNTIME_UNAVAILABLE. Only explicit fallback models
+  are eligible. No automatic discovery, cloud escalation, or service restart
+  occurs; a role without a reachable fallback may fail.
+- `localInferenceConcurrency` is an integer 1..8 for text runtimes; when
+  omitted, existing concurrency behavior is preserved. All local inference
+  calls sharing the run controller use one FIFO slot pool across both
+  backends. Waiting consumes the per-attempt timeout; cancellation or queue
+  timeout skips inference and removes the ticket. Slots are released even
+  on failure. ModelAttempt records queueMs (included in durationMs) and
+  dispatchSkipped where no inference request was sent.
+
+For a shared GPU, starting with concurrency 1 can reduce simultaneous client
+requests. This is not a VRAM allocator: it cannot enforce model residency,
+GPU memory budgets, server-side cancellation or limits across separate runs
+or processes. After cancellation the server may still be generating. Neither
+setting changes the read-only, localOnly, identity or monetary-budget guards.
+Malformed generation, authentication failures, and timeouts do not become
+eligible for service failover.
 
 The run metadata records `runtime: "mixed-text"`; each individual dispatched
 attempt records the actual backend, requested and observed model IDs, and
@@ -294,6 +328,7 @@ raw OpenCode flags, variants or monetary budgets. The local daemon remains
 a trusted boundary and may not be an OS-level network sandbox.
 
 Validation uses separate synthetic loopback servers for both protocols,
-including CLI dispatch, debate, cross-backend model fallback and preflight
-failure. Real inference requires both configured services and installed
-models; no automatic downloads or server startup are performed.
+including CLI dispatch, debate, cross-backend model fallback, connection
+refusal before and after preflight, queue cancellation, and fail-closed
+authentication checks. Real inference requires reachable configured services
+and installed models; no automatic downloads or server startup are performed.

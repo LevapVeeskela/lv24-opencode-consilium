@@ -29,6 +29,7 @@ export type AgentErrorCode =
   | 'CANCELLED'
   | 'AGENT_NOT_FOUND'
   | 'MODEL_UNAVAILABLE'
+  | 'RUNTIME_UNAVAILABLE'
   | 'RATE_LIMITED'
   | 'COST_LIMIT'
   | 'DEADLINE';
@@ -47,6 +48,10 @@ export interface AgentUsage {
 export interface ModelAttempt {
   sequence: number;
   runtime?: RuntimeId;
+  /** Local queue wait, included in durationMs. */
+  queueMs?: number;
+  /** True when no inference request was sent. */
+  dispatchSkipped?: boolean;
   phase: 'expert' | 'debate' | 'skeptic' | 'chair' | 'judge' | 'revision';
   agent: string;
   retry: number;
@@ -62,6 +67,8 @@ export interface ModelAttempt {
  * Результат одного агента
  */
 export interface AgentResult {
+  queueMs?: number;
+  dispatchSkipped?: boolean;
   /** Имя агента */
   agent: string;
   /** Requested model (provider/model); legacy field, not verified runtime identity. */
@@ -252,6 +259,10 @@ export interface OutputConfig {
 export interface ConsiliumConfig {
   /** Explicit execution backend; defaults to OpenCode. */
   runtime?: RuntimeId;
+  /** Opt-in mixed-text failover on verified connection refusal only. */
+  localRuntimeFailover?: boolean;
+  /** Run-scoped shared local HTTP inference concurrency, 1..8. */
+  localInferenceConcurrency?: number;
   /** Numeric loopback Ollama port, no arbitrary URLs. */
   ollamaPort?: number;
   /** Numeric loopback OpenAI-compatible chat port (LM Studio by default). */

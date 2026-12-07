@@ -68,6 +68,8 @@
       }
     },
     "runtime": {"enum": ["opencode", "ollama-text", "lmstudio-text", "mixed-text"], "default": "opencode"},
+    "localRuntimeFailover": {"type": "boolean", "default": false},
+    "localInferenceConcurrency": {"type": "integer", "minimum": 1, "maximum": 8},
     "ollamaPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "lmstudioPort": {"type": "integer", "minimum": 1, "maximum": 65535},
     "adaptiveDeliberation": { "type": "boolean", "default": false },

@@ -1,7 +1,7 @@
 /** Shared invocation boundary; admission, retry and provenance remain in calls.ts. */
 import { request } from 'node:http';
 import type { AgentResult, AgentUsage, ConsiliumConfig } from '../domain/types.js';
-import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, resolveTextBackend, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities } from '../domain/runtime.js';
+import { isOllamaTextModel, isLmStudioTextModel, resolveRuntime, resolveTextBackend, RUNTIME_CAPABILITIES, type RuntimeId, type RuntimeCapabilities, type TextBackend } from '../domain/runtime.js';
 import { runAgentProcess, type ProcessCallOptions } from './opencode/spawn.js';
 import { checkOpenCodeAvailable } from './opencode/version.js';
 import { assertExecutionPolicy } from './opencode/project-config-risk.js';
@@ -17,6 +17,8 @@ export interface RuntimeAdapter {
 }
 export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
   const runtime=resolveRuntime(config.runtime);
+  if(config.localRuntimeFailover!==undefined&&(typeof config.localRuntimeFailover!=='boolean'||(config.localRuntimeFailover&&runtime!=='mixed-text')))throw new Error('localRuntimeFailover requires mixed-text and a boolean');
+  if(config.localInferenceConcurrency!==undefined&&(!Number.isInteger(config.localInferenceConcurrency)||config.localInferenceConcurrency<1||config.localInferenceConcurrency>8||runtime==='opencode'))throw new Error('localInferenceConcurrency requires a text runtime and integer 1..8');
   if(runtime==='opencode')return;
   if(config.localOnly!==true||config.readOnly!==true)throw new Error(runtime+' requires localOnly and readOnly');
   if(config.isolate||config.session!==undefined||config.autoApprove||config.opencodeArgs?.length||config.variant!==undefined||config.autoDiscoverAgents!==false)throw new Error(runtime+' does not support isolation, sessions, autoApprove, raw arguments or agent discovery');
@@ -65,7 +67,7 @@ function localJson(port:number,path:'/api/version'|'/api/generate'|'/v1/models'|
     function finishError(error:Error){if(done)return;done=true;cleanup();reject(error);}
     const timer=setTimeout(()=>{finishError(new Error('TIMEOUT'));req.destroy();},timeoutMs);
     const poll=setInterval(()=>{if(controller.isCancelled()){finishError(new Error('CANCELLED'));req.destroy();}},25);
-    req.on('error',finishError);
+    req.on('error',error=>finishError((error as NodeJS.ErrnoException).code==='ECONNREFUSED'?new Error('CONNECTION_REFUSED'):error));
     req.end(data);
   });
 }
@@ -97,6 +99,7 @@ async function invokeOllama(options:ProcessCallOptions):Promise<AgentResult>{
   }catch(e){
     const reason=e instanceof Error?e.message:'';
     if(options.controller.isCancelled()||reason==='CANCELLED')return fail('CANCELLED','Run cancelled');
+    if(reason==='CONNECTION_REFUSED'&&options.config.localRuntimeFailover===true)return {...fail('RUNTIME_UNAVAILABLE','Ollama loopback connection refused'),dispatchSkipped:true};
     if(reason==='TIMEOUT')return fail('TIMEOUT','Ollama request timed out');
     if(['INVALID_JSON','RESPONSE_TOO_LARGE','REQUEST_TOO_LARGE','RESPONSE_ABORTED'].includes(reason))return fail('PARSE_ERROR','Invalid, oversized or interrupted Ollama response');
     return fail('SPAWN_ERROR','Ollama loopback request failed');
@@ -104,11 +107,55 @@ async function invokeOllama(options:ProcessCallOptions):Promise<AgentResult>{
 }
 const opencode:RuntimeAdapter={id:'opencode',capabilities:RUNTIME_CAPABILITIES.opencode,
   async preflight(config,controller){assertExecutionPolicy(config,resolveCwd(config));return checkOpenCodeAvailable(config,controller);},invoke:runAgentProcess};
+type LocalQueue={active:number;waiting:symbol[]};
+const localQueues=new WeakMap<RunController,LocalQueue>();
+/** A single FIFO slot pool shared by all text backends for one run controller. */
+async function invokeLocal(id:TextBackend,options:ProcessCallOptions,invoke:(options:ProcessCallOptions)=>Promise<AgentResult>):Promise<AgentResult>{
+  assertTextRuntimeConfig(options.config);
+  const started=performance.now();
+  const skipped=(errorCode:NonNullable<AgentResult['errorCode']>,errorMessage:string):AgentResult=>({
+    agent:options.agentName,model:options.model,attempt:options.attempt,text:'',success:false,errorCode,errorMessage,
+    dispatchSkipped:true,queueMs:Math.round(performance.now()-started)
+  });
+  if(options.controller.isCancelled())return skipped('CANCELLED','Run cancelled before local dispatch');
+  if(options.config.localRuntimeFailover===true&&refusedBackends.get(options.controller)?.has(id))return skipped('RUNTIME_UNAVAILABLE','Backend refused preflight connection');
+  const limit=options.config.localInferenceConcurrency;
+  if(limit===undefined)return invoke(options);
+  let queue=localQueues.get(options.controller);
+  if(!queue){queue={active:0,waiting:[]};localQueues.set(options.controller,queue);}
+  const ticket=Symbol();
+  queue.waiting.push(ticket);
+  let acquired=false;
+  try{
+    for(;;){
+      if(options.controller.isCancelled())return skipped('CANCELLED','Run cancelled in local inference queue');
+      const remaining=options.timeoutMs-(performance.now()-started);
+      if(remaining<=0)return skipped('TIMEOUT','Local inference queue deadline reached');
+      if(queue.waiting[0]===ticket&&queue.active<limit){
+        queue.waiting.shift();queue.active++;acquired=true;
+        const queueMs=Math.round(performance.now()-started);
+        const result=await invoke({...options,timeoutMs:Math.max(1,Math.floor(remaining))});
+        return {...result,queueMs};
+      }
+      await new Promise<void>(resolve=>setTimeout(resolve,Math.min(20,Math.max(1,remaining))));
+    }
+  }finally{
+    if(acquired)queue.active--;
+    else{const index=queue.waiting.indexOf(ticket);if(index>=0)queue.waiting.splice(index,1);}
+  }
+}
+type ProbeHealth='ready'|'refused'|'invalid';
+async function probeBackend(id:TextBackend,config:ConsiliumConfig,controller:RunController):Promise<ProbeHealth>{
+  try{
+    const r=id==='ollama-text'?await localJson(config.ollamaPort??11434,'/api/version',undefined,5000,controller):await localJson(config.lmstudioPort??1234,'/v1/models',undefined,5000,controller,lmToken());
+    const valid=r.status===200&&isRecord(r.value)&&(id==='ollama-text'?typeof r.value.version==='string':Array.isArray(r.value.data));
+    return valid?'ready':'invalid';
+  }catch(e){return e instanceof Error&&e.message==='CONNECTION_REFUSED'?'refused':'invalid';}
+}
+const refusedBackends=new WeakMap<RunController,ReadonlySet<TextBackend>>();
 const ollama:RuntimeAdapter={id:'ollama-text',capabilities:RUNTIME_CAPABILITIES['ollama-text'],
-  async preflight(config,controller){
-    assertTextRuntimeConfig(config);
-    try{const r=await localJson(config.ollamaPort??11434,'/api/version',undefined,5000,controller);return r.status===200&&isRecord(r.value)&&typeof r.value.version==='string';}catch{return false;}
-  },invoke:invokeOllama};
+  async preflight(config,controller){assertTextRuntimeConfig(config);return (await probeBackend('ollama-text',config,controller))==='ready';},
+  invoke:options=>invokeLocal('ollama-text',options,invokeOllama)};
 function lmToken():string|undefined {
   const token=process.env.CONSILIUM_LMSTUDIO_TOKEN;
   if(token!==undefined&&(!token||token.length>4096||!/^[\x21-\x7e]+$/.test(token)))throw new Error('Invalid LM Studio authentication token');
@@ -146,25 +193,25 @@ async function invokeLmStudio(options:ProcessCallOptions):Promise<AgentResult>{
   }catch(e){
     const reason=e instanceof Error?e.message:'';
     if(options.controller.isCancelled()||reason==='CANCELLED')return fail('CANCELLED','Run cancelled');
+    if(reason==='CONNECTION_REFUSED'&&options.config.localRuntimeFailover===true)return {...fail('RUNTIME_UNAVAILABLE','Local compatible loopback connection refused'),dispatchSkipped:true};
     if(reason==='TIMEOUT')return fail('TIMEOUT','Local compatible request timed out');
     if(['INVALID_JSON','RESPONSE_TOO_LARGE','REQUEST_TOO_LARGE','RESPONSE_ABORTED'].includes(reason))return fail('PARSE_ERROR','Invalid, oversized or interrupted compatible response');
     return fail('SPAWN_ERROR','Local compatible loopback request failed');
   }
 }
 const lmstudio:RuntimeAdapter={id:'lmstudio-text',capabilities:RUNTIME_CAPABILITIES['lmstudio-text'],
-  async preflight(config,controller){
-    assertTextRuntimeConfig(config);
-    try{
-      const r=await localJson(config.lmstudioPort??1234,'/v1/models',undefined,5000,controller,lmToken());
-      return r.status===200&&isRecord(r.value)&&Array.isArray(r.value.data);
-    }catch{return false;}
-  },invoke:invokeLmStudio};
+  async preflight(config,controller){assertTextRuntimeConfig(config);return (await probeBackend('lmstudio-text',config,controller))==='ready';},
+  invoke:options=>invokeLocal('lmstudio-text',options,invokeLmStudio)};
 const mixed:RuntimeAdapter={id:'mixed-text',capabilities:RUNTIME_CAPABILITIES['mixed-text'],
   async preflight(config,controller){
     assertTextRuntimeConfig(config);
-    const backends=new Set(configuredTextModels(config).map(resolveTextBackend));
-    const ready=await Promise.all([...backends].map(id=>REGISTRY[id].preflight(config,controller)));
-    return ready.every(Boolean);
+    refusedBackends.delete(controller);
+    const backends=[...new Set(configuredTextModels(config).map(resolveTextBackend))];
+    const health=await Promise.all(backends.map(id=>probeBackend(id,config,controller)));
+    if(config.localRuntimeFailover!==true)return health.every(h=>h==='ready');
+    if(controller.isCancelled()||health.includes('invalid')||!health.includes('ready'))return false;
+    refusedBackends.set(controller,new Set(backends.filter((_,i)=>health[i]==='refused')));
+    return true;
   },
   invoke(options){
     assertTextRuntimeConfig(options.config);

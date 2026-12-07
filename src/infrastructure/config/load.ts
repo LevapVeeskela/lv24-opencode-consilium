@@ -320,6 +320,8 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
   }
   if (config.runtime !== undefined && config.runtime !== 'opencode' && config.runtime !== 'ollama-text' && config.runtime !== 'lmstudio-text' && config.runtime !== 'mixed-text') warnings.push('Unsupported runtime.');
+  if (config.localRuntimeFailover !== undefined && (typeof config.localRuntimeFailover !== 'boolean' || (config.localRuntimeFailover && config.runtime !== 'mixed-text'))) warnings.push('localRuntimeFailover requires mixed-text and a boolean.');
+  if (config.localInferenceConcurrency !== undefined && (!Number.isInteger(config.localInferenceConcurrency) || config.localInferenceConcurrency < 1 || config.localInferenceConcurrency > 8 || config.runtime === undefined || config.runtime === 'opencode')) warnings.push('localInferenceConcurrency requires a text runtime and integer 1..8.');
   if (config.lmstudioPort !== undefined && (!Number.isInteger(config.lmstudioPort) || config.lmstudioPort < 1 || config.lmstudioPort > 65535)) warnings.push('lmstudioPort must be a valid TCP port.');
   if (config.ollamaPort !== undefined && (!Number.isInteger(config.ollamaPort) || config.ollamaPort < 1 || config.ollamaPort > 65535)) warnings.push('ollamaPort must be a valid TCP port.');
   if (config.adaptiveDeliberation !== undefined && typeof config.adaptiveDeliberation !== 'boolean') warnings.push('adaptiveDeliberation must be boolean.');
@@ -458,7 +460,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy', 'runtime', 'ollamaPort', 'lmstudioPort', 'localRuntimeFailover', 'localInferenceConcurrency'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];
