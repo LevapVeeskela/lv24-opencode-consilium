@@ -1,6 +1,7 @@
 // consilium_run tool handler.
 import { canonicalizePath, resolveInside } from '../../../shared/paths.js';
 import { loadConfig } from '../../../application/consilium.js';
+import { parseReservationPolicy } from '../../../domain/council/budget-reservations.js';
 import { applyPreset, listPresets } from '../../../domain/council/presets.js';
 import { auditLocalOnly } from '../../../infrastructure/local-models.js';
 import type { ConsiliumConfig, RunOptions } from '../../../domain/types.js';
@@ -96,6 +97,10 @@ export async function toolConsiliumRun(
   if (adaptiveDeliberation !== undefined) config.adaptiveDeliberation = adaptiveDeliberation;
   if (revisionRounds !== undefined) config.revisionRounds = revisionRounds;
   if (smartExperts !== undefined) config.smartExperts = smartExperts;
+  if (args.budget_policy !== undefined) {
+    try { config.budgetPolicy = parseReservationPolicy(args.budget_policy); }
+    catch { throw new ToolInputError('Invalid budget_policy'); }
+  }
   if (maxCost !== undefined) config.maxCost = maxCost;
   if (fallbackModels !== undefined) config.fallbackModels = fallbackModels;
   if (session !== undefined) config.session = session;

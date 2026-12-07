@@ -1,11 +1,10 @@
-# Budget reservation ledger (W3.5 foundation)
+# Budget reservation ledger (W3.5)
 
 The legacy CostTracker accounts for reported usage after model calls finish.
 It cannot reserve pending calls or protect a later phase from parallel workers.
 
 The internal `createBudgetReservations` module provides synchronous,
-run-scoped admissions and exactly-once settlement. It does not yet participate
-in Consilium execution, CLI, MCP, or the public package entry point.
+run-scoped admissions and exactly-once settlement. It is opt-in in Consilium execution via budgetPolicy (config/API), --budget-policy <JSON> (CLI), or budget_policy (MCP consilium_run). The ledger is exported for library use.
 
 Example policy (micro-US dollars, 1 USD = 1,000,000 units):
 
@@ -37,19 +36,23 @@ its estimate. Zero estimates are explicit and a 1000-admission cap bounds the
 ledger even if costs are zero. The ledger is synchronous within one JS runtime;
 it does not synchronize independent processes or impose provider-side caps.
 
-Integration requirements before enabling this in a run:
+Execution integration:
 
-- Obtain explicit trusted policy and validate it against the existing run limit.
-- Share one ledger across primary, fallback, retry, debate, skeptic, chair,
-  judge and revision attempts; reserve immediately before dispatch.
-- Settle each admitted attempt in all return/throw/cancellation paths,
-  never assume a failed call was free.
-- Preserve the existing CostTracker accounting and expose reservations and
-  denied admissions separately in metadata; do not double-charge usage.
-- Release protected slots only when their initial phase is known to be skipped.
-- Disable the feature in fixed-topology benchmarks unless explicitly studying it.
-- Add fake-run integration tests and run the entire regression suite.
+- The effective micro-dollar limit is the smaller of the policy limit and the existing run maxCost (rounded down to micro-dollars). Invalid protection under that limit fails before model dispatch.
+- One shared ledger is used by primary, fallback, retry, debate, skeptic, chair, judge and revision attempts through the common invocation path.
+- Each admitted call settles in finally, including thrown errors. Unknown cost blocks further admissions. CostTracker still accounts reported usage separately; reservations do not double-charge.
+- Chair and initial judge reserves are released after their phase or when constructing final metadata. Protecting a judge requires a configured judge model.
+- Final metadata.budgetReservations reports admissions, denials, known spend, pending and unknown estimates, overruns and remaining capacity. Existing operational success and policy gates are unchanged.
+- Untrusted project configuration cannot opt in automatically. Raw OpenCode arguments are disallowed in reservation mode. Fixed-topology benchmarks disable the policy.
 
-This foundation uses caller-provided estimates, not learned model price
+`COST_LIMIT` indicates a blocked model invocation, not a provider failure. A reservation denial is not recorded as a model attempt and does not penalize operational reliability. Pending estimates are not actual spend. The initial reserve protects one call only, not retries or a revision. The base phase order and concurrency limits remain unchanged; a denied worker is not automatically queued for readmission.
+
+Example CLI (shell quoting may vary):
+
+```bash
+consilium run --budget-policy '{"limitMicros":1000000,"estimates":{"expert":300000,"chair":250000},"protect":["chair"]}' "Review this code"
+```
+
+This implementation uses caller-provided estimates, not learned model price
 forecasts, and offers no hard spend guarantee. Real model benchmarking and
 provider price validation remain necessary.

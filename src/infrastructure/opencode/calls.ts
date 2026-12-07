@@ -164,6 +164,11 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     if (call.controller.isCancelled()) {
       return cancelledResult(call.agentName, call.attempt, call.model);
     }
+    const phase = options.phase ?? (options.isChair ? 'chair' : 'expert');
+    const reservation = options.costTracker?.reservations?.admit(phase);
+    if (reservation && !reservation.admitted) return { agent: call.agentName, model: call.model, text: '', success: false,
+      errorCode: 'COST_LIMIT', errorMessage: 'Budget reservation denied: ' + reservation.reason };
+    let actualCost: number | undefined;
     const started = performance.now();
     const entry: ModelAttempt = {
       sequence: (options.modelAttempts?.length ?? 0) + 1,
@@ -174,6 +179,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
     options.modelAttempts?.push(entry);
     try {
       const result = await runAgentProcess(call);
+      actualCost = result.usage?.cost;
       options.costTracker?.add(result.agent, result.usage);
       entry.observedModels = result.observedModels;
       entry.success = result.success;
@@ -184,6 +190,7 @@ async function callAgentOnce(options: AgentAttemptOptions): Promise<AgentResult>
       entry.errorCode = 'SPAWN_ERROR';
       throw error;
     } finally {
+      if (reservation?.admitted) options.costTracker!.reservations!.settle(reservation.id, actualCost);
       entry.durationMs = Math.round(performance.now() - started);
     }
   };

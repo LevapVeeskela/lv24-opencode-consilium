@@ -4,6 +4,7 @@
  */
 
 import { existsSync } from 'fs';
+import { parseReservationPolicy } from '../../domain/council/budget-reservations.js';
 import { resolve } from 'path';
 import type {
   ConsiliumConfig,
@@ -314,6 +315,10 @@ export function validateConfig(config: ConsiliumConfig): string[] {
     warnings.push('maxCost должен быть числом >= 0 (USD).');
   }
 
+  if (config.budgetPolicy !== undefined) {
+    try { parseReservationPolicy(config.budgetPolicy); }
+    catch { warnings.push('budgetPolicy must be a valid phase reservation policy.'); }
+  }
   if (config.adaptiveDeliberation !== undefined && typeof config.adaptiveDeliberation !== 'boolean') warnings.push('adaptiveDeliberation must be boolean.');
   if (config.revisionRounds !== undefined && (!Number.isInteger(config.revisionRounds) || config.revisionRounds < 0 || config.revisionRounds > 2)) {
     warnings.push('revisionRounds must be 0, 1 or 2.');
@@ -450,7 +455,7 @@ function applyProjectConfigTrustPolicy(
 ): void {
   if (trustProjectConfig) return;
 
-  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation'] as const;
+  const processKeys = ['opencodePath', 'opencodeArgs', 'autoApprove', 'cwd', 'opencodeConfigPath', 'skepticModel', 'judgeModel', 'revisionRounds', 'adaptiveDeliberation', 'budgetPolicy'] as const;
   for (const key of processKeys) {
     if (Object.prototype.hasOwnProperty.call(userConfig, key)) {
       delete userConfig[key];

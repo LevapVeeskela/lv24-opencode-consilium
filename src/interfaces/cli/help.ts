@@ -100,6 +100,7 @@ consilium - Консилиум ИИ-экспертов через OpenCode CLI
 АНАЛИЗ И АРТЕФАКТЫ:
   --consensus             Анализ согласия экспертов (в промпт председателя и отчёт)
   --no-consensus          Отключить анализ согласия
+  --budget-policy <json>  Reserve estimated per-phase costs before dispatch (micro-USD)
   --adaptive-deliberation  Evidence-driven rounds and configured reviews (requires findings, read-only)
   --no-adaptive-deliberation Disable adaptive mode
   --revision-rounds <n>   Opt-in revision attempts (0, 1 or 2); requires judge model

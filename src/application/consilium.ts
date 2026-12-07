@@ -44,6 +44,7 @@ import { applyPreset } from '../domain/council/presets.js';
 import { auditLocalOnly } from '../infrastructure/local-models.js';
 import { selectSmartExperts } from '../domain/council/smart-experts.js';
 import { createCostTracker } from '../domain/council/fallback.js';
+import { createBudgetReservations, parseReservationPolicy } from '../domain/council/budget-reservations.js';
 import {
   appendFindingsInstruction,
   buildChairPrompt,
@@ -213,7 +214,18 @@ export class Consilium {
     const consensusEnabled = options.consensus ?? runConfig.consensus === true;
     const findingsEnabled = options.findings ?? runConfig.findings === true;
     const smartEnabled = options.smartExperts ?? runConfig.smartExperts === true;
-    const maxCost = options.maxCost ?? runConfig.maxCost;
+    let maxCost = options.maxCost ?? runConfig.maxCost;
+    const budgetInput = options.budgetPolicy !== undefined ? options.budgetPolicy : runConfig.budgetPolicy;
+    const budgetPolicy = budgetInput === undefined ? undefined : parseReservationPolicy(budgetInput);
+    if (budgetPolicy !== undefined) {
+      if (maxCost !== undefined && (!Number.isFinite(maxCost) || maxCost < 0)) throw new Error('budgetPolicy requires valid maxCost');
+      const limitMicros = maxCost === undefined ? budgetPolicy.limitMicros : Math.min(budgetPolicy.limitMicros, Math.floor(maxCost * 1_000_000));
+      budgetPolicy.limitMicros = limitMicros;
+      // Validate protected slots under the tighter of the two limits before dispatch.
+      parseReservationPolicy(budgetPolicy);
+      maxCost = limitMicros / 1_000_000;
+    }
+    const reservations = budgetPolicy === undefined ? undefined : createBudgetReservations(budgetPolicy);
     const fallbackModels = options.fallbackModels ?? runConfig.fallbackModels ?? [];
     const session = options.session ?? runConfig.session;
     const deadlineMs = sanitizeDeadlineMs(options.deadlineMs ?? runConfig.deadlineMs);
@@ -248,6 +260,10 @@ export class Consilium {
     if (adaptive && (!findingsEnabled || !readOnly)) throw new Error('adaptiveDeliberation requires findings and readOnly');
     if (adaptive && (runConfig.autoApprove === true || (runConfig.opencodeArgs?.length ?? 0) > 0)) throw new Error('adaptiveDeliberation forbids autoApprove and arbitrary opencodeArgs');
     const judgeModel = options.judgeModel ?? runConfig.judgeModel;
+    if (budgetPolicy !== undefined) {
+      if ((runConfig.opencodeArgs?.length ?? 0) > 0) throw new Error('budgetPolicy forbids arbitrary opencodeArgs');
+      if (budgetPolicy.protect?.includes('judge') && judgeModel === undefined) throw new Error('judge budget protection requires judgeModel');
+    }
     const revisionRounds = options.revisionRounds ?? runConfig.revisionRounds ?? 0;
     if (!Number.isInteger(revisionRounds) || revisionRounds < 0 || revisionRounds > 2) throw new Error('revisionRounds must be 0, 1 or 2');
     if (revisionRounds > 0 && judgeModel === undefined) throw new Error('revisionRounds requires judgeModel');
@@ -436,7 +452,14 @@ export class Consilium {
         councilExperts = smartSelection.experts;
       }
 
-      const costTracker = createCostTracker(maxCost);
+      const costTracker = createCostTracker(maxCost, reservations);
+      const budgetMetadata = () => {
+        if (!reservations) return {};
+        // The run has no further dispatches after constructing final metadata.
+        reservations.releaseProtection('chair');
+        reservations.releaseProtection('judge');
+        return {budgetReservations: reservations.report()};
+      };
       const modelAttempts: ModelAttempt[] = [];
       const parallelStarted = Date.now();
       let expertResults: AgentResult[];
@@ -610,6 +633,7 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),
@@ -688,6 +712,7 @@ export class Consilium {
       if (checkRunDeadline() && !this.cancelRequested) {
         chairResult = { ...chairResult, success: false, errorCode: 'DEADLINE', errorMessage: `Run deadline ${runDeadlineMs} ms reached`, text: '[Дедлайн всего запуска]' };
       }
+      reservations?.releaseProtection('chair');
       // Preserve the actual chair answer; judge failures cannot rewrite it.
       const judgeBlock=deliberation?optionalBlock():undefined;
       const judgeNeeded=!deliberation||revisionRounds>0||deliberation.final.reasons.length>0||deliberation.skeptic==='requested'||assessDeliberation(expertResults,task,chairResult).signals.reasons.length>0;
@@ -712,6 +737,7 @@ export class Consilium {
         checkRunDeadline();
         costExceeded=costTracker.exceeded();
       }
+      reservations?.releaseProtection('judge');
       if (revisionRounds > 0 && judge !== undefined && judgeModel !== undefined) {
         const originalGraph = buildEvidenceGraph(expertResults,chairResult,task);
         revision = {limit:revisionRounds,status:'not-needed',initialChair:chairResult,initialGraph:originalGraph,initialJudge:judge,candidates:[],selectedRound:0};
@@ -799,6 +825,7 @@ export class Consilium {
           ...(deadlineMetadata !== undefined ? { deadline: deadlineMetadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),
@@ -827,6 +854,7 @@ export class Consilium {
           ...(debate !== undefined ? { debate: debate.metadata } : {}),
           ...totalDeadlineMetadata(),
           modelAttempts,
+          ...budgetMetadata(),
           ...(deliberation === undefined ? {} : {deliberation}),
           ...(skeptic === undefined ? {} : {skeptic}),
           ...(judge === undefined ? {} : {judge}),

@@ -4,6 +4,7 @@
  */
 
 import type { AgentErrorCode, AgentUsage } from '../types.js';
+import type { BudgetReservations } from './budget-reservations.js';
 
 /** Сводный отчёт о расходах */
 export interface CostReport {
@@ -19,6 +20,7 @@ export interface CostReport {
 
 /** Накопительный учёт расходов */
 export interface CostTracker {
+  readonly reservations?: BudgetReservations;
   /** Учесть расход агента */
   add(agent: string, usage?: AgentUsage): CostReport;
   /** Текущий отчёт (копия) */
@@ -43,7 +45,7 @@ function roundCost(value: number): number {
  * Создать трекер расходов
  * @param limit Необязательный лимит; невалидный (не конечный, < 0) игнорируется
  */
-export function createCostTracker(limit?: number): CostTracker {
+export function createCostTracker(limit?: number, reservations?: BudgetReservations): CostTracker {
   const validLimit = normalizeLimit(limit);
   let spent = 0;
   const byAgent: Record<string, number> = {};
@@ -61,6 +63,7 @@ export function createCostTracker(limit?: number): CostTracker {
   }
 
   return {
+    reservations,
     add(agent: string, usage?: AgentUsage): CostReport {
       const cost = usage?.cost;
       if (typeof cost === 'number' && Number.isFinite(cost) && cost >= 0) {

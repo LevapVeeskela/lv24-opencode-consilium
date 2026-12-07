@@ -9,6 +9,7 @@ import type { SkepticReport } from './council/skeptic.js';
 import type { JudgeReport } from './council/judge.js';
 import type { RevisionReport } from './council/revision.js';
 import type { DeliberationReport } from './council/deliberation.js';
+import type { ReservationPolicy, ReservationSnapshot } from './council/budget-reservations.js';
 import type { FailOnLevel } from './artifacts/baseline.js';
 import type { PolicyGateStatus } from './artifacts/policy-gate.js';
 import type { CouncilPreset } from './council/presets.js';
@@ -96,6 +97,7 @@ export interface ConsiliumMetadata extends Record<string, unknown> {
   judge?: JudgeReport;
   revision?: RevisionReport;
   deliberation?: DeliberationReport;
+  budgetReservations?: ReservationSnapshot;
   modelAttempts?: ModelAttempt[];
   runDeadline?: { limitMs: number; hit: boolean };
   /** Сводка структурированных находок (только при findings: true) */
@@ -281,6 +283,8 @@ export interface ConsiliumConfig {
   revisionRounds?: number;
   /** Opt-in evidence-driven deliberation within configured round limit. */
   adaptiveDeliberation?: boolean;
+  /** Explicit phase estimates and protected budget slots. */
+  budgetPolicy?: ReservationPolicy;
   /** Автоматически выбирать экспертов по задаче/диффу */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD; при превышении председатель не запускается */
@@ -380,6 +384,8 @@ export interface RunOptions {
   revisionRounds?: number;
   /** Opt-in evidence-driven deliberation within configured round limit. */
   adaptiveDeliberation?: boolean;
+  /** Explicit phase estimates and protected budget slots. */
+  budgetPolicy?: ReservationPolicy;
   /** Переопределить умный выбор экспертов */
   smartExperts?: boolean;
   /** Лимит стоимости запуска в USD */
@@ -518,6 +524,8 @@ export interface CLIOptions {
   revisionRounds?: number;
   /** Opt-in evidence-driven deliberation within configured round limit. */
   adaptiveDeliberation?: boolean;
+  /** Explicit phase estimates and protected budget slots. */
+  budgetPolicy?: ReservationPolicy;
   /** Отключить структурированные находки */
   noFindings?: boolean;
   /** Отключить джиттер retry */

@@ -58,6 +58,14 @@
     "artifacts": { "type": ["string", "boolean"] },
     "consensus": { "type": "boolean" },
     "findings": { "type": "boolean", "default": false },
+    "budgetPolicy": {
+      "type": "object", "required": ["limitMicros", "estimates"], "additionalProperties": false,
+      "properties": {
+        "limitMicros": {"type": "integer", "minimum": 0, "maximum": 1000000000000},
+        "estimates": {"type": "object", "minProperties": 1, "propertyNames": {"enum": ["expert", "debate", "skeptic", "chair", "judge", "revision"]}, "additionalProperties": {"type": "integer", "minimum": 0, "maximum": 1000000000000}},
+        "protect": {"type": "array", "uniqueItems": true, "maxItems": 2, "items": {"enum": ["chair", "judge"]}}
+      }
+    },
     "adaptiveDeliberation": { "type": "boolean", "default": false },
     "revisionRounds": { "type": "integer", "minimum": 0, "maximum": 2, "default": 0 },
     "judgeModel": { "type": "string", "description": "Explicit provider/model for opt-in post-chair review; requires readOnly and findings." },
