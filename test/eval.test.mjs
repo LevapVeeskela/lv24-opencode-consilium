@@ -72,13 +72,26 @@ test('benchmark: real runner path uses 1, 3, 5 model calls; scores final answer 
   const f=createFakeOpenCode("emit('review\\n' + '\\x60\\x60\\x60json\\n' + JSON.stringify({findings:agent==='general'?[]:[{claim:'does not filter by owner',severity:'high',category:'security',evidence:'changed lookup'}],rejected:[]}) + '\\n\\x60\\x60\\x60'); console.log(JSON.stringify({type:'step_finish',part:{cost:0,tokens:{input:10,output:5}}}));");
   try {
     const runner=createBenchmarkRunner(createFakeConfig(f.opencodePath,f.dir,{variant:'high'}));
-    const report=await runBenchmark([benchFixtures[0]],{...plan,repeats:1},runner);
+    // This is a topology/scoring test, not a latency test. Allow subprocess
+    // startup contention in the parallel suite; deadline behavior is tested below.
+    const report=await runBenchmark([benchFixtures[0]],{...plan,repeats:1,deadlineMs:20000},runner);
     assert.equal(report.complete,true,JSON.stringify(report.rows.map(r=>r.error)));
     assert.deepEqual(report.rows.map(r=>r.attempts.length),[1,3,5]);
     assert.deepEqual(report.rows.map(r=>r.knownTokens),[15,45,75]);
     assert.deepEqual(report.rows.map(r=>r.caught),[1,0,0], 'Only final answer is scored');
     assert.ok(report.rows.every(r=>r.attempts.every(a=>a.requestedModel===plan.model)));
   } finally {cleanupDir(f.dir);}
+});
+
+test('benchmark: real runner enforces a short explicit deadline on a stalled model',async()=>{
+  const f=createFakeOpenCode("await new Promise(r=>setTimeout(r,15000)); emit('must not finish');");
+  try{
+    const runner=createBenchmarkRunner(createFakeConfig(f.opencodePath,f.dir));
+    const result=await runner(benchFixtures[0],'single-agent',{...plan,repeats:1,deadlineMs:500});
+    assert.equal(result.error,'DEADLINE');
+    assert.deepEqual(result.findings,[]);
+    assert.ok(result.attempts.every(a=>!a.success));
+  }finally{cleanupDir(f.dir);}
 });
 
 test('benchmark CLI: JSON includes runtime and exits nonzero for incomplete budget', async t => {
