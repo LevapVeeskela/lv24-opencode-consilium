@@ -1596,3 +1596,67 @@ benchmarks returned confirmed complete replies, with exact-match scores
 server process exited. These are short CPU-mode smoke measurements;
 not representative throughput, GPU qualification, or general quality.
 Cloud credentials and a second physical node were unavailable.
+
+## W13: CUDA qualification and local profile ranking
+
+`model-manage` accepts ggufScan manifests with an explicit absolute root,
+bounded depth (0..8), entry count (up to 20000), model count (up to 256),
+file-size threshold and optional exact excluded directory names. The scan
+does not follow directory or file links, read tensor data, start a server
+or download weights. It validates the 24-byte little-endian GGUF v2/v3
+header, reports file bytes and header counts, and flags filename-based
+quantization hints, split files and possible auxiliary models. A header
+does not validate the model or establish text capability, integrity,
+runtime compatibility or VRAM requirements. Depth limits/exclusions and
+truncated scans are explicitly reported. Use only an operator-controlled
+tree; concurrent filesystem changes are not fully protected against.
+On Home, D:/LLMs with ten explicitly excluded runtime/cache directories
+and depth 4 yielded 58 header-valid files, of which 17 were within a
+12 GiB file-size threshold and not flagged split/auxiliary. Six directories
+were depth-limited. This is a scoped inventory, not a count of models.
+
+The localProfileRanking manifest is a read-only offline selector.
+Supply 3..16 canonical fixed-answer cases, 1..16 explicit model/runtime
+profiles, and a complete profile/case matrix. SHA-256 of the canonical
+case list and each profile descriptor must match. Missing cells,
+duplicate cells, wrong hashes, invalid metrics and contradictory
+completion/correctness are rejected. Each eligible profile must complete
+every case, meet minimum correctness, and have known sampled whole-host
+RAM/VRAM maxima within the declared limits. Rank by exact-match count,
+median wall latency, sampled VRAM maximum and stable ID. Missing TTFT
+remains unknown. The output recommends a profile but never modifies
+routing, starts a server or runs inference automatically. These are
+operator-supplied observations, not independently authenticated
+benchmarks; profile hashes bind the declared descriptor, not actual
+weights, hardware, binary or runtime behavior.
+
+### Live qualification 2026-12-08
+
+Home RTX 5080, stock existing llama.cpp b9297 CUDA 13.1, one server slot,
+reasoning off, flash attention on, explicit ctx/K/V cache settings,
+loopback endpoints, existing GGUF files. No download. Three fixed
+tasks (arithmetic, JavaScript, copying 20 words); four profiles, 12/12
+completed and exact matches. First request included warm-up effects.
+For the 21-output-token copying task:
+
+| Profile | Context | KV | TTFT ms | Wall ms | End-to-end tok/s | Server decode tok/s |
+|---|---:|---|---:|---:|---:|---:|
+| Qwen3-1.7B CPU | 1024 | f16 | 384 | 1451 | 14.5 | 19.68 |
+| Qwen3-1.7B CUDA (99 requested layers) | 1024 | f16 | 27 | 87 | 241.4 | 342.65 |
+| Qwen3-1.7B CUDA (99 requested layers) | 4096 | q8_0 | 27 | 94 | 223.4 | 310.98 |
+| Gemma-4-E2B CUDA (99 requested layers) | 1024 | f16 | 52 | 144 | 145.8 | 226.44 |
+
+The checked-in local-profile-ranking.json contains the twelve observed
+measurements. GPU 1K is recommended for this small matched workload,
+not for general coding quality. Context and KV changed together; no
+isolated causal KV-cache benefit or long-context performance is proven.
+Server decode rates are taken from llama.cpp logs, not the client's
+end-to-end timing. GPU layer flags and CUDA device are explicit, but
+actual tensor placement is not independently attested. Host memory
+samples include other workloads and are not per-model consumption.
+Two CUDA servers with 4096 context then ran a real one-round hybrid
+council (Qwen expert, Gemma expert, Qwen chair), 3/3 confirmed responses.
+All owned temporary processes exited and their ports were no longer
+listening. The legacy external-role consent flag was set explicitly
+for those loopback-only routes; no cloud API was contacted. The two
+servers shared one physical GPU, not a multi-host cluster.

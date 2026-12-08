@@ -1,0 +1,204 @@
+{
+  "localProfileRanking": {
+    "cases": [
+      {
+        "id": "arith",
+        "task": "What is 17 + 25? Reply with just the number.",
+        "expected": "42"
+      },
+      {
+        "id": "code",
+        "task": "In JavaScript, what is [1,2,3].length? Reply with just the number.",
+        "expected": "3"
+      },
+      {
+        "id": "copy",
+        "task": "Copy exactly this sequence, with spaces and no commentary: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+        "expected": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+      }
+    ],
+    "profiles": [
+      {
+        "id": "cpu",
+        "model": "Qwen3-1.7B-Q4_K_M",
+        "runtime": "llama-b9297-cuda13.1",
+        "gpuLayers": 0,
+        "contextTokens": 1024,
+        "kv": "f16"
+      },
+      {
+        "id": "gpu",
+        "model": "Qwen3-1.7B-Q4_K_M",
+        "runtime": "llama-b9297-cuda13.1",
+        "gpuLayers": 99,
+        "contextTokens": 1024,
+        "kv": "f16"
+      },
+      {
+        "id": "gpu-kv8",
+        "model": "Qwen3-1.7B-Q4_K_M",
+        "runtime": "llama-b9297-cuda13.1",
+        "gpuLayers": 99,
+        "contextTokens": 4096,
+        "kv": "q8_0"
+      },
+      {
+        "id": "gemma-gpu",
+        "model": "gemma-4-E2B-it-Q4_K_M",
+        "runtime": "llama-b9297-cuda13.1",
+        "gpuLayers": 99,
+        "contextTokens": 1024,
+        "kv": "f16"
+      }
+    ],
+    "measurements": [
+      {
+        "profileId": "cpu",
+        "caseId": "arith",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "09d6bb76c40acf775df63f5a8c4b02f2ba6e98fbf2069bfb3e832ba1ff0b9394",
+        "completed": true,
+        "correct": true,
+        "wallMs": 387,
+        "ttftMs": 279,
+        "peakRamMiB": 44673,
+        "peakVramMiB": 2282
+      },
+      {
+        "profileId": "cpu",
+        "caseId": "code",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "09d6bb76c40acf775df63f5a8c4b02f2ba6e98fbf2069bfb3e832ba1ff0b9394",
+        "completed": true,
+        "correct": true,
+        "wallMs": 342,
+        "ttftMs": 282,
+        "peakRamMiB": 44651,
+        "peakVramMiB": 2281
+      },
+      {
+        "profileId": "cpu",
+        "caseId": "copy",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "09d6bb76c40acf775df63f5a8c4b02f2ba6e98fbf2069bfb3e832ba1ff0b9394",
+        "completed": true,
+        "correct": true,
+        "wallMs": 1451,
+        "ttftMs": 384,
+        "peakRamMiB": 44783,
+        "peakVramMiB": 2281
+      },
+      {
+        "profileId": "gpu",
+        "caseId": "arith",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "6c85fe3f39c43ddd22125f7480f3811e23c90c396121ec3b83e367625154f43a",
+        "completed": true,
+        "correct": true,
+        "wallMs": 1716,
+        "ttftMs": 1575,
+        "peakRamMiB": 43960,
+        "peakVramMiB": 3781
+      },
+      {
+        "profileId": "gpu",
+        "caseId": "code",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "6c85fe3f39c43ddd22125f7480f3811e23c90c396121ec3b83e367625154f43a",
+        "completed": true,
+        "correct": true,
+        "wallMs": 34,
+        "ttftMs": 25,
+        "peakRamMiB": 43961,
+        "peakVramMiB": 3781
+      },
+      {
+        "profileId": "gpu",
+        "caseId": "copy",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "6c85fe3f39c43ddd22125f7480f3811e23c90c396121ec3b83e367625154f43a",
+        "completed": true,
+        "correct": true,
+        "wallMs": 87,
+        "ttftMs": 27,
+        "peakRamMiB": 43984,
+        "peakVramMiB": 3783
+      },
+      {
+        "profileId": "gpu-kv8",
+        "caseId": "arith",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "97276ed4cc307d42a3692d102a08af23d50db87ad499480630fe72c66819e57d",
+        "completed": true,
+        "correct": true,
+        "wallMs": 412,
+        "ttftMs": 143,
+        "peakRamMiB": 44204,
+        "peakVramMiB": 4011
+      },
+      {
+        "profileId": "gpu-kv8",
+        "caseId": "code",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "97276ed4cc307d42a3692d102a08af23d50db87ad499480630fe72c66819e57d",
+        "completed": true,
+        "correct": true,
+        "wallMs": 36,
+        "ttftMs": 27,
+        "peakRamMiB": 44207,
+        "peakVramMiB": 4011
+      },
+      {
+        "profileId": "gpu-kv8",
+        "caseId": "copy",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "97276ed4cc307d42a3692d102a08af23d50db87ad499480630fe72c66819e57d",
+        "completed": true,
+        "correct": true,
+        "wallMs": 94,
+        "ttftMs": 27,
+        "peakRamMiB": 44215,
+        "peakVramMiB": 4011
+      },
+      {
+        "profileId": "gemma-gpu",
+        "caseId": "arith",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "540abd5cdf9789a33e43fc5d29a63be727fe798af52c2ae5446c3960f25b42a0",
+        "completed": true,
+        "correct": true,
+        "wallMs": 3183,
+        "ttftMs": 1847,
+        "peakRamMiB": 44811,
+        "peakVramMiB": 4365
+      },
+      {
+        "profileId": "gemma-gpu",
+        "caseId": "code",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "540abd5cdf9789a33e43fc5d29a63be727fe798af52c2ae5446c3960f25b42a0",
+        "completed": true,
+        "correct": true,
+        "wallMs": 51,
+        "ttftMs": 40,
+        "peakRamMiB": 44712,
+        "peakVramMiB": 4367
+      },
+      {
+        "profileId": "gemma-gpu",
+        "caseId": "copy",
+        "caseHash": "e4e676779d26ad5021fcc8e0932d3f8ccd940fee63f16bd8f8b86a1e9a7da5c7",
+        "profileHash": "540abd5cdf9789a33e43fc5d29a63be727fe798af52c2ae5446c3960f25b42a0",
+        "completed": true,
+        "correct": true,
+        "wallMs": 144,
+        "ttftMs": 52,
+        "peakRamMiB": 44710,
+        "peakVramMiB": 4367
+      }
+    ],
+    "minCorrect": 3,
+    "maxVramMiB": 12000,
+    "maxRamMiB": 80000
+  }
+}

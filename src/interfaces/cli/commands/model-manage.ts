@@ -16,6 +16,8 @@ import {parseApiBudget} from '../../../domain/models/api-budget.js';
 import {buildUniversalCouncil} from '../../../domain/models/universal-council.js';
 import {inspectIntegrationReadiness} from '../../../infrastructure/integration-readiness.js';
 import {compareExternalBenchmarks} from '../../../application/benchmark-comparison.js';
+import {rankLocalProfiles} from '../../../application/local-profile-ranking.js';
+import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
   try{
@@ -36,6 +38,8 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     const opts={dryRun:options.dryRun,signal:controller.signal};
     let result:unknown;
     if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
+    else if(manifest.ggufScan!==undefined)result=scanGguf(manifest.ggufScan,opts);
+    else if(manifest.localProfileRanking!==undefined)result=rankLocalProfiles(manifest.localProfileRanking);
     else if(manifest.benchmarkComparison!==undefined)result=compareExternalBenchmarks(manifest.benchmarkComparison);
     else if(manifest.readiness!==undefined)result=await inspectIntegrationReadiness(manifest.readiness,opts);
     else if(manifest.provider!==undefined)result=await inspectProvider(manifest.provider,opts);

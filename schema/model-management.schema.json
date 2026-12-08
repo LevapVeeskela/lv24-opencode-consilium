@@ -776,6 +776,271 @@
       "required": [
         "benchmarkComparison"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ggufScan": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "root": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "maxDepth": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 8
+            },
+            "maxEntries": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000
+            },
+            "maxModels": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256
+            },
+            "maxFileBytes": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1099511627776
+            },
+            "excludeDirectories": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[-.A-Za-z0-9_]{1,80}$"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            }
+          },
+          "required": [
+            "root",
+            "maxDepth",
+            "maxEntries",
+            "maxModels",
+            "maxFileBytes"
+          ]
+        }
+      },
+      "required": [
+        "ggufScan"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "localProfileRanking": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "id",
+                  "task",
+                  "expected"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 16
+            },
+            "profiles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "model": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "runtime": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "gpuLayers": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999
+                  },
+                  "contextTokens": {
+                    "type": "integer",
+                    "minimum": 128,
+                    "maximum": 1048576
+                  },
+                  "kv": {
+                    "enum": [
+                      "f16",
+                      "q8_0",
+                      "q4_0"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "model",
+                  "runtime",
+                  "gpuLayers",
+                  "contextTokens",
+                  "kv"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "measurements": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profileId": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "caseId": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "caseHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "profileHash": {
+                    "type": "string",
+                    "pattern": "^[a-f0-9]{64}$"
+                  },
+                  "completed": {
+                    "type": "boolean"
+                  },
+                  "correct": {
+                    "type": "boolean"
+                  },
+                  "wallMs": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 600000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "ttftMs": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 600000
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "peakRamMiB": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "peakVramMiB": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "profileId",
+                  "caseId",
+                  "caseHash",
+                  "profileHash",
+                  "completed",
+                  "correct",
+                  "wallMs",
+                  "ttftMs",
+                  "peakRamMiB",
+                  "peakVramMiB"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 256
+            },
+            "minCorrect": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "maxVramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "maxRamMiB": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "cases",
+            "profiles",
+            "measurements",
+            "minCorrect",
+            "maxVramMiB",
+            "maxRamMiB"
+          ]
+        }
+      },
+      "required": [
+        "localProfileRanking"
+      ]
     }
   ],
   "definitions": {

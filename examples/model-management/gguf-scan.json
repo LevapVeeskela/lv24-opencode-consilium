@@ -1,0 +1,21 @@
+{
+  "ggufScan": {
+    "root": "/absolute/model-directory",
+    "maxDepth": 4,
+    "maxEntries": 8000,
+    "maxModels": 256,
+    "maxFileBytes": 12884901888,
+    "excludeDirectories": [
+      ".studio_links",
+      "blobs",
+      "manifests",
+      "_cache",
+      "_runs",
+      "_envs",
+      "_runtimes",
+      "llama.cpp",
+      "_benchmarks",
+      "0bats"
+    ]
+  }
+}
