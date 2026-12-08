@@ -13,6 +13,7 @@ import {inspectProvider,providerRequest} from './provider-api.js';
 import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 import {createServer} from 'node:net';
+import {StringDecoder} from 'node:string_decoder';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(v);
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -68,7 +69,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   for(const l of p.launches)if(!await available(l.port)){result.status='port-busy';return result;}
   if(ctl.signal.aborted){result.status='cancelled';return result;}
   // Journal is a prelaunch recovery hint, never an authorization to kill a PID.
-  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,ports:p.launches.map(l=>l.port),coordinatorPid:process.pid,createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
+  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,leaseId:lease.leaseId,ports:p.launches.map(l=>l.port),coordinatorPid:process.pid,createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
   dir=mkdtempSync(join(realpathSync(first.leaseDir),'council-owned-'));
   const key=randomBytes(32).toString('hex'),keyPath=join(dir,'key');writeFileSync(keyPath,key+'\n',{flag:'wx',mode:0o600});
   const agents=[];
@@ -86,8 +87,10 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   }
   if(ctl.signal.aborted||remaining()<1000){result.status='cancelled';return result;}
   worker=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir,{...childEnv(),CONSILIUM_LOCAL_API_TOKEN:key},'pipe');
-  const w=worker;event('worker-start',w.c.pid);let out='',overflow=false;
-  w.c.stdout!.on('data',(b:Buffer)=>{if(Buffer.byteLength(out)+b.length>65536){overflow=true;ctl.abort();}else out+=b.toString('utf8');});
+  const w=worker;event('worker-start',w.c.pid);let out='',overflow=false,received=0;
+  const decoder=new StringDecoder('utf8');
+  w.c.stdout!.on('data',(b:Buffer)=>{received+=b.length;if(received>65536){overflow=true;ctl.abort();}else out+=decoder.write(b);});
+  w.c.stdout!.once('end',()=>{if(!overflow)out+=decoder.end();});
   w.c.stderr!.resume();w.c.stdin!.on('error',()=>ctl.abort());
   w.c.stdin!.end(JSON.stringify({mode:p.mode,agents,experts:p.experts,chair:p.chair,cases:p.cases,deadlineMs:remaining(),requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))}));
   while(!w.closed&&!w.failed&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed))await pause(50);
@@ -133,7 +136,7 @@ export function inspectManagedCouncilHistory(value:unknown){
    }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
    let processHints:Record<string,unknown>[]=[];
    try{const eventPath=path+'.events',stat=lstatSync(eventPath);if(!stat.isFile()||stat.size>8192)throw Error('Invalid process hints');const lines=new TextDecoder('utf8',{fatal:true}).decode(readFileSync(eventPath)).trim().split('\n');if(lines.length>5)throw Error('Too many process hints');processHints=lines.map(line=>{const x:unknown=JSON.parse(line);if(!isRecord(x)||(x.kind!=='server-start'&&x.kind!=='worker-start')||(x.pid!==null&&!int(x.pid,1,2147483647))||typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at))||(x.kind==='server-start'&&!(j.profiles as unknown[]).includes(x.profileId)))throw Error('Invalid process hint');return {kind:x.kind,pid:x.pid,at:x.at,...(x.kind==='server-start'?{profileId:x.profileId}:{})};});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
-   rows.push({runId:j.runId,caseHash:j.caseHash,configurationHash:j.configurationHash,profiles:j.profiles,deviceId:j.deviceId,ports:j.ports,coordinatorPid:j.coordinatorPid,createdAt:j.createdAt,processHints,recovery:terminal?'terminal-evidence':'manual-verification-required',...(terminal?{terminal}:{})});
+   rows.push({runId:j.runId,caseHash:j.caseHash,configurationHash:j.configurationHash,profiles:j.profiles,deviceId:j.deviceId,leaseId:typeof j.leaseId==='string'&&/^[a-f0-9-]{36}$/.test(j.leaseId)?j.leaseId:null,ports:j.ports,coordinatorPid:j.coordinatorPid,createdAt:j.createdAt,processHints,recovery:terminal?'terminal-evidence':'manual-verification-required',...(terminal?{terminal}:{})});
   }catch{invalid++;}
  }}finally{d.closeSync();}
  return {schemaVersion:1,status:'completed',execution:false,visited,invalid,truncated,rows,limitations:['operator-owned-unverified-evidence','no-live-process-attestation','never-kill-recorded-pids','missing-terminal-requires-manual-verification']};

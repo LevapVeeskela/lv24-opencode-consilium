@@ -1,0 +1,128 @@
+{
+  "managedCouncilComparison": {
+    "schemaVersion": 1,
+    "scoring": "chair-exact-match-v1",
+    "caseIds": [
+      "math",
+      "code",
+      "logic"
+    ],
+    "caseHash": "b1f4de714219bc93ecba108d8981f4b8602e4482a938a78c70bbef7b343b8ca7",
+    "variants": [
+      {
+        "id": "homogeneous",
+        "configurationHash": "dcb8281bda9c79253eb0adbf4ab7d00b2e1210cbf7f44b37e7ecd0635e3ada75",
+        "attempts": 3
+      },
+      {
+        "id": "mixed",
+        "configurationHash": "17546b704ff4b2434cc0a2b0b92c5dde0b63f85abdf2b8b46ed1bace1e3ae164",
+        "attempts": 3
+      }
+    ],
+    "repetitions": 2,
+    "minCorrectPerTrial": 3,
+    "runs": [
+      {
+        "trial": 1,
+        "variantId": "homogeneous",
+        "status": "completed",
+        "runId": "1ec0c4c5-729e-4ec8-a15a-02f2e9696148",
+        "caseHash": "b1f4de714219bc93ecba108d8981f4b8602e4482a938a78c70bbef7b343b8ca7",
+        "configurationHash": "dcb8281bda9c79253eb0adbf4ab7d00b2e1210cbf7f44b37e7ecd0635e3ada75",
+        "rows": [
+          {
+            "caseId": "math",
+            "correct": true,
+            "wallMs": 2003
+          },
+          {
+            "caseId": "code",
+            "correct": true,
+            "wallMs": 1703
+          },
+          {
+            "caseId": "logic",
+            "correct": true,
+            "wallMs": 1893
+          }
+        ]
+      },
+      {
+        "trial": 1,
+        "variantId": "mixed",
+        "status": "completed",
+        "runId": "a4c8b9dc-a063-4c01-ae4b-2de62dd0fbd8",
+        "caseHash": "b1f4de714219bc93ecba108d8981f4b8602e4482a938a78c70bbef7b343b8ca7",
+        "configurationHash": "17546b704ff4b2434cc0a2b0b92c5dde0b63f85abdf2b8b46ed1bace1e3ae164",
+        "rows": [
+          {
+            "caseId": "math",
+            "correct": true,
+            "wallMs": 5490
+          },
+          {
+            "caseId": "code",
+            "correct": true,
+            "wallMs": 3503
+          },
+          {
+            "caseId": "logic",
+            "correct": true,
+            "wallMs": 1462
+          }
+        ]
+      },
+      {
+        "trial": 2,
+        "variantId": "mixed",
+        "status": "completed",
+        "runId": "3a41ee7b-1ec7-4e75-94b0-90886873976b",
+        "caseHash": "b1f4de714219bc93ecba108d8981f4b8602e4482a938a78c70bbef7b343b8ca7",
+        "configurationHash": "17546b704ff4b2434cc0a2b0b92c5dde0b63f85abdf2b8b46ed1bace1e3ae164",
+        "rows": [
+          {
+            "caseId": "math",
+            "correct": true,
+            "wallMs": 6500
+          },
+          {
+            "caseId": "code",
+            "correct": true,
+            "wallMs": 3873
+          },
+          {
+            "caseId": "logic",
+            "correct": true,
+            "wallMs": 1473
+          }
+        ]
+      },
+      {
+        "trial": 2,
+        "variantId": "homogeneous",
+        "status": "completed",
+        "runId": "6781a0c6-445e-44c5-ba63-7304210a582c",
+        "caseHash": "b1f4de714219bc93ecba108d8981f4b8602e4482a938a78c70bbef7b343b8ca7",
+        "configurationHash": "dcb8281bda9c79253eb0adbf4ab7d00b2e1210cbf7f44b37e7ecd0635e3ada75",
+        "rows": [
+          {
+            "caseId": "math",
+            "correct": true,
+            "wallMs": 2242
+          },
+          {
+            "caseId": "code",
+            "correct": true,
+            "wallMs": 1554
+          },
+          {
+            "caseId": "logic",
+            "correct": true,
+            "wallMs": 1879
+          }
+        ]
+      }
+    ]
+  }
+}

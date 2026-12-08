@@ -4,15 +4,17 @@
 import {lstatSync,realpathSync,writeFileSync,readFileSync,unlinkSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
+import {isRecord} from '../shared/record.js';
 export function tryDeviceLease(dir:string,deviceId:string){
   if(!isAbsolute(dir)||!lstatSync(dir).isDirectory())throw new Error('Cluster lease directory must already exist');
   const root=realpathSync(dir);
   const filename=join(root,'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
-  const owner=JSON.stringify({schemaVersion:1,leaseId:randomUUID(),deviceId,createdAt:new Date().toISOString()})+'\n';
+  const leaseId=randomUUID();
+  const owner=JSON.stringify({schemaVersion:1,leaseId,deviceId,createdAt:new Date().toISOString()})+'\n';
   try{writeFileSync(filename,owner,{flag:'wx',mode:0o600,encoding:'utf8'});}
   catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')return undefined;throw e;}
   let released=false;
-  return {release():boolean{
+  return {leaseId,release():boolean{
     if(released)return true;
     try{
       const stat=lstatSync(filename);
@@ -29,4 +31,16 @@ export async function acquireDeviceLease(dir:string,deviceId:string,options:{tim
     await new Promise<void>(resolve=>setTimeout(resolve,Math.min(50,Math.max(1,options.timeoutMs-(performance.now()-started)))));
   }
   return undefined;
+}
+
+/** Bounded, read-only snapshot. An absent lease is not proof of device idleness. */
+export function inspectDeviceLease(dir:string,deviceId:string){
+ if(!isAbsolute(dir)||!lstatSync(dir).isDirectory()||!/^[A-Za-z0-9._:-]{1,128}$/.test(deviceId))throw Error('Invalid lease query');
+ const filename=join(realpathSync(dir),'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
+ try{
+  const stat=lstatSync(filename);if(!stat.isFile()||stat.size>4096)throw Error('Invalid lease file');
+  const v:unknown=JSON.parse(readFileSync(filename,'utf8'));
+  if(!isRecord(v)||Object.keys(v).length!==4||v.schemaVersion!==1||v.deviceId!==deviceId||typeof v.leaseId!=='string'||!/^[a-f0-9-]{36}$/.test(v.leaseId)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('Invalid lease identity');
+  return {status:'present' as const,leaseId:v.leaseId,createdAt:v.createdAt};
+ }catch(e){return {status:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing' as const:'invalid' as const};}
 }

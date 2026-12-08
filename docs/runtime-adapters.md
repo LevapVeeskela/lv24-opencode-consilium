@@ -1870,3 +1870,75 @@ owned processes and released the lease. No general quality claim,
 cloud inference. Actual automatic candidate selection was validated by
 synthetic dry-run; the W14 large-model pair refuses insufficient
 resident memory in the supplied example.
+
+## W17: matched council series, historical selection and recovery diagnosis
+
+`managedCouncilSeries` rotates two to four explicitly approved council
+topologies over three to eight identical fixed-answer cases, two or three
+trials (up to 96 scored cases). Every variant is validated before execution,
+uses one cooperating device/lease namespace and must have a distinct
+configuration fingerprint. A per-run deadline and shared series deadline
+bound dispatch. Each run owns its servers and releases its lease before
+the next topology starts. Order rotates deterministically, not randomly.
+After an incomplete or unconfirmed receipt, missing evidence or cleanup
+failure, remaining cells are skipped and no winner is recommended.
+No phase-level eviction or exclusive lease across the entire series.
+
+`managedCouncilComparison` checks the projected matched matrix,
+scoring version, unique run IDs, case and configuration hashes and
+correctness/timing fields. Only a complete matrix with each trial
+meeting minCorrectPerTrial permits selection; rank by total exact
+matches then median wall latency. This is descriptive evidence,
+not a confidence interval or general intelligence measurement.
+The series output contains the projected evidence alongside summaries;
+for schema-validated comparison manifests use schemaVersion, scoring,
+caseIds, caseHash, variants, repetitions, minCorrectPerTrial and runs.
+The actual execution validates completed underlying receipts and
+confirmed cleanup before projecting them. Offline evidence remains
+operator-owned and unverified.
+
+`selectedManagedCouncil` takes the original approved series, matching
+evidence and a new task. It checks case and topology fingerprints,
+trial count and thresholds, revalidates the task against every approved
+variant, and runs the selected topology with fresh resource admission.
+No implicit fallback. Fingerprints bind declared settings and paths,
+not binary/weight contents or device identity. A successful old benchmark
+does not guarantee quality on a new task. Use the actual original series
+manifest and its recorded evidence together; the placeholder launch
+paths in managed-council-series.json do not match the live comparison
+example. The latter was projected from four real terminal receipts.
+
+`managedRecovery` reads an explicit journal ID and lease directory,
+correlates the recorded lease identity against the current lease and
+probes the recorded loopback ports (TCP connectivity only, no request
+payload). Journal entries now include the lease ID. Missing leases,
+different owners and refused ports do not establish device idleness
+or process identity. No automatic PID killing, lease removal or
+reclamation, even when all observed ports refuse connections.
+Worker stdout decoding now preserves UTF-8 characters split across
+chunks and counts actual bytes against the existing output limit.
+
+### Live validation, Home, 2026-12-08
+
+Ternary-Bonsai-2.5-27B PrismML CUDA Q8_0 KV, context 16384 and 32768:
+each profile returned three exact retrieval answers, actual input
+4044/8043/14043 tokens. Wall times (ms): 1594/2924/5245 and
+1615/3105/5211 respectively. Sampled whole-host VRAM maxima:
+11000 and 11651 MiB. Both servers exited and leases released.
+The 32K profile started successfully but the largest actual input
+was 14043 tokens; no filled-32K or general long-context quality claim.
+
+Two council variants, three matched tasks, two rotated trials:
+homogeneous (all roles Ternary 27B CUDA) 6/6 exact, median 1886 ms;
+mixed (one Qwen3-1.7B CPU expert, Ternary GPU expert/chair)
+6/6 exact, median 3688 ms. All 36 calls confirmed, four terminal
+receipts and cleanup verified. The historical selector revalidated
+these receipts' projected evidence and automatically chose the
+homogeneous variant for a new task: three confirmed calls,
+179-character chair answer, 3374 ms, owned process exited,
+lease released and evidence recorded. The new task was not scored.
+The comparison is confounded by device placement and small task set.
+The second RDC device Job was online but read-only hardware inspection
+via system:exec was denied; multi-host inference remains unqualified.
+MoE placement optimization, persistent serving, cloud inference
+and automatic crash recovery remain open.

@@ -36,6 +36,8 @@ export * from './application/repeated-local-profiles.js';
 export * from './infrastructure/local-benchmark-series.js';
 export * from './infrastructure/managed-benchmark.js';
 export * from './infrastructure/managed-council.js';
+export * from './application/managed-council-series.js';
+export * from './infrastructure/managed-recovery.js';
 export * from './infrastructure/gguf-discovery.js';
 export * from './domain/models/provider-telemetry.js';
 export * from './domain/models/api-budget.js';

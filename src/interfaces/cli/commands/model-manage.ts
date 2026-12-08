@@ -21,6 +21,8 @@ import {rankRepeatedLocalProfiles,planResidentProfiles} from '../../../applicati
 import {benchmarkLocalSeries} from '../../../infrastructure/local-benchmark-series.js';
 import {runManagedBenchmark,runQualifiedManagedBenchmark} from '../../../infrastructure/managed-benchmark.js';
 import {runManagedCouncil,runQualifiedManagedCouncil,inspectManagedCouncilHistory,parseManagedCouncilHistory} from '../../../infrastructure/managed-council.js';
+import {runManagedCouncilSeries,compareManagedCouncilSeries,runSelectedManagedCouncil} from '../../../application/managed-council-series.js';
+import {diagnoseManagedRecovery} from '../../../infrastructure/managed-recovery.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
@@ -44,6 +46,10 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
     else if(manifest.ggufScan!==undefined)result=scanGguf(manifest.ggufScan,opts);
     else if(manifest.managedCouncilHistory!==undefined)result=options.dryRun?{status:'planned',execution:false,query:parseManagedCouncilHistory(manifest.managedCouncilHistory)}:inspectManagedCouncilHistory(manifest.managedCouncilHistory);
+    else if(manifest.managedRecovery!==undefined)result=await diagnoseManagedRecovery(manifest.managedRecovery,opts);
+    else if(manifest.selectedManagedCouncil!==undefined)result=await runSelectedManagedCouncil(manifest.selectedManagedCouncil,opts);
+    else if(manifest.managedCouncilSeries!==undefined)result=await runManagedCouncilSeries(manifest.managedCouncilSeries,opts);
+    else if(manifest.managedCouncilComparison!==undefined)result=compareManagedCouncilSeries(manifest.managedCouncilComparison);
     else if(manifest.qualifiedManagedCouncil!==undefined)result=await runQualifiedManagedCouncil(manifest.qualifiedManagedCouncil,opts);
     else if(manifest.managedCouncil!==undefined)result=await runManagedCouncil(manifest.managedCouncil,opts);
     else if(manifest.qualifiedManagedBenchmark!==undefined)result=await runQualifiedManagedBenchmark(manifest.qualifiedManagedBenchmark,opts);
