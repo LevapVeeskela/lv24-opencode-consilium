@@ -1041,6 +1041,268 @@
       "required": [
         "localProfileRanking"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repeatedProfileRanking": {
+          "$ref": "#/definitions/repeatedProfileRanking"
+        }
+      },
+      "required": [
+        "repeatedProfileRanking"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "residentProfilePlan": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "comparison": {
+              "$ref": "#/definitions/repeatedProfileRanking"
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "minContextTokens": {
+                    "type": "integer",
+                    "minimum": 128,
+                    "maximum": 1048576
+                  },
+                  "profileIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 16
+                  }
+                },
+                "required": [
+                  "id",
+                  "minContextTokens",
+                  "profileIds"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "allocations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "profileId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "need": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "ramMiB": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576
+                      },
+                      "vramMiB": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576
+                      }
+                    },
+                    "required": [
+                      "ramMiB",
+                      "vramMiB"
+                    ]
+                  }
+                },
+                "required": [
+                  "profileId",
+                  "need"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "free": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            },
+            "reserve": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            },
+            "budget": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "ramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                },
+                "vramMiB": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1048576
+                }
+              },
+              "required": [
+                "ramMiB",
+                "vramMiB"
+              ]
+            }
+          },
+          "required": [
+            "comparison",
+            "roles",
+            "allocations",
+            "free",
+            "reserve",
+            "budget"
+          ]
+        }
+      },
+      "required": [
+        "residentProfilePlan"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "benchmarkSeries": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "operation": {
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/operation"
+                },
+                {
+                  "$ref": "provider-route.schema.json#/definitions/localOperation"
+                }
+              ]
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4096
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "id",
+                  "task",
+                  "expected"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 16
+            },
+            "warmup": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 4096
+                },
+                "expected": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              "required": [
+                "task",
+                "expected"
+              ]
+            },
+            "repetitions": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            }
+          },
+          "required": [
+            "operation",
+            "cases",
+            "repetitions",
+            "deadlineMs"
+          ]
+        }
+      },
+      "required": [
+        "benchmarkSeries"
+      ]
     }
   ],
   "definitions": {
@@ -1258,6 +1520,231 @@
             }
           }
         }
+      ]
+    },
+    "repeatedProfileRanking": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "expected": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "id",
+              "task",
+              "expected"
+            ]
+          },
+          "minItems": 3,
+          "maxItems": 16
+        },
+        "profiles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+              },
+              "runtime": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+              },
+              "gpuLayers": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 999
+              },
+              "contextTokens": {
+                "type": "integer",
+                "minimum": 128,
+                "maximum": 1048576
+              },
+              "kv": {
+                "enum": [
+                  "f16",
+                  "q8_0",
+                  "q4_0"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "model",
+              "runtime",
+              "gpuLayers",
+              "contextTokens",
+              "kv"
+            ]
+          },
+          "minItems": 1,
+          "maxItems": 16
+        },
+        "trials": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$"
+              },
+              "measurements": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "profileId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                    },
+                    "caseId": {
+                      "type": "string",
+                      "pattern": "^[a-zA-Z0-9._-]{1,64}$"
+                    },
+                    "caseHash": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "profileHash": {
+                      "type": "string",
+                      "pattern": "^[a-f0-9]{64}$"
+                    },
+                    "completed": {
+                      "type": "boolean"
+                    },
+                    "correct": {
+                      "type": "boolean"
+                    },
+                    "wallMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "ttftMs": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 600000
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "peakRamMiB": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1048576
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "peakVramMiB": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1048576
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "profileId",
+                    "caseId",
+                    "caseHash",
+                    "profileHash",
+                    "completed",
+                    "correct",
+                    "wallMs",
+                    "ttftMs",
+                    "peakRamMiB",
+                    "peakVramMiB"
+                  ]
+                },
+                "minItems": 3,
+                "maxItems": 256
+              }
+            },
+            "required": [
+              "id",
+              "measurements"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 8
+        },
+        "minCorrect": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16
+        },
+        "maxVramMiB": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        },
+        "maxRamMiB": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        },
+        "minContextTokens": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1048576
+        }
+      },
+      "required": [
+        "cases",
+        "profiles",
+        "trials",
+        "minCorrect",
+        "maxVramMiB",
+        "maxRamMiB",
+        "minContextTokens"
       ]
     }
   }

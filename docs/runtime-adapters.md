@@ -1660,3 +1660,80 @@ All owned temporary processes exited and their ports were no longer
 listening. The legacy external-role consent flag was set explicitly
 for those loopback-only routes; no cloud API was contacted. The two
 servers shared one physical GPU, not a multi-host cluster.
+
+## W14: repeated qualification and resident profile planning
+
+Three explicit model-manage actions extend W13.
+
+- `benchmarkSeries`: an existing Ollama or compatible local benchmark
+  operation without an embedded case; 3..16 distinct fixed-answer cases,
+  optional separate warm-up, 1..8 repetitions (at most 64 scored
+  requests), shared deadline (1..600 s). Dry-run validates without
+  contacting a server. Each request uses the existing lease, admission,
+  timeout, and optional memory sampler; the series does not hold an
+  exclusive lease between requests. On a noncompleted or unconfirmed
+  receipt it stops dispatching and reports every remaining case as
+  skipped. It never starts, downloads, unloads or evicts a model.
+- `repeatedProfileRanking`: 2..8 complete matched profile/case matrices
+  (at most 512 cells), distinct trial IDs, case and profile hashes.
+  Every trial must individually meet the declared quality and sampled
+  host-memory limits; the profile must satisfy minContextTokens.
+  Rank eligible profiles by total exact matches, median completed
+  wall latency, peak sampled VRAM and stable ID. Repeated cases are
+  not independent examples. This is descriptive operator-supplied
+  evidence, not a confidence interval, hardware attestation, or
+  general quality claim.
+- `residentProfilePlan`: select one qualified profile per approved role
+  (up to eight), with distinct declared models and per-role minimum
+  context. Sum operator-provided incremental RAM/VRAM envelopes and
+  enforce the smaller of budget and available memory after reserves.
+  Search is bounded to 100000 states; exhausted search fails closed.
+  Optimize correctness, summed median latency and VRAM use. The
+  returned assignments are a plan only; no process start, route
+  adoption, automatic eviction or physical allocation. Snapshot
+  values and profile descriptors need fresh admission/verification
+  before actual deployment. Whole-host sampled peaks must not be
+  added as incremental model allocations.
+
+Examples:
+`examples/model-management/benchmark-series.json` (dry-run template);
+`repeated-profile-ranking.json` (live observations from W14);
+`resident-profile-plan.json` (illustrative incremental estimates, not
+measured concurrent allocation, intentionally insufficient to demonstrate
+safe refusal).
+
+### Live measurements 2026-12-08
+
+Home RTX 5080, existing GGUF files, loopback-only servers, context 4096,
+one slot, flash attention enabled, reasoning off, prompt-cache RAM set
+to zero. Default sampling; no seed/temperature control asserted.
+Five fixed tasks: arithmetic, JavaScript, ordering, copying words and
+retrieval (491 input tokens including the template in the tested
+profiles). Warm-up excluded from scoring. Four profiles, two trials,
+40 scored calls; five additional scored calls for MoE, one trial.
+All five separate warm-ups and 45 scored requests completed with
+released leases; all temporary owned processes exited.
+
+| Profile | Runtime | Requested GPU layers | KV | Exact | Median wall ms | Median TTFT ms | Sampled host peak VRAM MiB |
+|---|---|---:|---|---:|---:|---:|---:|
+| Qwen3-1.7B Q4_K_M | b9297 CUDA 13.1 | 99 | f16 | 4/10 | 83.5 | 45 | 4205 |
+| Qwen3-1.7B Q4_K_M | b9297 CUDA 13.1 | 99 | q8_0 | 4/10 | 71 | 35.5 | 4106 |
+| Ternary-Bonsai-2.5-27B PTQ1_0 | prism-b12303-ba8becb | 99 | f16 | 10/10 | 234.5 | 167 | 11006 |
+| Ornith-1.0-9B Q8_0 | b9297 CUDA 13.1 | 16 | q8_0 | 10/10 | 2020.5 | 1818 | 7460 |
+| Qwen3.6-35B-A3B UD-Q2_K_XL | stock v1.1.1, --cpu-moe | 99 | q8_0 | 5/5 | 4229 | 3673 | 4240 |
+
+MoE single-trial observed wall times (ms): 6377, 4229, 3824, 4096,
+6893; TTFT: 4550, 3535, 3673, 1479, 6600. Not in the repeated-ranking
+matrix because the second trial was not run. Actual layer placement
+was not independently attested. The larger GPU-resident ternary
+configuration was faster on these cases than the partially offloaded
+9B and CPU-expert MoE configurations; not a controlled architecture
+comparison. At identical configured context and same model/runtime,
+Q8 KV had lower sampled whole-host maxima and median latency than
+FP16 in this short two-trial experiment. These noisy host samples are
+not model-specific KV memory measurements, and 491 input tokens do not
+qualify performance at a filled 4096-token context. No long-context
+quality, multi-host or cloud qualification claim. The repeated selector
+requires 5/5 in both trials and ranks ternary27 first; it rejects both
+small-model configurations despite their lower latency. Live service
+startup and model placement remained operator-controlled.
