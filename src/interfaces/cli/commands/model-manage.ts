@@ -19,6 +19,7 @@ import {compareExternalBenchmarks} from '../../../application/benchmark-comparis
 import {rankLocalProfiles} from '../../../application/local-profile-ranking.js';
 import {rankRepeatedLocalProfiles,planResidentProfiles} from '../../../application/repeated-local-profiles.js';
 import {benchmarkLocalSeries} from '../../../infrastructure/local-benchmark-series.js';
+import {runManagedBenchmark,runQualifiedManagedBenchmark} from '../../../infrastructure/managed-benchmark.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
@@ -41,6 +42,8 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     let result:unknown;
     if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
     else if(manifest.ggufScan!==undefined)result=scanGguf(manifest.ggufScan,opts);
+    else if(manifest.qualifiedManagedBenchmark!==undefined)result=await runQualifiedManagedBenchmark(manifest.qualifiedManagedBenchmark,opts);
+    else if(manifest.managedBenchmark!==undefined)result=await runManagedBenchmark(manifest.managedBenchmark,opts);
     else if(manifest.benchmarkSeries!==undefined)result=await benchmarkLocalSeries(manifest.benchmarkSeries,opts);
     else if(manifest.repeatedProfileRanking!==undefined)result=rankRepeatedLocalProfiles(manifest.repeatedProfileRanking);
     else if(manifest.residentProfilePlan!==undefined)result=planResidentProfiles(manifest.residentProfilePlan);

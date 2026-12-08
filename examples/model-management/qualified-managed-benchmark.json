@@ -1,0 +1,623 @@
+{
+  "qualifiedManagedBenchmark": {
+    "comparison": {
+      "cases": [
+        {
+          "id": "math",
+          "task": "Compute 17 * 19. Reply only with the integer.",
+          "expected": "323"
+        },
+        {
+          "id": "code",
+          "task": "What is JavaScript [1,2,3].slice(1).length? Reply only with the integer.",
+          "expected": "2"
+        },
+        {
+          "id": "logic",
+          "task": "A precedes B; C follows B. Which comes first? Reply with one letter.",
+          "expected": "A"
+        },
+        {
+          "id": "copy",
+          "task": "Copy exactly: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+          "expected": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+        },
+        {
+          "id": "retrieval",
+          "task": "Codeword is ZEBRA. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text.  What is the codeword? Reply only with the codeword.",
+          "expected": "ZEBRA"
+        }
+      ],
+      "profiles": [
+        {
+          "id": "qwen-f16",
+          "model": "Qwen3-1.7B-Q4_K_M",
+          "runtime": "llama-b9297-cuda13.1",
+          "gpuLayers": 99,
+          "contextTokens": 4096,
+          "kv": "f16"
+        },
+        {
+          "id": "qwen-q8",
+          "model": "Qwen3-1.7B-Q4_K_M",
+          "runtime": "llama-b9297-cuda13.1",
+          "gpuLayers": 99,
+          "contextTokens": 4096,
+          "kv": "q8_0"
+        },
+        {
+          "id": "ternary27",
+          "model": "Ternary-Bonsai-2.5-27B-PTQ1_0",
+          "runtime": "prism-b12303-ba8becb",
+          "gpuLayers": 99,
+          "contextTokens": 4096,
+          "kv": "f16"
+        },
+        {
+          "id": "ornith9",
+          "model": "Ornith-1.0-9B-Q8_0",
+          "runtime": "llama-b9297-cuda13.1",
+          "gpuLayers": 16,
+          "contextTokens": 4096,
+          "kv": "q8_0"
+        }
+      ],
+      "trials": [
+        {
+          "id": "w14-trial-1",
+          "measurements": [
+            {
+              "profileId": "qwen-f16",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 102,
+              "ttftMs": 53,
+              "peakRamMiB": 49272,
+              "peakVramMiB": 4190
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 237,
+              "ttftMs": 44,
+              "peakRamMiB": 49292,
+              "peakVramMiB": 4190
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": true,
+              "wallMs": 61,
+              "ttftMs": 46,
+              "peakRamMiB": 49350,
+              "peakVramMiB": 4190
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 141,
+              "ttftMs": 36,
+              "peakRamMiB": 49402,
+              "peakVramMiB": 4197
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": true,
+              "wallMs": 96,
+              "ttftMs": 77,
+              "peakRamMiB": 49649,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 86,
+              "ttftMs": 32,
+              "peakRamMiB": 48862,
+              "peakVramMiB": 4106
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 42,
+              "ttftMs": 29,
+              "peakRamMiB": 48949,
+              "peakVramMiB": 4100
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": true,
+              "wallMs": 51,
+              "ttftMs": 36,
+              "peakRamMiB": 48953,
+              "peakVramMiB": 4097
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 150,
+              "ttftMs": 33,
+              "peakRamMiB": 48981,
+              "peakVramMiB": 4097
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": true,
+              "wallMs": 69,
+              "ttftMs": 48,
+              "peakRamMiB": 48974,
+              "peakVramMiB": 4103
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 225,
+              "ttftMs": 175,
+              "peakRamMiB": 54471,
+              "peakVramMiB": 8680
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 174,
+              "ttftMs": 160,
+              "peakRamMiB": 54541,
+              "peakVramMiB": 8686
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 175,
+              "ttftMs": 162,
+              "peakRamMiB": 54621,
+              "peakVramMiB": 8686
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 369,
+              "ttftMs": 171,
+              "peakRamMiB": 54760,
+              "peakVramMiB": 8686
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 392,
+              "ttftMs": 311,
+              "peakRamMiB": 54768,
+              "peakVramMiB": 10996
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 1978,
+              "ttftMs": 1978,
+              "peakRamMiB": 56955,
+              "peakVramMiB": 7457
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 1908,
+              "ttftMs": 1908,
+              "peakRamMiB": 56932,
+              "peakVramMiB": 7460
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 2063,
+              "ttftMs": 2063,
+              "peakRamMiB": 56863,
+              "peakVramMiB": 7460
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 4169,
+              "ttftMs": 1275,
+              "peakRamMiB": 56793,
+              "peakVramMiB": 7423
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 1593,
+              "ttftMs": 848,
+              "peakRamMiB": 56752,
+              "peakVramMiB": 7433
+            }
+          ]
+        },
+        {
+          "id": "w14-trial-2",
+          "measurements": [
+            {
+              "profileId": "qwen-f16",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 71,
+              "ttftMs": 29,
+              "peakRamMiB": 49831,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 52,
+              "ttftMs": 37,
+              "peakRamMiB": 49926,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": true,
+              "wallMs": 63,
+              "ttftMs": 49,
+              "peakRamMiB": 49929,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": false,
+              "wallMs": 188,
+              "ttftMs": 62,
+              "peakRamMiB": 49859,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-f16",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "56c24b263bf95d13397b92b703e48184177337a6cefe25077df068a2e7344486",
+              "completed": true,
+              "correct": true,
+              "wallMs": 58,
+              "ttftMs": 42,
+              "peakRamMiB": 49945,
+              "peakVramMiB": 4205
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 82,
+              "ttftMs": 29,
+              "peakRamMiB": 48987,
+              "peakVramMiB": 4104
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 48,
+              "ttftMs": 35,
+              "peakRamMiB": 49011,
+              "peakVramMiB": 4104
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": true,
+              "wallMs": 51,
+              "ttftMs": 36,
+              "peakRamMiB": 49021,
+              "peakVramMiB": 4104
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": false,
+              "wallMs": 164,
+              "ttftMs": 38,
+              "peakRamMiB": 49039,
+              "peakVramMiB": 4103
+            },
+            {
+              "profileId": "qwen-q8",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "65fc3306ec07b1b1b6126383b9277f8c888049b8c1923d8366046d9183ad67a1",
+              "completed": true,
+              "correct": true,
+              "wallMs": 73,
+              "ttftMs": 43,
+              "peakRamMiB": 49032,
+              "peakVramMiB": 4103
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 244,
+              "ttftMs": 184,
+              "peakRamMiB": 54718,
+              "peakVramMiB": 11002
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 176,
+              "ttftMs": 163,
+              "peakRamMiB": 54800,
+              "peakVramMiB": 11006
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 165,
+              "ttftMs": 153,
+              "peakRamMiB": 54884,
+              "peakVramMiB": 11005
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 357,
+              "ttftMs": 162,
+              "peakRamMiB": 54946,
+              "peakVramMiB": 10991
+            },
+            {
+              "profileId": "ternary27",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "258c5fc2d506ee07262475c8d4fdd0d9795431bf4eec174dbc9c0d8c5ce2fe42",
+              "completed": true,
+              "correct": true,
+              "wallMs": 306,
+              "ttftMs": 247,
+              "peakRamMiB": 54986,
+              "peakVramMiB": 10995
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "math",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 2876,
+              "ttftMs": 2429,
+              "peakRamMiB": 56728,
+              "peakVramMiB": 7433
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "code",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 2159,
+              "ttftMs": 2159,
+              "peakRamMiB": 56755,
+              "peakVramMiB": 7435
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "logic",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 1667,
+              "ttftMs": 1544,
+              "peakRamMiB": 56727,
+              "peakVramMiB": 7433
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "copy",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 6794,
+              "ttftMs": 1728,
+              "peakRamMiB": 56715,
+              "peakVramMiB": 7433
+            },
+            {
+              "profileId": "ornith9",
+              "caseId": "retrieval",
+              "caseHash": "665957c8e7bef28f6ec4a0e3c4270533700d4a6dea9ce9de7d9a3640f8b63a4c",
+              "profileHash": "726c2a4eafd1cd5bc8f50835fb857b34fb836f70354d936e0267fe28096f7e23",
+              "completed": true,
+              "correct": true,
+              "wallMs": 1463,
+              "ttftMs": 1030,
+              "peakRamMiB": 56635,
+              "peakVramMiB": 7433
+            }
+          ]
+        }
+      ],
+      "minCorrect": 5,
+      "maxVramMiB": 14000,
+      "maxRamMiB": 80000,
+      "minContextTokens": 4096
+    },
+    "launches": [
+      {
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+        "profileId": "ternary27",
+        "port": 18083,
+        "gpuIndex": 0,
+        "gpuLayers": 99,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-selected-device",
+        "need": {
+          "ramMiB": 16000,
+          "vramMiB": 11000
+        },
+        "reserve": {
+          "ramMiB": 4096,
+          "vramMiB": 2048
+        },
+        "cases": [
+          {
+            "id": "math",
+            "task": "Compute 17 * 19. Reply only with the integer.",
+            "expected": "323"
+          },
+          {
+            "id": "code",
+            "task": "What is JavaScript [1,2,3].slice(1).length? Reply only with the integer.",
+            "expected": "2"
+          },
+          {
+            "id": "logic",
+            "task": "A precedes B; C follows B. Which comes first? Reply with one letter.",
+            "expected": "A"
+          },
+          {
+            "id": "copy",
+            "task": "Copy exactly: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+            "expected": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+          },
+          {
+            "id": "retrieval",
+            "task": "Codeword is ZEBRA. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text.  What is the codeword? Reply only with the codeword.",
+            "expected": "ZEBRA"
+          }
+        ],
+        "warmup": {
+          "task": "Return only the number 7.",
+          "expected": "7"
+        },
+        "repetitions": 1,
+        "startupMs": 45000,
+        "deadlineMs": 150000,
+        "requestTimeoutMs": 40000,
+        "maxOutputTokens": 64,
+        "allowLaunch": true
+      }
+    ]
+  }
+}

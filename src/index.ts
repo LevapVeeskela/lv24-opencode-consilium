@@ -34,6 +34,7 @@ export * from './application/benchmark-comparison.js';
 export * from './application/local-profile-ranking.js';
 export * from './application/repeated-local-profiles.js';
 export * from './infrastructure/local-benchmark-series.js';
+export * from './infrastructure/managed-benchmark.js';
 export * from './infrastructure/gguf-discovery.js';
 export * from './domain/models/provider-telemetry.js';
 export * from './domain/models/api-budget.js';

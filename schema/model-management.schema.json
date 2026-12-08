@@ -854,7 +854,7 @@
                   "task": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 4096
+                    "maxLength": 32768
                   },
                   "expected": {
                     "type": "string",
@@ -1244,7 +1244,7 @@
                   "task": {
                     "type": "string",
                     "minLength": 1,
-                    "maxLength": 4096
+                    "maxLength": 32768
                   },
                   "expected": {
                     "type": "string",
@@ -1268,7 +1268,7 @@
                 "task": {
                   "type": "string",
                   "minLength": 1,
-                  "maxLength": 4096
+                  "maxLength": 32768
                 },
                 "expected": {
                   "type": "string",
@@ -1302,6 +1302,48 @@
       },
       "required": [
         "benchmarkSeries"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedBenchmark": {
+          "$ref": "#/definitions/managedBenchmark"
+        }
+      },
+      "required": [
+        "managedBenchmark"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "qualifiedManagedBenchmark": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "comparison": {
+              "$ref": "#/definitions/repeatedProfileRanking"
+            },
+            "launches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/managedBenchmark"
+              },
+              "minItems": 1,
+              "maxItems": 16
+            }
+          },
+          "required": [
+            "comparison",
+            "launches"
+          ]
+        }
+      },
+      "required": [
+        "qualifiedManagedBenchmark"
       ]
     }
   ],
@@ -1414,7 +1456,7 @@
             "task": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4096
+              "maxLength": 32768
             },
             "expected": {
               "type": "string",
@@ -1539,7 +1581,7 @@
               "task": {
                 "type": "string",
                 "minLength": 1,
-                "maxLength": 4096
+                "maxLength": 32768
               },
               "expected": {
                 "type": "string",
@@ -1745,6 +1787,205 @@
         "maxVramMiB",
         "maxRamMiB",
         "minContextTokens"
+      ]
+    },
+    "managedBenchmark": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "executable": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "modelFile": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "profileId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535
+        },
+        "gpuIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "gpuLayers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 999
+        },
+        "contextTokens": {
+          "type": "integer",
+          "minimum": 512,
+          "maximum": 32768
+        },
+        "kv": {
+          "enum": [
+            "f16",
+            "q8_0",
+            "q4_0"
+          ]
+        },
+        "cpuMoe": {
+          "type": "boolean"
+        },
+        "leaseDir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "need": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        },
+        "reserve": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        },
+        "cases": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9._-]{1,64}$"
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 32768
+              },
+              "expected": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            },
+            "required": [
+              "id",
+              "task",
+              "expected"
+            ]
+          },
+          "minItems": 3,
+          "maxItems": 16
+        },
+        "warmup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32768
+            },
+            "expected": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          },
+          "required": [
+            "task",
+            "expected"
+          ]
+        },
+        "repetitions": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8
+        },
+        "startupMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "deadlineMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 600000
+        },
+        "requestTimeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "maxOutputTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "allowLaunch": {
+          "const": true
+        }
+      },
+      "required": [
+        "executable",
+        "modelFile",
+        "profileId",
+        "port",
+        "gpuIndex",
+        "gpuLayers",
+        "contextTokens",
+        "kv",
+        "cpuMoe",
+        "leaseDir",
+        "deviceId",
+        "need",
+        "reserve",
+        "cases",
+        "repetitions",
+        "startupMs",
+        "deadlineMs",
+        "requestTimeoutMs",
+        "maxOutputTokens",
+        "allowLaunch"
       ]
     }
   }

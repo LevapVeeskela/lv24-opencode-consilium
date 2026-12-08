@@ -10,10 +10,11 @@ import {redactSecrets,stripControlSequences} from '../shared/redact.js';
 export interface ProviderRequest {provider:ProviderId;path:string;port?:number;body?:unknown;streamRoute?:ProviderRoute}
 export type ProviderResponse={status:number;value:unknown;wallMs:number;retryAfterSeconds?:number;quota?:ProviderQuota;ttftMs?:number|null};
 export type ProviderTransport=(spec:ProviderRequest,timeoutMs:number,signal?:AbortSignal)=>Promise<ProviderResponse>;
-export function providerRequest(spec:ProviderRequest,timeoutMs:number,signal?:AbortSignal):Promise<ProviderResponse>{
+export function providerRequest(spec:ProviderRequest,timeoutMs:number,signal?:AbortSignal,ownedLocalKey?:string):Promise<ProviderResponse>{
   if(!providerId(spec.provider))return Promise.reject(new Error('invalid-provider'));
   const p=PROVIDERS[spec.provider],local=p.host==='127.0.0.1';
-  const key=process.env[p.env];
+  if(ownedLocalKey!==undefined&&(!local||!/^[a-f0-9]{64}$/.test(ownedLocalKey)))return Promise.reject(new Error('invalid-owned-local-key'));
+  const key=ownedLocalKey??process.env[p.env];
   if(!local&&!key) return Promise.reject(new Error('credential-missing'));
   if(key!==undefined&&(!key||key.length>8192||/[\r\n\x00]/.test(key)))return Promise.reject(new Error('credential-invalid'));
   // No caller-supplied arbitrary path, even through the low-level library.

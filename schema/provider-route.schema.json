@@ -214,7 +214,7 @@
             "task": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 4096
+              "maxLength": 32768
             },
             "expected": {
               "type": "string",

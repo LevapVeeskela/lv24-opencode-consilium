@@ -1,0 +1,60 @@
+{
+  "managedBenchmark": {
+    "executable": "C:/absolute/runtime/llama-server.exe",
+    "modelFile": "C:/absolute/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+    "profileId": "ternary27",
+    "port": 18083,
+    "gpuIndex": 0,
+    "gpuLayers": 99,
+    "contextTokens": 4096,
+    "kv": "f16",
+    "cpuMoe": false,
+    "leaseDir": "C:/absolute/private/device-leases",
+    "deviceId": "operator-selected-device",
+    "need": {
+      "ramMiB": 16000,
+      "vramMiB": 11000
+    },
+    "reserve": {
+      "ramMiB": 4096,
+      "vramMiB": 2048
+    },
+    "cases": [
+      {
+        "id": "math",
+        "task": "Compute 17 * 19. Reply only with the integer.",
+        "expected": "323"
+      },
+      {
+        "id": "code",
+        "task": "What is JavaScript [1,2,3].slice(1).length? Reply only with the integer.",
+        "expected": "2"
+      },
+      {
+        "id": "logic",
+        "task": "A precedes B; C follows B. Which comes first? Reply with one letter.",
+        "expected": "A"
+      },
+      {
+        "id": "copy",
+        "task": "Copy exactly: one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty",
+        "expected": "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty"
+      },
+      {
+        "id": "retrieval",
+        "task": "Codeword is ZEBRA. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text. The report contains ordinary filler text.  What is the codeword? Reply only with the codeword.",
+        "expected": "ZEBRA"
+      }
+    ],
+    "warmup": {
+      "task": "Return only the number 7.",
+      "expected": "7"
+    },
+    "repetitions": 1,
+    "startupMs": 45000,
+    "deadlineMs": 150000,
+    "requestTimeoutMs": 40000,
+    "maxOutputTokens": 64,
+    "allowLaunch": true
+  }
+}

@@ -1737,3 +1737,70 @@ quality, multi-host or cloud qualification claim. The repeated selector
 requires 5/5 in both trials and ranks ternary27 first; it rejects both
 small-model configurations despite their lower latency. Live service
 startup and model placement remained operator-controlled.
+
+## W15: owned local process execution and qualified benchmark routing
+
+`managedBenchmark` launches exactly one explicitly approved llama-server
+executable and existing GGUF file (local absolute paths, header checked).
+It uses fixed arguments for context, GPU layers, KV type and optional
+CPU-MoE placement; no arbitrary arguments, model downloads or shell.
+A fresh hardware snapshot must cover the declared incremental allocation
+and reserve. This is admission, not a hard GPU memory limit.
+The same device lease is held throughout startup, inference and shutdown.
+Per-request leases live in an owned temporary directory. Other cooperating
+processes must use the same outer device ID and lease directory.
+A port availability check precedes launch; an occupied endpoint is refused.
+A random model alias and temporary API key protect the loopback endpoint.
+The key is never included in a receipt or cloud request. The child inherits
+a limited set of OS and library lookup variables. The operator must trust
+the binary, files, libraries, local users and parent directories; this is
+not an OS sandbox, authenticated peer identity or process-tree containment.
+The process is spawned without a shell, and termination targets its own
+child handle only. Exit must be observed before the outer lease is released.
+On uncertain exit the lease and temporary directory remain for manual
+recovery. A coordinator crash may leave a child behind; no automatic stale
+lease reclamation. Deadline includes startup and benchmark dispatch,
+with bounded shutdown and probe/sampling overhead afterwards.
+No persistent server or multi-server process management yet.
+
+`qualifiedManagedBenchmark` validates the repeated comparison, intersects
+qualified ranked profiles with explicit approved launches, verifies declared
+model filename, GPU layers, KV and context, then runs the chosen benchmark
+with fresh admission. No implicit fallback. CPU-MoE profiles are not
+eligible through this selector because the W14 descriptor does not encode
+expert placement. Runtime label and weight identity are operator-declared,
+not cryptographically attested. Case and configuration hashes bind the
+declared settings in the receipt, not binary/model file contents. The
+command does not change general council routing. Both commands support
+--dry-run (no file checks, server start or network calls).
+See examples/model-management/managed-benchmark.json and
+qualified-managed-benchmark.json (Windows placeholder paths, replace with
+approved paths). Local case size cap is now 32768 UTF-8 bytes, still bounded
+by transport and CLI limits; remote deployment argument caps remain.
+
+### Live qualification 2026-12-08
+
+Home RTX 5080, existing weights, own authenticated loopback processes.
+The qualified selector chose ternary27 using W14 evidence and completed
+5/5 scored tasks; child exit and outer lease release confirmed.
+A separate Ternary-Bonsai 27B profile with context 8192 and Q8_0 KV
+completed 3/3 fixed-word retrieval tasks, with reported input counts
+1844/3544/7044, TTFT 881/941/1570 ms and wall times 974/999/1628 ms.
+Observed host VRAM maximum 10860 MiB. All owned children exited.
+Qwen3-1.7B with context 16384 Q8_0 returned two incorrect completed
+answers (3544 and 7044 input tokens); a third request was unconfirmed.
+The series halted and owned process exit and outer lease release were
+confirmed. No claim of 16K or 32K quality. Repeated filler retrieval
+is a narrow diagnostic, not a representative long-context benchmark.
+
+A separate illustrative council comparison used two authenticated temporary
+loopback servers (Qwen3-1.7B CPU and Ternary-Bonsai 27B CUDA, context 4096).
+One synthetic arithmetic task, two experts and one chair in each run.
+Homogeneous Qwen: 28205 ms, 3/3 successful calls, 403 output tokens total.
+Mixed Qwen/Ternary with Ternary chair: 10240 ms, 3/3 successful calls,
+626 output tokens total. Both final texts contained the expected integer
+323; this is a substring check, not a correctness or reasoning verifier.
+The comparison is confounded by device placement, output lengths, and
+one task only. The two processes were manually controlled for this
+experiment, not launched by the single-child manager; both exited.
+No claim of optimized council composition or multi-device orchestration.
