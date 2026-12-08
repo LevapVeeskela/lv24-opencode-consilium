@@ -50,14 +50,18 @@
     "consilium.config.example.json",
     "README.md",
     "LICENSE",
-    "NOTICE"
+    "NOTICE",
+    "examples/model-management",
+    "examples/cluster-inventory.json",
+    "examples/external-benchmark.json",
+    "examples/external-benchmark-workloads.json"
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
     "build": "npm run clean && tsc",
     "prepublishOnly": "npm run build",
     "prepack": "npm run build",
-    "test": "npm run build && node --test \"test/*.test.mjs\"",
+    "test": "npm run build && node --test --test-concurrency=2 \"test/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "eval:report": "node scripts/eval-report.mjs"

@@ -1519,3 +1519,47 @@ https://developers.openai.com/api/reference/resources/chat/subresources/completi
 https://platform.claude.com/docs/en/build-with-claude/streaming
 https://ai.google.dev/api/generate-content
 https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key
+
+## W11: operational readiness and benchmark evidence
+
+Use `consilium model-manage -c examples/model-management/readiness.json`
+to inspect host RAM/VRAM, local Ollama/LM Studio catalogs and the
+presence/format of supported provider credential environment variables.
+Values are never printed. Explicit route checks accept up to 32 routes.
+Local route checks use fixed loopback endpoints; cloud catalog GET is
+skipped unless allowCatalogNetwork is true and the relevant credential
+is configured. A shared bounded deadline applies to route checks; the
+local inventory has its own existing bounded probes. --dry-run does
+not probe any endpoints. Readiness status describes the diagnostic,
+not inference readiness. No model loading, paid generation, automatic
+service launch or download. Actual live inference must be deliberately
+qualified with the existing budgeted external benchmark or explicit
+local benchmark operation.
+
+Optional sampleIntervalMs (100..5000) on either Ollama or compatible
+local benchmark operations enables a serial whole-host sampler during
+the request. Report sample count, failed samples, GPU sample count,
+first observed RAM/VRAM use, observed maxima and differences from the
+first observation. Missing GPU values remain null. Sample spacing is
+the interval plus actual probe time. The first observation may occur
+after dispatch; an observed maximum is not a continuous peak, and
+host-wide measurements cannot attribute memory to one model. Sampling
+can add measurement overhead and bounded final probe latency.
+An uncertain request retains its lease and partial observation.
+
+benchmarkComparison manifests accept an explicit registry, canonical
+benchmark manifest, two to eight distinct agent IDs and one to sixteen
+previous external benchmark reports. Every report must contain the same
+complete bounded agent/case matrix and match the manifest hash and exact
+route fingerprints. Completed rows require a unique correlated request ID
+and confirmed cleanup; failed/skipped cells count as incorrect. Reject
+duplicate report or request IDs, missing cells, mismatched routes and
+invalid correctness labels. Reports are operator-owned, not signed.
+Output per-case accuracy over repeated trials, matched-trial wins/losses
+and per-case wins/losses/ties. Repeating the same tasks does not create
+independent cases; no significance, general-quality claim or automated
+route change is made. No network or execution occurs during comparison.
+
+The standard npm test command uses bounded concurrency=2 to reduce
+timing contention. The npm package now includes model-management,
+cluster inventory and external benchmark examples referenced in docs.

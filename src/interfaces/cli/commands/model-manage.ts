@@ -14,6 +14,8 @@ import {estimateProviderPrice} from '../../../domain/models/provider-price.js';
 import {readApiBudget} from '../../../infrastructure/api-budget-ledger.js';
 import {parseApiBudget} from '../../../domain/models/api-budget.js';
 import {buildUniversalCouncil} from '../../../domain/models/universal-council.js';
+import {inspectIntegrationReadiness} from '../../../infrastructure/integration-readiness.js';
+import {compareExternalBenchmarks} from '../../../application/benchmark-comparison.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
   try{
@@ -34,6 +36,8 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     const opts={dryRun:options.dryRun,signal:controller.signal};
     let result:unknown;
     if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
+    else if(manifest.benchmarkComparison!==undefined)result=compareExternalBenchmarks(manifest.benchmarkComparison);
+    else if(manifest.readiness!==undefined)result=await inspectIntegrationReadiness(manifest.readiness,opts);
     else if(manifest.provider!==undefined)result=await inspectProvider(manifest.provider,opts);
     else if(manifest.providerQuota!==undefined)result=await inspectProviderQuota(manifest.providerQuota,opts);
     else if(manifest.apiBudget!==undefined){const budget=parseApiBudget(manifest.apiBudget);result=options.dryRun?{status:'planned',execution:false}:readApiBudget(budget);}

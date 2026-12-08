@@ -685,6 +685,97 @@
       "required": [
         "universalCouncil"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "readiness": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "provider-route.schema.json"
+              },
+              "minItems": 0,
+              "maxItems": 32
+            },
+            "allowCatalogNetwork": {
+              "type": "boolean"
+            },
+            "ollamaPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "lmstudioPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 60000
+            }
+          },
+          "required": [
+            "routes",
+            "allowCatalogNetwork",
+            "timeoutMs"
+          ]
+        }
+      },
+      "required": [
+        "readiness"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "benchmarkComparison": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "registry": {
+              "$ref": "external-agents.schema.json"
+            },
+            "manifest": {
+              "$ref": "external-benchmark.schema.json"
+            },
+            "agentIds": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "minItems": 2,
+              "maxItems": 8
+            },
+            "reports": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              },
+              "minItems": 1,
+              "maxItems": 16
+            }
+          },
+          "required": [
+            "registry",
+            "manifest",
+            "agentIds",
+            "reports"
+          ]
+        }
+      },
+      "required": [
+        "benchmarkComparison"
+      ]
     }
   ],
   "definitions": {
@@ -779,6 +870,11 @@
             "ramMiB",
             "vramMiB"
           ]
+        },
+        "sampleIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 5000
         }
       },
       "required": [
@@ -845,6 +941,20 @@
             "properties": {
               "keepAliveSeconds": {
                 "const": 0
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "sampleIntervalMs"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "benchmark"
               }
             }
           }

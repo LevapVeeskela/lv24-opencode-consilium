@@ -1,0 +1,7 @@
+{
+  "readiness": {
+    "routes": [],
+    "allowCatalogNetwork": false,
+    "timeoutMs": 10000
+  }
+}

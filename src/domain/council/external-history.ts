@@ -24,7 +24,7 @@ export function summarizeExternalReviewHistory(registryInput:unknown,reports:unk
       const a=isRecord(o)&&typeof o.agentId==='string'?index.get(o.agentId):undefined;
       if(!a||!isRecord(o)||o.routeKey!==a.routeKey){ignored++;continue;}
       if(o.status==='skipped'){a.skipped++;continue;}
-      if(!id(o.requestId)||!['valid','invalid','unavailable'].includes(String(o.status))||typeof o.durationMs!=='number'||!Number.isSafeInteger(o.durationMs)||o.durationMs<0||o.durationMs>610000){ignored++;continue;}
+      if(!id(o.requestId)||(typeof o.status!=='string'||!['valid','invalid','unavailable'].includes(o.status))||typeof o.durationMs!=='number'||!Number.isSafeInteger(o.durationMs)||o.durationMs<0||o.durationMs>610000){ignored++;continue;}
       const status=o.status as 'valid'|'invalid'|'unavailable';
       const signature=JSON.stringify([a.agentId,a.routeKey,status,o.durationMs]);
       const old=seen.get(o.requestId);

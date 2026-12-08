@@ -5,17 +5,18 @@ import {parseProviderRoute,type ProviderRoute} from '../domain/models/providers.
 import {providerRequest,buildProviderInference,parseProviderInference,type ProviderTransport} from './provider-api.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
+import {startMemorySampler} from './memory-sampler.js';
 export interface LocalProviderOperation extends ProviderRoute {
   provider:'lmstudio'|'llamacpp'|'vllm'|'local-compatible';
   action:'load'|'unload'|'pull'|'benchmark';allowMutation:true;allowDownload?:true;
   timeoutMs:number;leaseDir:string;deviceId:string;gpuIndex:number;
   need:{vramMiB:number;ramMiB:number};reserve:{vramMiB:number;ramMiB:number};
-  instanceId?:string;contextLength?:number;
+  instanceId?:string;contextLength?:number;sampleIntervalMs?:number;
 }
 const integer=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
 const label=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(x)&&!x.includes('..');
 export function parseLocalProviderOperation(v:unknown):LocalProviderOperation{
-  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength','stream'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
+  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength','stream','sampleIntervalMs'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
   const route=parseProviderRoute({provider:v.provider,model:v.model,port:v.port,maxOutputTokens:v.maxOutputTokens,...(v.stream===undefined?{}:{stream:v.stream})});
   if(v.stream!==undefined&&v.action!=='benchmark')throw new Error('Streaming only applies to benchmark');
   if(v.action==='pull'?(v.provider!=='lmstudio'||v.allowDownload!==true):v.allowDownload!==undefined)throw new Error('Only explicit LM Studio catalog download supported');
@@ -24,6 +25,7 @@ export function parseLocalProviderOperation(v:unknown):LocalProviderOperation{
   if(v.contextLength!==undefined&&(v.provider!=='lmstudio'||v.action!=='load'||!integer(v.contextLength,128,1048576)))throw new Error('Invalid context length');
   if(v.action==='benchmark'&&route.maxOutputTokens>64)throw new Error('Local smoke benchmark caps output at 64 tokens');
   const env=(x:unknown)=>{if(!isRecord(x)||Object.keys(x).length!==2||!integer(x.vramMiB,0,1048576)||!integer(x.ramMiB,0,1048576))throw new Error('Invalid memory envelope');return {vramMiB:x.vramMiB,ramMiB:x.ramMiB};};
+  if(v.sampleIntervalMs!==undefined&&(v.action!=='benchmark'||!integer(v.sampleIntervalMs,100,5000)))throw new Error('Memory sampling requires benchmark and 100..5000 ms interval');
   const need=env(v.need),reserve=env(v.reserve);
   if((v.action==='load'||v.action==='benchmark')&&!need.ramMiB)throw new Error('Positive RAM envelope required');
   return {...v,...route,need,reserve} as unknown as LocalProviderOperation;
@@ -57,7 +59,7 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
   if(!lease)return {...base,status:'busy',execution:false};
   const started=performance.now(),remaining=()=>Math.floor(op.timeoutMs-(performance.now()-started));
   const result:Record<string,unknown>={...base,status:'unconfirmed',execution:false};
-  let release=true;
+  let release=true,sampler:ReturnType<typeof startMemorySampler>|undefined;
   const call=async(path:string,body?:unknown,streamRoute?:ProviderRoute)=>{
     const ms=remaining();if(ms<1||options.signal?.aborted)throw new Error('Deadline');
     const r=await transport({provider:op.provider,port:op.port,path,...(body===undefined?{}:{body}),...(streamRoute?{streamRoute}:{})},ms,options.signal);
@@ -87,10 +89,12 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
       release=false;result.execution=true;
       const route={provider:op.provider,model:op.model,port:op.port,maxOutputTokens:op.maxOutputTokens,...(op.stream?{stream:true}:{})};
       const request=buildProviderInference(route,'Answer with exactly one word: what is 2 + 2 in English?');
+      if(op.sampleIntervalMs!==undefined)sampler=startMemorySampler(op.gpuIndex,op.sampleIntervalMs);
       const r=await call(request.path,request.body,request.streamRoute),answer=parseProviderInference(route,r.value);
+      const peakMemory=sampler?await sampler.stop():null;sampler=undefined;
       release=true;
       const after=await sampleResourceFree(needGpu?op.gpuIndex:undefined);
-      result.status='completed';result.metrics={...answer,text:undefined,exactMatch:answer.text.toLowerCase()==='four',wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:r.ttftMs??null,peakMemory:null,freeBefore:before,freeAfter:after};
+      result.status='completed';result.metrics={...answer,text:undefined,exactMatch:answer.text.toLowerCase()==='four',wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:r.ttftMs??null,peakMemory,freeBefore:before,freeAfter:after};
       return result;
     }
     if(op.action==='pull'){
@@ -124,5 +128,5 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
     if(!verified){result.status='terminal-unverified';return result;}
     release=true;result.status='completed';return result;
   }catch{result.status=options.signal?.aborted?'cancelled':'unconfirmed';return result;}
-  finally{result.leaseStatus=release?(lease.release()?'released':'release-unconfirmed'):'retained';}
+  finally{if(sampler)result.memoryObservation=await sampler.stop();result.leaseStatus=release?(lease.release()?'released':'release-unconfirmed'):'retained';}
 }

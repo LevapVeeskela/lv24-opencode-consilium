@@ -197,6 +197,11 @@
         },
         "stream": {
           "type": "boolean"
+        },
+        "sampleIntervalMs": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 5000
         }
       },
       "required": [
@@ -281,6 +286,20 @@
           "if": {
             "required": [
               "stream"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "benchmark"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "sampleIntervalMs"
             ]
           },
           "then": {

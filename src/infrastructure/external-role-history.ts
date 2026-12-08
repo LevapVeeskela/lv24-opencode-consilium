@@ -13,7 +13,7 @@ function directory(path:string){
 }
 type HistoryRow={schemaVersion:1;requestId:string;agentId:string;routeKey:string;phase:ExternalPhase;status:'valid'|'invalid'|'unavailable';durationMs:number;recordedAt:string};
 function parseRow(v:unknown):HistoryRow{
-  if(!isRecord(v)||Object.keys(v).some(k=>!['schemaVersion','requestId','agentId','routeKey','phase','status','durationMs','recordedAt'].includes(k))||v.schemaVersion!==1||!uuid(v.requestId)||typeof v.agentId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v.agentId)||!hash(v.routeKey)||!EXTERNAL_PHASES.includes(v.phase as ExternalPhase)||!['valid','invalid','unavailable'].includes(String(v.status))||typeof v.durationMs!=='number'||!Number.isSafeInteger(v.durationMs)||v.durationMs<0||v.durationMs>610000||typeof v.recordedAt!=='string'||!Number.isFinite(Date.parse(v.recordedAt)))throw new Error('Invalid external history record');
+  if(!isRecord(v)||Object.keys(v).some(k=>!['schemaVersion','requestId','agentId','routeKey','phase','status','durationMs','recordedAt'].includes(k))||v.schemaVersion!==1||!uuid(v.requestId)||typeof v.agentId!=='string'||!/^[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v.agentId)||!hash(v.routeKey)||!EXTERNAL_PHASES.includes(v.phase as ExternalPhase)||(typeof v.status!=='string'||!['valid','invalid','unavailable'].includes(v.status))||typeof v.durationMs!=='number'||!Number.isSafeInteger(v.durationMs)||v.durationMs<0||v.durationMs>610000||typeof v.recordedAt!=='string'||!Number.isFinite(Date.parse(v.recordedAt)))throw new Error('Invalid external history record');
   return v as unknown as HistoryRow;
 }
 export function recordExternalRoleReceipt(path:string,r:ExternalRoleReceipt,success:boolean):boolean{

@@ -114,7 +114,7 @@ export async function inspectProviderQuota(input:unknown,options:{dryRun?:boolea
     if(!isRecord(r.value)||!isRecord(r.value.data))throw new Error('Invalid quota response');
     const data=r.value.data;
     const money=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>=0?v:null;
-    return {...base,status:'completed',limitUsd:money(data.limit),remainingUsd:money(data.limit_remaining),usageUsd:money(data.usage),usageDailyUsd:money(data.usage_daily),usageWeeklyUsd:money(data.usage_weekly),usageMonthlyUsd:money(data.usage_monthly),includesByok:typeof data.include_byok_in_limit==='boolean'?data.include_byok_in_limit:null,limitReset:['daily','weekly','monthly'].includes(String(data.limit_reset))?data.limit_reset:null};
+    return {...base,status:'completed',limitUsd:money(data.limit),remainingUsd:money(data.limit_remaining),usageUsd:money(data.usage),usageDailyUsd:money(data.usage_daily),usageWeeklyUsd:money(data.usage_weekly),usageMonthlyUsd:money(data.usage_monthly),includesByok:typeof data.include_byok_in_limit==='boolean'?data.include_byok_in_limit:null,limitReset:typeof data.limit_reset==='string'&&['daily','weekly','monthly'].includes(data.limit_reset)?data.limit_reset:null};
   }catch(e){return {...base,status:options.signal?.aborted?'cancelled':e instanceof Error&&e.message==='credential-missing'?'credential-missing':'unavailable'};}
 }
 export async function invokeProviderPacket(route:ProviderRoute,packet:ExternalPacket,signal:AbortSignal,timeoutMs:number,transport:ProviderTransport=providerRequest){
