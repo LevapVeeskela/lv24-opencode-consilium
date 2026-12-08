@@ -1,0 +1,23 @@
+{
+  "operation": {
+    "provider": "lmstudio",
+    "model": "publisher/model-id",
+    "port": 1234,
+    "maxOutputTokens": 64,
+    "action": "load",
+    "allowMutation": true,
+    "timeoutMs": 60000,
+    "leaseDir": "/absolute/private/device-leases",
+    "deviceId": "operator-selected-device",
+    "gpuIndex": 0,
+    "need": {
+      "vramMiB": 4096,
+      "ramMiB": 8192
+    },
+    "reserve": {
+      "vramMiB": 1024,
+      "ramMiB": 4096
+    },
+    "contextLength": 4096
+  }
+}

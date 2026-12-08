@@ -1302,3 +1302,106 @@ No raw prompt/response is persisted. This is a small smoke measurement,
 not a representative quality benchmark. API contracts:
 https://docs.ollama.com/api/generate, https://docs.ollama.com/api/pull,
 https://huggingface.co/docs/hub/api.
+
+## W9: Universal Provider Manager and direct API roles
+
+### Provider registry and catalog
+
+The new API transport is integrated into the existing external dispatcher,
+post-chair claim review, full-prompt external roles, adaptive history and
+external benchmark. It also works without OpenCode: hybrid may contain
+only explicitly authorized external routes, or external plus local routes.
+The read-only overlay and existing explicit external export checks still
+apply. No implicit provider fallback or CLI startup is performed.
+
+`consilium model-manage -c examples/model-management/providers.json`
+lists compiled capability descriptors, not live availability.
+A `provider` manifest requests a single catalog and checks an exact model ID.
+Use --dry-run to validate without network or credentials. Cloud keys are
+read from fixed environment variables, never from the manifest or CLI
+argument; local server tokens are optional, provider-specific variables.
+
+| Provider | API family | Credential variable |
+|---|---|---|
+| OpenAI | Chat Completions | OPENAI_API_KEY |
+| Anthropic | Messages | ANTHROPIC_API_KEY |
+| Gemini | GenerateContent | GEMINI_API_KEY |
+| OpenRouter | Chat Completions | OPENROUTER_API_KEY |
+| Groq | Chat Completions | GROQ_API_KEY |
+| Cerebras | Chat Completions | CEREBRAS_API_KEY |
+| Mistral | Chat Completions | MISTRAL_API_KEY |
+| DeepSeek | Chat Completions | DEEPSEEK_API_KEY |
+| NVIDIA NIM hosted | Chat Completions | NVIDIA_API_KEY |
+| Hugging Face Inference Providers | Chat Completions | HF_TOKEN |
+| OpenCode Zen | Chat-compatible subset | OPENCODE_API_KEY |
+| LM Studio | Loopback compatibility | CONSILIUM_LMSTUDIO_TOKEN |
+| llama.cpp | Loopback compatibility | CONSILIUM_LLAMACPP_TOKEN |
+| vLLM | Loopback compatibility | CONSILIUM_VLLM_TOKEN |
+| Custom local compatible | Loopback compatibility | CONSILIUM_LOCAL_API_TOKEN |
+
+The Zen endpoint does not imply every Zen model supports Chat Completions;
+use its existing OpenCode route for models requiring Responses or another
+protocol. Ollama native remains supported separately.
+Cloud origins are hardcoded HTTPS; local origins are numeric 127.0.0.1
+with explicit port. Redirects are rejected. Catalog success does not prove
+inference permission, remaining quota, billing eligibility or live model
+identity. Pagination is reported as incomplete, and unknown rates/quotas
+remain null. Direct text only, no tools, images, embeddings or file upload.
+Only complete text responses with matching reported model IDs are accepted.
+
+### Explicit direct inference and council routes
+
+See examples/model-management/api-registry.json. Set the relevant environment
+key outside the manifest. Example IDs are illustrative, not promises of
+availability. An API registry entry uses:
+
+```json
+{"id":"cloud-reviewer","kind":"custom","transport":"api",
+ "api":{"provider":"openai","model":"your-explicit-model-id","maxOutputTokens":2048}}
+```
+
+A provider returning a known version instead of the request alias can use
+expectedReportedModel. Unexpected versions fail closed.
+Use existing agent-dispatch --external-registry, --external-agent,
+--task-file and --dry-run. Set allowExport true explicitly only for approved export; the example registry defaults to false.
+For a council, map external/cloud-reviewer to external-agent in hybridRoutes
+and authorize each phase in externalRolePolicy with allowFullPrompt true,
+hybridAllowCloud true and localOnly false. Direct API roles work for all
+six phases without subprocesses. Existing --external-benchmark supports
+API routes; token counts and reported model appear in per-attempt receipts
+when supplied. Latency is measured at the coordinator, not decoder throughput.
+No automatic retries or hidden fallback. Unconfirmed cleanup blocks
+subsequent queued batch calls; already in-flight calls cannot be retroactively
+stopped. Requests may still execute or incur charges after local cancellation.
+Cost remains unknown; monetary budget config is rejected.
+
+Pricing manifests calculate costs from operator-supplied dated integer
+micro-USD per million input/output tokens. The result is rounded to
+micro-USD, not an invoice or hard spend limit. Cache, reasoning, tier,
+routing and tax adjustments are not inferred.
+
+### Additional native lifecycle
+
+Existing operation/deployment manifests accept a provider field for
+local API operations. LM Studio REST v1 supports load, unload of an
+explicit instance (required if multiple instances are loaded), and catalog
+download with allowDownload true. Download jobs are polled until a terminal
+status; an ambiguous or unfinished job retains its lease. llama.cpp router
+mode supports load/unload with verified catalog transitions. vLLM and local
+OpenAI-compatible endpoints support only a bounded benchmark, not generic
+process or weight mutation. Local native management uses the same explicit
+RAM/VRAM admission and device lease protocol as W8; remote deployment sends
+the validated manifest to the configured target CLI. No automatic daemon
+startup, multi-host replication, model eviction, arbitrary URL download,
+LoRA loading or destructive removal. Benchmarks report end-to-end tokens
+per second and sampled memory; TTFT/decoder throughput/peak memory are unknown
+for non-streaming API calls. The Ollama streaming smoke remains separate.
+Local-compatible API routes in an external council use the existing external
+consent and per-run slots; they do not have a physical memory reservation.
+
+Reference contracts: https://lmstudio.ai/docs/developer/rest,
+https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md,
+https://platform.claude.com/docs/en/api/messages/create,
+https://ai.google.dev/api/generate-content,
+https://platform.openai.com/docs/api-reference/chat,
+https://opencode.ai/docs/zen.

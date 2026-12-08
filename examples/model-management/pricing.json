@@ -1,0 +1,11 @@
+{
+  "pricing": {
+    "provider": "openai",
+    "model": "illustrative-not-live-price",
+    "inputTokens": 1234,
+    "outputTokens": 100,
+    "inputMicrousdPerMillion": 2000000,
+    "outputMicrousdPerMillion": 8000000,
+    "priceAsOf": "2026-12-01"
+  }
+}

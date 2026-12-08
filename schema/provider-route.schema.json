@@ -1,0 +1,277 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Fixed-origin direct API provider route",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "provider": {
+      "enum": [
+        "openai",
+        "anthropic",
+        "gemini",
+        "openrouter",
+        "groq",
+        "cerebras",
+        "mistral",
+        "deepseek",
+        "nvidia",
+        "huggingface",
+        "opencode-zen",
+        "lmstudio",
+        "llamacpp",
+        "vllm",
+        "local-compatible"
+      ]
+    },
+    "model": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    },
+    "maxOutputTokens": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 8192
+    },
+    "port": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 65535
+    },
+    "expectedReportedModel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    }
+  },
+  "required": [
+    "provider",
+    "model",
+    "maxOutputTokens"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "provider": {
+            "enum": [
+              "lmstudio",
+              "llamacpp",
+              "vllm",
+              "local-compatible"
+            ]
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "port"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "port"
+          ]
+        }
+      }
+    }
+  ],
+  "definitions": {
+    "localOperation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "enum": [
+            "lmstudio",
+            "llamacpp",
+            "vllm",
+            "local-compatible"
+          ]
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+        },
+        "maxOutputTokens": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8192
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "action": {
+          "enum": [
+            "load",
+            "unload",
+            "pull",
+            "benchmark"
+          ]
+        },
+        "allowMutation": {
+          "const": true
+        },
+        "allowDownload": {
+          "const": true
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 120000
+        },
+        "leaseDir": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "deviceId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$"
+        },
+        "gpuIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "need": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        },
+        "reserve": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "ramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "vramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": [
+            "ramMiB",
+            "vramMiB"
+          ]
+        },
+        "instanceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+        },
+        "contextLength": {
+          "type": "integer",
+          "minimum": 128,
+          "maximum": 1048576
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "maxOutputTokens",
+        "port",
+        "action",
+        "allowMutation",
+        "timeoutMs",
+        "leaseDir",
+        "deviceId",
+        "gpuIndex",
+        "need",
+        "reserve"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "pull"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "provider": {
+                "const": "lmstudio"
+              }
+            },
+            "required": [
+              "allowDownload"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "allowDownload"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "provider": {
+                "enum": [
+                  "vllm",
+                  "local-compatible"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "benchmark"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "benchmark"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "maxOutputTokens": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

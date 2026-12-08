@@ -7,7 +7,14 @@
       "additionalProperties": false,
       "properties": {
         "operation": {
-          "$ref": "#/definitions/operation"
+          "oneOf": [
+            {
+              "$ref": "#/definitions/operation"
+            },
+            {
+              "$ref": "provider-route.schema.json#/definitions/localOperation"
+            }
+          ]
         }
       },
       "required": [
@@ -31,7 +38,14 @@
               "maxLength": 1024
             },
             "operation": {
-              "$ref": "#/definitions/operation"
+              "oneOf": [
+                {
+                  "$ref": "#/definitions/operation"
+                },
+                {
+                  "$ref": "provider-route.schema.json#/definitions/localOperation"
+                }
+              ]
             }
           },
           "required": [
@@ -333,6 +347,102 @@
       "required": [
         "discovery"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "$ref": "provider-route.schema.json"
+        }
+      },
+      "required": [
+        "provider"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providers": {
+          "const": true
+        }
+      },
+      "required": [
+        "providers"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pricing"
+      ],
+      "properties": {
+        "pricing": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "model",
+            "inputTokens",
+            "outputTokens",
+            "inputMicrousdPerMillion",
+            "outputMicrousdPerMillion",
+            "priceAsOf"
+          ],
+          "properties": {
+            "provider": {
+              "enum": [
+                "openai",
+                "anthropic",
+                "gemini",
+                "openrouter",
+                "groq",
+                "cerebras",
+                "mistral",
+                "deepseek",
+                "nvidia",
+                "huggingface",
+                "opencode-zen",
+                "lmstudio",
+                "llamacpp",
+                "vllm",
+                "local-compatible"
+              ]
+            },
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "inputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "outputTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000
+            },
+            "inputMicrousdPerMillion": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "outputMicrousdPerMillion": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1000000000000
+            },
+            "priceAsOf": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        }
+      }
     }
   ],
   "definitions": {

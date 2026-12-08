@@ -521,3 +521,23 @@ test('RDC external role admits only live memory and retains device lease on ambi
   assert.throws(()=>assertTextRuntimeConfig({...config,externalRolePolicy:{...policy,perDeviceConcurrency:2}}),/device-wide lease slot/);
   assert.throws(()=>assertTextRuntimeConfig({...config,externalRolePolicy:{...policy,clusterResources:{...policy.clusterResources,profiles:[]}}}),/clusterResourcePolicy/);
 });
+
+test('direct API transport participates in hybrid roles without CLI subprocess or fake cost',async t=>{
+  const {config}=await setup(t);
+  const api=await endpoint(t,(_req,res,body)=>json(res,{model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'API synthetic review'}}],usage:{prompt_tokens:11,completion_tokens:3}}));
+  const agent={id:'api-review',kind:'custom',transport:'api',api:{provider:'local-compatible',model:'test-model',maxOutputTokens:128,port:api.port}};
+  roleConfig(config,[agent],[{agentId:agent.id,phases:['expert','debate','chair']}]);
+  config.experts=[{name:'build',model:'external/api-review'},{name:'plan',model:LM}];
+  config.chair.model='external/api-review';
+  config.hybridRoutes=config.hybridRoutes.filter(x=>x.runtime!=='opencode');
+  config.opencodePath='C:\\not-installed\\opencode.exe';
+  const r=await new Consilium(config).run('synthetic task',{rounds:2});
+  assert.equal(r.success,true,JSON.stringify(r.metadata));
+  assert.equal(api.calls.length,3);
+  assert.ok(api.calls.every(c=>c.path==='/v1/chat/completions'&&c.body.model==='test-model'&&c.body.max_tokens===128));
+  const attempts=r.metadata.modelAttempts.filter(a=>a.runtime==='external-agent');
+  assert.deepEqual(attempts.map(a=>a.phase),['expert','debate','chair']);
+  assert.ok(attempts.every(a=>a.success&&a.externalReceipt.providerUsage.reportedModel==='test-model'&&a.usage.inputTokens===11&&a.usage.outputTokens===3&&a.usage.cost===undefined));
+  assert.equal(r.metadata.costTelemetry,'missing');
+  assert.equal(r.usage.cost,undefined);
+});

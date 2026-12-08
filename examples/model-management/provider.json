@@ -1,0 +1,7 @@
+{
+  "provider": {
+    "provider": "openrouter",
+    "model": "publisher/model-id",
+    "maxOutputTokens": 2048
+  }
+}

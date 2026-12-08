@@ -14,12 +14,12 @@ export interface ExternalReviewPolicy {
 const integer=(v:unknown,min:number,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=min&&v<=max;
 /** Conservative aliases: same model/kind or same relay label do not imply independent reviews. */
 export function externalAliasKey(a:ExternalAgent):string{
-  const identity=a.transport==='native'?['native',a.kind,a.model]:a.transport==='rdc'?['rdc',a.deviceId,a.remoteAgent,a.model]:a.transport==='relay'?['relay',a.reviewer]:['stdio',a.executable,a.args];
+  const identity=a.transport==='api'?['api',a.api?.provider,a.api?.port,a.api?.model]:a.transport==='native'?['native',a.kind,a.model]:a.transport==='rdc'?['rdc',a.deviceId,a.remoteAgent,a.model]:a.transport==='relay'?['relay',a.reviewer]:['stdio',a.executable,a.args];
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 /** Full configured route fingerprint, separate from the conservative alias class. */
 export function externalRouteKey(a:ExternalAgent):string{
-  const descriptor=[a.transport,a.kind,a.executable,a.args,a.model??null,a.authEnv??null,a.reviewer??null,a.deviceId??null,a.remoteAgent??null,a.remoteCwd??null];
+  const descriptor=[a.transport,a.kind,a.executable,a.args,a.model??null,a.authEnv??null,a.reviewer??null,a.deviceId??null,a.remoteAgent??null,a.remoteCwd??null,...(a.api?[a.api]:[])];
   return createHash('sha256').update(JSON.stringify(descriptor)).digest('hex');
 }
 export function parseExternalReviewPolicy(value:unknown):ExternalReviewPolicy{

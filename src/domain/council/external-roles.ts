@@ -21,6 +21,7 @@ export interface ExternalRoleReceipt {
   durationMs:number;requestId?:string;packetId?:string;remoteRunId?:string;
   identity:string;advisory:true;historyRecorded?:boolean;
   leaseStatus?:'released'|'retained'|'release-unconfirmed';
+  providerUsage?:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null};
 }
 export const isExternalModel=(v:unknown):v is string=>typeof v==='string'&&/^external\/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v);
 const integer=(v:unknown,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=max;

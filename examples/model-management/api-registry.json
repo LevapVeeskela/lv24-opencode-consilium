@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "allowExport": false,
+  "agents": [
+    {
+      "id": "cloud-reviewer",
+      "kind": "custom",
+      "transport": "api",
+      "api": {
+        "provider": "openai",
+        "model": "your-explicit-model-id",
+        "maxOutputTokens": 2048
+      }
+    },
+    {
+      "id": "local-reviewer",
+      "kind": "custom",
+      "transport": "api",
+      "api": {
+        "provider": "llamacpp",
+        "model": "your-local-model-id",
+        "port": 8080,
+        "maxOutputTokens": 2048
+      }
+    }
+  ]
+}

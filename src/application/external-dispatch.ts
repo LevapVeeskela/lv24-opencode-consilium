@@ -5,6 +5,7 @@ import {invokeExternalStdio} from '../infrastructure/external-stdio.js';
 import {createRelayStdioTransport,createRdcStdioTransport,type RdcTransport} from '../infrastructure/opencode/relay-stdio.js';
 import {invokeNativeAgent,probeNativeAgent} from '../infrastructure/external-native.js';
 import {invokeRdcAgent} from '../infrastructure/external-rdc.js';
+import {invokeProviderPacket,inspectProvider,type ProviderTransport} from '../infrastructure/provider-api.js';
 import {requestRelayReview,type RelayTransport} from './relay-review.js';
 import {redactSecrets,stripControlSequences} from '../shared/redact.js';
 export interface ExternalDispatchOptions {agentId:string;task:string;timeoutMs:number;localOnly?:boolean;signal?:AbortSignal}
@@ -15,8 +16,8 @@ const cleanId=(id:string)=>stripControlSequences(redactSecrets(id));
 export function listExternalAgents(value:unknown){
   const registry=parseExternalRegistry(value);
   return {schemaVersion:1,allowExport:registry.allowExport,agents:registry.agents.map(a=>{
-    let available=false;try{available=statSync(a.executable).isFile();}catch{}
-    return {id:a.id,kind:a.kind,transport:a.transport,executablePresent:available,health:'unverified' as const,capabilities:{advisoryText:true,workspaceProvided:false,verifiedIsolation:false,remoteCancellation:false,reportedCost:false}};
+    let available=false;try{if(a.transport!=='api')available=statSync(a.executable).isFile();}catch{}
+    return {id:a.id,kind:a.kind,transport:a.transport,executablePresent:a.transport==='api'?null:available,...(a.api?{provider:a.api.provider,model:a.api.model}:{}),health:'unverified' as const,capabilities:{advisoryText:true,workspaceProvided:a.transport==='rdc',verifiedIsolation:false,remoteCancellation:a.transport==='rdc',reportedCost:false}};
   })};
 }
 export function prepareExternalDispatch(value:unknown,options:ExternalDispatchOptions){
@@ -30,17 +31,23 @@ export function prepareExternalDispatch(value:unknown,options:ExternalDispatchOp
   if(redactSecrets(body)!==body)throw new Error('External packet requires additional redaction');
   return {agent,packet,body};
 }
-export async function dispatchExternalAgent(value:ExternalRegistry,options:ExternalDispatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport}={}){
+export async function dispatchExternalAgent(value:ExternalRegistry,options:ExternalDispatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport;provider?:ProviderTransport}={}){
   const {agent,packet,body}=prepareExternalDispatch(value,options);
   const started=performance.now();
-  const base={schemaVersion:1,agentId:agent.id,kind:agent.kind,transport:agent.transport,requestId:packet.requestId,packetId:packet.packetId,advisory:true as const,identity:agent.transport==='native'||agent.transport==='rdc'?'execution-bound-not-model-authenticated' as const:'correlated-not-authenticated' as const};
+  const base={schemaVersion:1,agentId:agent.id,kind:agent.kind,transport:agent.transport,requestId:packet.requestId,packetId:packet.packetId,advisory:true as const,identity:agent.transport==='native'||agent.transport==='rdc'||agent.transport==='api'?'execution-bound-not-model-authenticated' as const:'correlated-not-authenticated' as const};
   const signal=options.signal??new AbortController().signal;
   let relayReceipt:ExternalRelayReceipt|undefined;
   let remoteRunId:string|undefined;
-  const receipt=(status:ExternalDispatchStatus,cleanup:ExternalCleanup,extra:{text?:string}={})=>({...base,status,cleanup,durationMs:Math.round(performance.now()-started),...(relayReceipt?{relay:relayReceipt}:{}),...(remoteRunId?{remoteRunId}:{}),...extra});
+  const receipt=(status:ExternalDispatchStatus,cleanup:ExternalCleanup,extra:{text?:string;providerUsage?:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null};httpStatus?:number;retryAfterSeconds?:number}={})=>({...base,status,cleanup,durationMs:Math.round(performance.now()-started),...(relayReceipt?{relay:relayReceipt}:{}),...(remoteRunId?{remoteRunId}:{}),...extra});
   if(signal.aborted)return receipt('cancelled','not-started');
   let raw:string|undefined,cleanup:ExternalCleanup;
-  if(agent.transport==='stdio'||agent.transport==='native'){
+  let providerUsage:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null}|undefined;
+  if(agent.transport==='api'){
+    const result=await invokeProviderPacket(agent.api!,packet,signal,options.timeoutMs,dependencies.provider);
+    cleanup=result.cleanup;providerUsage=result.providerUsage;
+    if(result.status!=='completed')return receipt(result.status,cleanup,{httpStatus:result.httpStatus,retryAfterSeconds:result.retryAfterSeconds});
+    raw=result.raw;
+  }else if(agent.transport==='stdio'||agent.transport==='native'){
     const result=await (agent.transport==='native'?invokeNativeAgent:invokeExternalStdio)(agent,packet,signal,options.timeoutMs);
     cleanup=result.cleanup;
     if(result.status!=='completed')return receipt(result.status,cleanup);
@@ -63,7 +70,7 @@ export async function dispatchExternalAgent(value:ExternalRegistry,options:Exter
   if(raw===undefined)return receipt('invalid-result',cleanup);
   try{
     const result=parseExternalResult(raw,packet);
-    return receipt(result.status,cleanup,{text:result.text});
+    return receipt(result.status,cleanup,{text:result.text,...(providerUsage?{providerUsage}:{})});
   }catch{return receipt('invalid-result',cleanup);}
 }
 
@@ -81,7 +88,7 @@ export async function probeExternalAgents(value:unknown,signal:AbortSignal=new A
   return {schemaVersion:1,results,cancelled:signal.aborted};
 }
 export interface ExternalBatchOptions {agentIds:string[];task:string;timeoutMs:number;concurrency:number;localOnly?:boolean;signal?:AbortSignal}
-export async function dispatchExternalBatch(value:ExternalRegistry,options:ExternalBatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport}={}){
+export async function dispatchExternalBatch(value:ExternalRegistry,options:ExternalBatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport;provider?:ProviderTransport}={}){
   const registry=parseExternalRegistry(value);
   const {agentIds,task,timeoutMs,concurrency}=options;
   if(!Array.isArray(agentIds)||agentIds.length<1||agentIds.length>8||new Set(agentIds).size!==agentIds.length||!Number.isInteger(concurrency)||concurrency<1||concurrency>4)throw new Error('External batch requires 1..8 unique agents and concurrency 1..4');
@@ -94,20 +101,23 @@ export async function dispatchExternalBatch(value:ExternalRegistry,options:Exter
   if(options.signal?.aborted)cancel();
   const timer=setTimeout(cancel,timeoutMs);
   type Receipt=Awaited<ReturnType<typeof dispatchExternalAgent>>;
-  type Slot={agentId:string;receipt?:Receipt;skipped?:'deadline'|'cancelled';failure?:'dispatch-error'};
+  type Slot={agentId:string;receipt?:Receipt;skipped?:'deadline'|'cancelled'|'uncertain-cleanup';failure?:'dispatch-error'};
   const slots:Slot[]=agentIds.map(agentId=>({agentId}));
-  let next=0;
+  let next=0,uncertain=false;
   try{
     await Promise.all(Array.from({length:Math.min(concurrency,slots.length)},async()=>{
       for(;;){
         const index=next++;if(index>=slots.length)return;
         const slot=slots[index],agent=registry.agents.find(a=>a.id===slot.agentId)!;
         const remaining=Math.min(timeoutMs,Math.ceil(deadline-performance.now()));
+        if(uncertain){slot.skipped='uncertain-cleanup';continue;}
         if(controller.signal.aborted||remaining<(agent.transport==='rdc'?5000:1000)){
           slot.skipped=options.signal?.aborted?'cancelled':'deadline';continue;
         }
-        try{slot.receipt=await dispatchExternalAgent(registry,{agentId:slot.agentId,task,timeoutMs:remaining,signal:controller.signal,localOnly:options.localOnly},dependencies);}
-        catch{slot.failure='dispatch-error';}
+        try{slot.receipt=await dispatchExternalAgent(registry,{agentId:slot.agentId,task,timeoutMs:remaining,signal:controller.signal,localOnly:options.localOnly},dependencies);
+          if(['unconfirmed','termination-requested'].includes(slot.receipt.cleanup)||(agent.transport==='relay'&&!['completed','declined'].includes(slot.receipt.status)))uncertain=true;
+        }
+        catch{slot.failure='dispatch-error';uncertain=true;}
       }
     }));
   }finally{clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);}

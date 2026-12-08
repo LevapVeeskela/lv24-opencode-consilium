@@ -3,9 +3,10 @@ import {isAbsolute,basename} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isRecord} from '../shared/record.js';
 import {redactSecrets,stripControlSequences} from '../shared/redact.js';
+import {parseProviderRoute,type ProviderRoute} from './models/providers.js';
 export type ExternalKind='codex'|'opencode'|'claude-code'|'gemini'|'lv24-rdc'|'agent-bus'|'custom';
-export type ExternalTransport='stdio'|'relay'|'native'|'rdc';
-export interface ExternalAgent {id:string;kind:ExternalKind;transport:ExternalTransport;executable:string;args:string[];reviewer?:string;model?:string;authEnv?:string[];deviceId?:string;remoteAgent?:'codex'|'opencode'|'claude'|'gemini';remoteCwd?:string}
+export type ExternalTransport='stdio'|'relay'|'native'|'rdc'|'api';
+export interface ExternalAgent {id:string;kind:ExternalKind;transport:ExternalTransport;executable:string;args:string[];reviewer?:string;model?:string;authEnv?:string[];deviceId?:string;remoteAgent?:'codex'|'opencode'|'claude'|'gemini';remoteCwd?:string;api?:ProviderRoute}
 export const NATIVE_AUTH_ENV:Readonly<Record<string,readonly string[]>>=Object.freeze({codex:['OPENAI_API_KEY'],'claude-code':['ANTHROPIC_API_KEY'],gemini:['GEMINI_API_KEY','GOOGLE_API_KEY'],opencode:['OPENAI_API_KEY','ANTHROPIC_API_KEY','GEMINI_API_KEY','GOOGLE_GENERATIVE_AI_API_KEY','OPENROUTER_API_KEY']});
 const modelId=(v:unknown):v is string=>typeof v==='string'&&v.length<=128&&/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/.test(v);
 const remoteId=(v:unknown):v is string=>typeof v==='string'&&v.length>0&&v.length<=128&&/^[A-Za-z0-9._:-]+$/.test(v);
@@ -17,6 +18,10 @@ export function parseExternalRegistry(value:unknown):ExternalRegistry{
   if(!isRecord(value)||!keys(value,['schemaVersion','allowExport','agents'])||value.schemaVersion!==1||typeof value.allowExport!=='boolean'||!Array.isArray(value.agents)||value.agents.length<1||value.agents.length>32)throw new Error('Invalid external agent registry');
   const seen=new Set<string>();
   const agents=value.agents.map(r=>{
+    if(isRecord(r)&&r.transport==='api'){
+      if(!keys(r,['id','kind','transport','api','executable','args'])||!label(r.id)||seen.has(r.id)||r.kind!=='custom'||(r.executable!==undefined&&r.executable!=='')||(r.args!==undefined&&(!Array.isArray(r.args)||r.args.length)))throw new Error('Invalid API agent descriptor');
+      const api=parseProviderRoute(r.api);seen.add(r.id);return {id:r.id,kind:'custom',transport:'api',executable:'',args:[],api} as ExternalAgent;
+    }
     if(!isRecord(r)||!keys(r,['id','kind','transport','executable','args','reviewer','model','authEnv','deviceId','remoteAgent','remoteCwd'])||!label(r.id)||seen.has(r.id)||typeof r.kind!=='string'||!kinds.includes(r.kind)||(r.transport!=='stdio'&&r.transport!=='relay'&&r.transport!=='native'&&r.transport!=='rdc')||typeof r.executable!=='string'||r.executable.length>4096||!isAbsolute(r.executable)||/[\x00-\x1f]/.test(r.executable)||!Array.isArray(r.args)||r.args.length>16||r.args.some(a=>typeof a!=='string'||a.length>4096||/[\x00-\x1f]/.test(a)))throw new Error('Invalid external agent descriptor');
     if(r.transport==='relay'?!label(r.reviewer)||r.reviewer==='local:consilium':r.reviewer!==undefined)throw new Error('Invalid external reviewer label');
     if((r.transport==='stdio'||r.transport==='native')&&/\.(cmd|bat|ps1)$/i.test(r.executable))throw new Error('External stdio/native requires a native executable, not a shell shim');

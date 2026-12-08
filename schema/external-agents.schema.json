@@ -26,9 +26,7 @@
         "required": [
           "id",
           "kind",
-          "transport",
-          "executable",
-          "args"
+          "transport"
         ],
         "properties": {
           "id": {
@@ -51,12 +49,12 @@
               "stdio",
               "relay",
               "native",
-              "rdc"
+              "rdc",
+              "api"
             ]
           },
           "executable": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 4096,
             "description": "Explicit absolute path. Runtime checks OS-specific path and shell shim restrictions."
           },
@@ -113,6 +111,9 @@
             "minLength": 1,
             "maxLength": 1024,
             "description": "Explicit absolute path on remote device. Remote permission mode is fixed read_only."
+          },
+          "api": {
+            "$ref": "provider-route.schema.json"
           }
         },
         "allOf": [
@@ -230,6 +231,52 @@
               "not": {
                 "required": [
                   "model"
+                ]
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "transport": {
+                  "const": "api"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "api"
+              ],
+              "properties": {
+                "kind": {
+                  "const": "custom"
+                },
+                "executable": {
+                  "const": ""
+                },
+                "args": {
+                  "maxItems": 0
+                }
+              },
+              "not": {
+                "required": [
+                  "model"
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "executable",
+                "args"
+              ],
+              "properties": {
+                "executable": {
+                  "minLength": 1
+                }
+              },
+              "not": {
+                "required": [
+                  "api"
                 ]
               }
             }

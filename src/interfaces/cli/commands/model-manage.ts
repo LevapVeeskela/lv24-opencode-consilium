@@ -2,10 +2,14 @@ import type {CLIOptions} from '../../../domain/types.js';
 import {openSync,fstatSync,readSync,closeSync} from 'node:fs';
 import {isRecord} from '../../../shared/record.js';
 import {executeModelOperation} from '../../../infrastructure/model-lifecycle.js';
+import {executeLocalProviderOperation} from '../../../infrastructure/local-provider-management.js';
 import {deployModel} from '../../../infrastructure/model-deployment.js';
 import {discoverHubModels,parseHubQuery} from '../../../infrastructure/hub-discovery.js';
 import {planModelMemory,buildLocalCouncil} from '../../../domain/models/model-planning.js';
 import {UsageError} from '../args.js';
+import {inspectProvider} from '../../../infrastructure/provider-api.js';
+import {listProviderCapabilities} from '../../../domain/models/providers.js';
+import {estimateProviderPrice} from '../../../domain/models/provider-price.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
   try{
@@ -25,7 +29,10 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     if(!isRecord(manifest)||Object.keys(manifest).length!==1)throw new Error('Specify exactly one model management action');
     const opts={dryRun:options.dryRun,signal:controller.signal};
     let result:unknown;
-    if(manifest.operation!==undefined)result=await executeModelOperation(manifest.operation,opts);
+    if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
+    else if(manifest.provider!==undefined)result=await inspectProvider(manifest.provider,opts);
+    else if(manifest.pricing!==undefined)result=estimateProviderPrice(manifest.pricing);
+    else if(manifest.providers===true)result={schemaVersion:1,providers:listProviderCapabilities()};
     else if(manifest.deployment!==undefined)result=await deployModel(manifest.deployment,opts);
     else if(manifest.memory!==undefined)result=planModelMemory(manifest.memory);
     else if(manifest.council!==undefined)result=buildLocalCouncil(manifest.council);

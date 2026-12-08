@@ -31,12 +31,12 @@ export function prepareExternalBenchmark(registryInput:unknown,manifestInput:unk
 export async function benchmarkExternalAgents(registryInput:ExternalRegistry,manifestInput:unknown,options:{agentIds:string[];timeoutMs:number;signal?:AbortSignal;localOnly?:boolean}){
   const plan=prepareExternalBenchmark(registryInput,manifestInput,options);
   const started=performance.now(),deadline=started+plan.timeoutMs;
-  const results:{caseId:string;agentId:string;routeKey:string;status:string;correct:boolean;reason?:string;durationMs?:number;requestId?:string;packetId?:string;cleanup?:string}[]=[];
+  const results:{caseId:string;agentId:string;routeKey:string;status:string;correct:boolean;reason?:string;durationMs?:number;requestId?:string;packetId?:string;cleanup?:string;providerUsage?:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null}}[]=[];
   const uncertain=new Set<string>();
   for(const c of plan.manifest.cases){
     for(const id of plan.agentIds){
       const agent=plan.registry.agents.find(a=>a.id===id)!;
-      const group=agent.transport==='rdc'?'rdc:'+agent.deviceId:agent.transport==='relay'?'relay:unknown':'local';
+      const group=agent.transport==='rdc'?'rdc:'+agent.deviceId:agent.transport==='relay'?'relay:unknown':agent.transport==='api'&&agent.api!.port===undefined?'api:'+agent.api!.provider:'local';
       const base={caseId:c.id,agentId:id,routeKey:externalRouteKey(agent)};
       const remaining=Math.min(plan.manifest.caseTimeoutMs,Math.ceil(deadline-performance.now()));
       if(options.signal?.aborted||remaining<(agent.transport==='rdc'?5000:1000)||uncertain.has(group)){
@@ -46,7 +46,7 @@ export async function benchmarkExternalAgents(registryInput:ExternalRegistry,man
         const r=await dispatchExternalAgent(plan.registry,{agentId:id,task:c.task,timeoutMs:remaining,signal:options.signal});
         if(!['exited','thread-closed','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup)||(agent.transport==='relay'&&r.status!=='completed'&&r.status!=='declined'))uncertain.add(group);
         const valid=successfulExternalReceipt(r)&&!options.signal?.aborted;
-        results.push({...base,status:valid?'completed':r.status==='completed'?'unconfirmed':r.status,correct:valid&&r.text===c.expected,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,cleanup:r.cleanup});
+        results.push({...base,status:valid?'completed':r.status==='completed'?'unconfirmed':r.status,correct:valid&&r.text===c.expected,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,cleanup:r.cleanup,...(r.providerUsage?{providerUsage:r.providerUsage}:{})});
       }catch{uncertain.add(group);results.push({...base,status:'failed',correct:false});}
     }
   }

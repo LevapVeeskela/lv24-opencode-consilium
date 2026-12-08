@@ -6,7 +6,7 @@ import {isExplicitLocalModel} from './local-models.js';
 import type {ConsiliumConfig} from '../domain/types.js';
 
 export function parseHybridRoutes(value:unknown):HybridRoute[]{
-  if(!Array.isArray(value)||value.length<2||value.length>200)throw new Error('hybridRoutes requires 2..200 explicit routes');
+  if(!Array.isArray(value)||value.length<1||value.length>200)throw new Error('hybridRoutes requires 1..200 explicit routes');
   const seen=new Set<string>();
   const routes=value.map(row=>{
     if(!isRecord(row)||Object.keys(row).length!==2||typeof row.model!=='string'||row.model.length>256||typeof row.runtime!=='string'||!['opencode','ollama-text','lmstudio-text','external-agent'].includes(row.runtime)||seen.has(row.model))throw new Error('Invalid or duplicate hybridRoutes entry');
@@ -16,7 +16,7 @@ export function parseHybridRoutes(value:unknown):HybridRoute[]{
     if(runtime==='opencode'&&isExplicitLocalModel(model)&&model.toLowerCase().startsWith('ollama/')&&/(?:^|[/:._-])cloud(?:$|[/:._-])/i.test(model.slice(7)))throw new Error('hybrid forbids ambiguous Ollama cloud route');
     seen.add(model);return {model,runtime};
   });
-  if(!routes.some(r=>r.runtime==='opencode')||!routes.some(r=>r.runtime!=='opencode'))throw new Error('hybridRoutes requires OpenCode and a direct text backend or external route');
+  if(!routes.some(r=>r.runtime==='external-agent')&&(!routes.some(r=>r.runtime==='opencode')||!routes.some(r=>r.runtime!=='opencode')))throw new Error('hybridRoutes requires OpenCode and a direct text backend, or explicit external routes');
   return routes;
 }
 export function hybridRuntime(config:Pick<ConsiliumConfig,'hybridRoutes'>,model:unknown):PhysicalRuntime{

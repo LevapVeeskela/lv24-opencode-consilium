@@ -26,7 +26,7 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
   if(queue&&queue.policy!==policyKey)throw new Error('External role policy changed during run');
   if(!queue){queue={policy:policyKey,active:0,waiting:[],devices:new Map(),uncertain:new Set()};queues.set(options.controller,queue);}
   // Native/stdio share the local host; relay placement is unknown, so all relays share one group.
-  const device=agent.transport==='rdc'?'rdc:'+agent.deviceId:agent.transport==='relay'?'relay:unknown':'local';
+  const device=agent.transport==='rdc'?'rdc:'+agent.deviceId:agent.transport==='relay'?'relay:unknown':agent.transport==='api'&&agent.api!.port===undefined?'api:'+agent.api!.provider:'local';
   const min=agent.transport==='rdc'?5000:1000;
   const ticket=Symbol();queue.waiting.push(ticket);
   let acquired=false;
@@ -78,9 +78,9 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
       if(agent.transport==='relay'&&r.status!=='completed'&&r.status!=='declined')queue.uncertain.add(device);
       const success=successfulExternalReceipt(r)&&!options.controller.isCancelled();
       releaseAllowed=['exited','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup);
-      receipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true};
+      receipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true,...(r.providerUsage?{providerUsage:r.providerUsage}:{})};
       if(policy.historyDir&&r.cleanup!=='not-started'&&r.status!=='cancelled')receipt.historyRecorded=recordExternalRoleReceipt(policy.historyDir,receipt,success);
-      return {...base,queueMs,...(admission?{resourceAdmission:admission}:{}),externalReceipt:receipt,text:success?r.text??'':'',success,...(success?{}:{errorCode:options.controller.isCancelled()?'CANCELLED' as const:'EXTERNAL_FAILED' as const,errorMessage:'External role did not complete with confirmed transport receipt'})};
+      return {...base,queueMs,...(admission?{resourceAdmission:admission}:{}),externalReceipt:receipt,...(r.providerUsage?{usage:{...(r.providerUsage.inputTokens===null?{}:{inputTokens:r.providerUsage.inputTokens}),...(r.providerUsage.outputTokens===null?{}:{outputTokens:r.providerUsage.outputTokens})}}:{}),text:success?r.text??'':'',success,...(success?{}:{errorCode:options.controller.isCancelled()?'CANCELLED' as const:'EXTERNAL_FAILED' as const,errorMessage:'External role did not complete with confirmed transport receipt'})};
     }catch{
       // Preparation errors and lost acknowledgments are never retried. Conservatively block this group.
       queue.uncertain.add(device);
