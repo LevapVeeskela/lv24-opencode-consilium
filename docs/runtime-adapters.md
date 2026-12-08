@@ -1804,3 +1804,69 @@ The comparison is confounded by device placement, output lengths, and
 one task only. The two processes were manually controlled for this
 experiment, not launched by the single-child manager; both exited.
 No claim of optimized council composition or multi-device orchestration.
+
+## W16: managed multi-model council and recovery evidence
+
+`managedCouncil` owns up to four explicitly approved llama-server
+processes on one host/GPU namespace, with one shared cooperating
+device lease. Each launch declares its incremental RAM/VRAM envelope,
+identical reserve, device and lease directory, distinct port and profile
+ID. Before startup check the summed envelope; before each subsequent
+launch recheck free capacity against remaining allocations and reserve.
+These are advisory admission checks, not hard memory partitions.
+Servers bind loopback, use a shared temporary API key and independent
+random model aliases. No arbitrary flags, remote endpoints, automatic
+downloads or unrelated process termination.
+
+A private Node worker runs the real Consilium hybrid runtime with a
+restricted environment, local-compatible routes only and serialized
+external role calls. Legacy explicit export flags are needed for that
+runtime; no cloud route is allowed by the worker. The manifest accepts
+either a single task (up to 8192 UTF-8 bytes) or up to eight explicit
+fixed-answer cases, one to four experts and one chair. Task mode
+returns a concise chairman response (512 output token limit, requested
+120 words); benchmark mode compares the actual chair text rather than
+the decorated result. A failed/unconfirmed role stops subsequent cases.
+Every owned worker/server must exit before the shared lease is released.
+No persistent serving, dynamic eviction, OS sandbox, hard GPU allocation
+or process-tree containment. Deadlines bound startup/dispatch; shutdown
+and sampling can add bounded overhead.
+
+`qualifiedManagedCouncil` applies the repeated-profile resident planner
+to explicitly approved candidate launches and role-specific candidates.
+The planner requires distinct declared models, quality/context eligibility
+and aggregate RAM/VRAM limits. Rechecks launch descriptors and fresh
+admission before execution; no implicit fallback. The evidence is
+operator-declared and not binary/weight attestation. CPU-MoE candidates
+are excluded because existing evidence lacks expert-placement identity.
+
+A prelaunch journal, bounded start-event records, and terminal receipt
+are stored under the existing private lease directory. Receipts contain
+hashes, profile IDs, timing/usage metrics and cleanup state, not raw
+task/answer content or temporary credentials. Hashes are not a privacy
+guarantee. `managedCouncilHistory` reads bounded metadata, marks missing
+terminal evidence as requiring manual verification and suppresses legacy
+unverified correctness. Process IDs/ports are recovery hints only; no
+automatic killing or lease reclamation after coordinator crash. Inspect
+actual processes and identity before manual recovery. Journals are
+operator-owned/unverified; no automatic retention/deletion. Examples
+managed-council.json, qualified-managed-council.json (intentional
+insufficient placement), and managed-council-history.json are provided.
+
+### Live validation, Home, 2026-12-08
+
+Qwen3-1.7B CPU plus Ternary-Bonsai 27B PrismML CUDA, context 4096,
+existing GGUF files. Automatic startup and teardown, no download.
+Initial benchmark completed all nine calls but the evaluator incorrectly
+included the external-role warning in exact-match; those legacy scores
+are not valid quality evidence. Corrected chair-only benchmark:
+three tasks, nine confirmed calls, 3/3 exact matches, case wall times
+4685/4691/2092 ms. A separate task-mode trial initially failed to
+confirm the chair response; after using a concise bounded chair prompt,
+a new run completed three confirmed calls and returned 644 characters
+in 14821 ms. Both successful runs recorded terminal evidence, exited
+owned processes and released the lease. No general quality claim,
+16K/32K or MoE-placement qualification, physical multi-host test or
+cloud inference. Actual automatic candidate selection was validated by
+synthetic dry-run; the W14 large-model pair refuses insufficient
+resident memory in the supplied example.
