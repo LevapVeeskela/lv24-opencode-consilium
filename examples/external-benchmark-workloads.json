@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "caseTimeoutMs": 30000,
+  "cases": [
+    {
+      "id": "code-array",
+      "task": "What is JavaScript [1,2,3].slice(1).length? Reply with only the integer.",
+      "expected": "2"
+    },
+    {
+      "id": "code-python",
+      "task": "What is Python len(set([1,1,2,3]))? Reply with only the integer.",
+      "expected": "3"
+    },
+    {
+      "id": "reason-arithmetic",
+      "task": "Compute 17 * 19. Reply with only the integer.",
+      "expected": "323"
+    },
+    {
+      "id": "reason-order",
+      "task": "A is before B; C is after B. Which of A, B, C is earliest? Reply with one letter.",
+      "expected": "A"
+    },
+    {
+      "id": "review-null",
+      "task": "Review the claim: JavaScript null === undefined is true. Reply with exactly correct or incorrect.",
+      "expected": "incorrect"
+    },
+    {
+      "id": "review-index",
+      "task": "Review the claim: the first item of a nonempty Python list has index 0. Reply with exactly correct or incorrect.",
+      "expected": "correct"
+    },
+    {
+      "id": "translation",
+      "task": "Translate the English word 'cat' into German, using only the singular noun, with standard capitalization.",
+      "expected": "Katze"
+    },
+    {
+      "id": "retrieval",
+      "task": "Use only this record: blue=17, green=42, orange=9. What is the value of green? Reply with only the integer.",
+      "expected": "42"
+    }
+  ]
+}

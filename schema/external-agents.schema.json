@@ -283,6 +283,31 @@
           }
         ]
       }
+    },
+    "apiBudget": {
+      "$ref": "api-budget.schema.json"
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "apiBudget"
+        ]
+      },
+      "then": {
+        "properties": {
+          "agents": {
+            "items": {
+              "properties": {
+                "transport": {
+                  "const": "api"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

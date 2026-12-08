@@ -1373,7 +1373,7 @@ when supplied. Latency is measured at the coordinator, not decoder throughput.
 No automatic retries or hidden fallback. Unconfirmed cleanup blocks
 subsequent queued batch calls; already in-flight calls cannot be retroactively
 stopped. Requests may still execute or incur charges after local cancellation.
-Cost remains unknown; monetary budget config is rejected.
+Cost remains unknown for unmetered routes; legacy monetary budget config is rejected. W10 adds a separate explicit API reservation ledger.
 
 Pricing manifests calculate costs from operator-supplied dated integer
 micro-USD per million input/output tokens. The result is rounded to
@@ -1395,7 +1395,7 @@ the validated manifest to the configured target CLI. No automatic daemon
 startup, multi-host replication, model eviction, arbitrary URL download,
 LoRA loading or destructive removal. Benchmarks report end-to-end tokens
 per second and sampled memory; TTFT/decoder throughput/peak memory are unknown
-for non-streaming API calls. The Ollama streaming smoke remains separate.
+for non-streaming API calls (W10 adds opt-in SSE TTFT). The Ollama streaming smoke remains separate.
 Local-compatible API routes in an external council use the existing external
 consent and per-run slots; they do not have a physical memory reservation.
 
@@ -1405,3 +1405,117 @@ https://platform.claude.com/docs/en/api/messages/create,
 https://ai.google.dev/api/generate-content,
 https://platform.openai.com/docs/api-reference/chat,
 https://opencode.ai/docs/zen.
+
+## W10: persistent API admission, streaming and mixed council planning
+
+### Cumulative API reservation and accounting
+
+Optional registry.apiBudget applies to an API-only registry, including
+standalone external dispatch, benchmarks, claim review and full-prompt
+roles. It requires a price card for every configured provider/model.
+Budgeted full-role councils cannot include an unmetered OpenCode route.
+Direct local Ollama/LM Studio routes may coexist with cloud API routes
+and their separate memory admission. Native CLIs/other registries are not
+covered by this budget. Do not treat this as an account-wide limit.
+
+See schema/api-budget.schema.json and the budget example. Set an existing
+private absolute ledgerDir, stable budgetId, maxMicrousd (one USD =
+1000000 micro-USD), maxRequests, maxReservedTokens, optional providerRequests,
+and explicit dated per-model price cards. Each card supplies an operator
+inputTokenCeiling and micro-USD per million input/output tokens. The
+request must fit the conservative UTF-8 prompt bytes plus framing margin;
+this is not a provider tokenizer or a mathematical token-count guarantee.
+Charge the entire declared input ceiling and configured max output tokens.
+Rates are operator-provided; cache/hidden reasoning, routing, tool fees,
+taxes and price changes may exceed estimates. Use provider-side billing
+limits for actual spend guarantees.
+
+Before any API dispatch, an exclusive file lease serializes admission
+across cooperating processes sharing the same directory and budget ID.
+Append a unique reservation and fsync it before network dispatch.
+Policy hash, strict bounded ledger validation, immutable IDs and
+integer micro-USD arithmetic prevent accidental reuse or oversubscription
+of that declared envelope. No automatic refunds, including failed,
+cancelled, missing-credential or ambiguous calls. No auto-reset or
+retention deletion. Changing the budget requires a deliberate new budget
+ID and review of prior usage; deleting the files invalidates protection.
+A busy/corrupt ledger denies admission. Operators must verify a crashed
+coordinator is inactive before touching stale leases. Keep the directory
+private; this is not a tamper-proof ledger or distributed consensus.
+
+Receipts retain token usage, TTFT and wall time where available. OpenRouter
+usage.cost is stored separately as reportedProviderUsd (not an inferred
+charge for other providers). Exclusive accounting records contain only
+request ID, counts and reported provider charge; missing receipts remain
+unknown. `model-manage -c ...` with an apiBudget manifest reads the
+reservation and partial accounting totals. --dry-run does not touch files.
+If reported input/output counts are missing or exceed the envelope, or
+reported OpenRouter charge exceeds its reservation, block future
+admission with a persistent stop marker. In-flight requests may finish;
+this cannot retroactively enforce provider bills. Review before resetting.
+
+### Quota and streaming telemetry
+
+Explicit providerQuota {"provider":"openrouter"} invokes the current-key
+read-only endpoint, returns numeric usage, limit and remaining credit
+fields and reset scope, without exposing key labels or raw responses.
+No management key or key mutation. Other providers may expose numeric
+request/token remaining and limit headers, plus Retry-After; capture
+those in receipts and catalog responses. Header limits are observations,
+not verified free-tier quotas. Absent fields are null/unknown. No
+automatic rate-limit retry. Cumulative local limits do not model vendor
+RPM/TPM windows or quotas shared with other applications.
+
+Set stream true on an API route to request SSE. Chat Completions,
+Anthropic Messages and Gemini GenerateContent streaming use distinct
+bounded accumulators, validate reported model identity, reject tool
+events, incomplete/error responses and oversized frames, and require
+the protocol-specific terminal state. Measured TTFT is time to first
+nonempty visible text delta, not hidden reasoning. Only a complete
+response is returned to the council. Local benchmark operations may
+also opt into stream true. Some provider/model versions do not support
+the selected protocol or usage reporting: fail closed rather than
+silently retrying non-streaming or switching models. End-to-end token
+rates are not decoder throughput. Peak memory remains unknown.
+
+External benchmark reports now include TTFT median/sample count, partial
+token subtotals and partial provider-reported USD subtotal/sample count.
+The bundled examples/external-benchmark-workloads.json contains eight
+small fixed-answer cases spanning programming, reasoning, review,
+translation and retrieval. These are smoke/regression cases, not a
+representative quality benchmark. Up to four agents fit the existing
+32-attempt envelope with this manifest. No generated code is executed.
+
+### Mixed council and model replication
+
+universalCouncil manifests require explicit allowCloud, API-only cloud
+registry with apiBudget, localResourcePolicy profiles, approved candidates,
+role skills, rank, expertCount, minLocal and minCloud. Bounded assignment
+selects distinct candidates, maximizing summed declared rank subject to
+mix and role constraints. It emits a single-round hybrid config, explicit
+export phases, serialized local inference and cloud API reservation.
+The config is not adopted automatically. No model selection beyond the
+approved set, no unmetered cloud fallback, no prediction of task quality.
+
+replication manifests accept up to eight distinct explicitly configured
+RDC destinations with same provider/model/action (pull or load), desired
+replica count and bounded overall deadline. Dry-run validates all
+destinations without network. On execution, sequentially invoke the
+existing device lifecycle admission, count verified completion or
+idempotent already-installed/loaded results, and stop after desired count
+or uncertain cleanup. Unconfirmed coordinator leases remain retained.
+No rollback, destructive eviction, transfer of credentials, automatic
+model installation on unknown devices or weight-digest attestation;
+load residency may expire. Results are point-in-time confirmations.
+
+Acceptance boundary: synthetic HTTP/SSE, cross-process budget contention,
+accounting, mixed configuration and explicit RDC replication tests.
+Actual cloud usage/credits require configured API credentials and live
+provider validation. Physical multi-host replication and live local
+model performance require accessible runtimes on the relevant devices.
+
+API references:
+https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events
+https://platform.claude.com/docs/en/build-with-claude/streaming
+https://ai.google.dev/api/generate-content
+https://openrouter.ai/docs/api/api-reference/api-keys/get-current-key

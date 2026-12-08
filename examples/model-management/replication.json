@@ -1,0 +1,67 @@
+{
+  "replication": {
+    "coordinatorLeaseDir": "/absolute/coordinator/leases",
+    "inventory": {
+      "gateway": {
+        "executable": "/absolute/path/to/trusted-rdc-gateway",
+        "args": []
+      },
+      "targets": [
+        {
+          "deviceId": "device-a",
+          "nodePath": "/usr/bin/node",
+          "cliPath": "/opt/consilium/dist/interfaces/cli/main.js"
+        },
+        {
+          "deviceId": "device-b",
+          "nodePath": "/usr/bin/node",
+          "cliPath": "/opt/consilium/dist/interfaces/cli/main.js"
+        }
+      ]
+    },
+    "operations": [
+      {
+        "deviceId": "device-a",
+        "model": "ollama/lfm2:latest",
+        "action": "pull",
+        "port": 11434,
+        "timeoutMs": 90000,
+        "leaseDir": "/absolute/private/device-leases",
+        "allowMutation": true,
+        "allowDownload": true,
+        "keepAliveSeconds": 0,
+        "gpuIndex": 0,
+        "need": {
+          "vramMiB": 0,
+          "ramMiB": 0
+        },
+        "reserve": {
+          "vramMiB": 0,
+          "ramMiB": 0
+        }
+      },
+      {
+        "deviceId": "device-b",
+        "model": "ollama/lfm2:latest",
+        "action": "pull",
+        "port": 11434,
+        "timeoutMs": 90000,
+        "leaseDir": "/absolute/private/device-leases",
+        "allowMutation": true,
+        "allowDownload": true,
+        "keepAliveSeconds": 0,
+        "gpuIndex": 0,
+        "need": {
+          "vramMiB": 0,
+          "ramMiB": 0
+        },
+        "reserve": {
+          "vramMiB": 0,
+          "ramMiB": 0
+        }
+      }
+    ],
+    "desiredReplicas": 2,
+    "deadlineMs": 240000
+  }
+}

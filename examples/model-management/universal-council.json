@@ -1,0 +1,98 @@
+{
+  "universalCouncil": {
+    "allowCloud": true,
+    "registry": {
+      "schemaVersion": 1,
+      "allowExport": true,
+      "agents": [
+        {
+          "id": "cloud-chair",
+          "kind": "custom",
+          "transport": "api",
+          "api": {
+            "provider": "openrouter",
+            "model": "publisher/model-id",
+            "maxOutputTokens": 2048,
+            "stream": true
+          }
+        }
+      ],
+      "apiBudget": {
+        "ledgerDir": "/absolute/private/api-budget",
+        "budgetId": "example-w10",
+        "maxMicrousd": 100000,
+        "maxRequests": 8,
+        "maxReservedTokens": 300000,
+        "cards": [
+          {
+            "provider": "openrouter",
+            "model": "publisher/model-id",
+            "inputTokenCeiling": 32768,
+            "inputMicrousdPerMillion": 1000000,
+            "outputMicrousdPerMillion": 2000000,
+            "priceAsOf": "2026-12-01"
+          }
+        ],
+        "providerRequests": [
+          {
+            "provider": "openrouter",
+            "maxRequests": 8
+          }
+        ]
+      }
+    },
+    "roles": [
+      "coding",
+      "review"
+    ],
+    "expertCount": 2,
+    "minLocal": 2,
+    "minCloud": 1,
+    "localResourcePolicy": {
+      "gpuIndex": 0,
+      "budget": {
+        "ramMiB": 24000,
+        "vramMiB": 10000
+      },
+      "reserve": {
+        "ramMiB": 4096,
+        "vramMiB": 1024
+      },
+      "models": [
+        {
+          "model": "ollama/example-coder:latest",
+          "ramMiB": 8000,
+          "vramMiB": 6000
+        },
+        {
+          "model": "lmstudio/example-review",
+          "ramMiB": 8000,
+          "vramMiB": 6000
+        }
+      ]
+    },
+    "candidates": [
+      {
+        "model": "external/cloud-chair",
+        "roles": [
+          "chair"
+        ],
+        "rank": 90
+      },
+      {
+        "model": "ollama/example-coder:latest",
+        "roles": [
+          "coding"
+        ],
+        "rank": 80
+      },
+      {
+        "model": "lmstudio/example-review",
+        "roles": [
+          "review"
+        ],
+        "rank": 75
+      }
+    ]
+  }
+}

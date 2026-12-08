@@ -443,6 +443,248 @@
           }
         }
       }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "apiBudget": {
+          "$ref": "api-budget.schema.json"
+        }
+      },
+      "required": [
+        "apiBudget"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "providerQuota": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "provider": {
+              "const": "openrouter"
+            }
+          },
+          "required": [
+            "provider"
+          ]
+        }
+      },
+      "required": [
+        "providerQuota"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "replication": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "inventory": {
+              "$ref": "cluster-resources.schema.json#/definitions/inventory"
+            },
+            "coordinatorLeaseDir": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "operations": {
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "$ref": "#/definitions/operation"
+                  },
+                  {
+                    "$ref": "provider-route.schema.json#/definitions/localOperation"
+                  }
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "desiredReplicas": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            }
+          },
+          "required": [
+            "inventory",
+            "coordinatorLeaseDir",
+            "operations",
+            "desiredReplicas",
+            "deadlineMs"
+          ]
+        }
+      },
+      "required": [
+        "replication"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "universalCouncil": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "registry": {
+              "$ref": "external-agents.schema.json"
+            },
+            "localResourcePolicy": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "gpuIndex",
+                "budget",
+                "reserve",
+                "models"
+              ],
+              "properties": {
+                "gpuIndex": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 63
+                },
+                "budget": {
+                  "$ref": "#/definitions/localMemoryEnvelope"
+                },
+                "reserve": {
+                  "$ref": "#/definitions/localMemoryEnvelope"
+                },
+                "models": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 200,
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "model",
+                      "vramMiB",
+                      "ramMiB"
+                    ],
+                    "properties": {
+                      "model": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "vramMiB": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 1048576
+                      },
+                      "ramMiB": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1048576
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "candidates": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                    },
+                    "minItems": 1,
+                    "maxItems": 9
+                  },
+                  "rank": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                },
+                "required": [
+                  "model",
+                  "roles",
+                  "rank"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 32
+            },
+            "roles": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "minItems": 1,
+              "maxItems": 8
+            },
+            "expertCount": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 8
+            },
+            "minLocal": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "minCloud": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9
+            },
+            "allowCloud": {
+              "const": true
+            },
+            "ollamaPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            },
+            "lmstudioPort": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          },
+          "required": [
+            "registry",
+            "localResourcePolicy",
+            "candidates",
+            "roles",
+            "expertCount",
+            "minLocal",
+            "minCloud",
+            "allowCloud"
+          ]
+        }
+      },
+      "required": [
+        "universalCouncil"
+      ]
     }
   ],
   "definitions": {

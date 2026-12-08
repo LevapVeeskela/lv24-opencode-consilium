@@ -6,6 +6,9 @@ import {createRelayStdioTransport,createRdcStdioTransport,type RdcTransport} fro
 import {invokeNativeAgent,probeNativeAgent} from '../infrastructure/external-native.js';
 import {invokeRdcAgent} from '../infrastructure/external-rdc.js';
 import {invokeProviderPacket,inspectProvider,type ProviderTransport} from '../infrastructure/provider-api.js';
+import {reserveApiRequest,blockApiBudget,type ApiAdmission} from '../infrastructure/api-budget-ledger.js';
+import {recordApiAccounting} from '../infrastructure/api-accounting.js';
+import type {ProviderQuota,ProviderUsageReceipt} from '../domain/models/provider-telemetry.js';
 import {requestRelayReview,type RelayTransport} from './relay-review.js';
 import {redactSecrets,stripControlSequences} from '../shared/redact.js';
 export interface ExternalDispatchOptions {agentId:string;task:string;timeoutMs:number;localOnly?:boolean;signal?:AbortSignal}
@@ -33,19 +36,28 @@ export function prepareExternalDispatch(value:unknown,options:ExternalDispatchOp
 }
 export async function dispatchExternalAgent(value:ExternalRegistry,options:ExternalDispatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport;provider?:ProviderTransport}={}){
   const {agent,packet,body}=prepareExternalDispatch(value,options);
+  const budget=parseExternalRegistry(value).apiBudget;
   const started=performance.now();
   const base={schemaVersion:1,agentId:agent.id,kind:agent.kind,transport:agent.transport,requestId:packet.requestId,packetId:packet.packetId,advisory:true as const,identity:agent.transport==='native'||agent.transport==='rdc'||agent.transport==='api'?'execution-bound-not-model-authenticated' as const:'correlated-not-authenticated' as const};
   const signal=options.signal??new AbortController().signal;
   let relayReceipt:ExternalRelayReceipt|undefined;
   let remoteRunId:string|undefined;
-  const receipt=(status:ExternalDispatchStatus,cleanup:ExternalCleanup,extra:{text?:string;providerUsage?:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null};httpStatus?:number;retryAfterSeconds?:number}={})=>({...base,status,cleanup,durationMs:Math.round(performance.now()-started),...(relayReceipt?{relay:relayReceipt}:{}),...(remoteRunId?{remoteRunId}:{}),...extra});
+  let apiAdmission:ApiAdmission|undefined;
+  const receipt=(status:ExternalDispatchStatus,cleanup:ExternalCleanup,extra:{text?:string;providerUsage?:ProviderUsageReceipt;httpStatus?:number;retryAfterSeconds?:number;quota?:ProviderQuota}={})=>({...base,status,cleanup,...(apiAdmission?{apiAdmission}:{}),durationMs:Math.round(performance.now()-started),...(relayReceipt?{relay:relayReceipt}:{}),...(remoteRunId?{remoteRunId}:{}),...extra});
   if(signal.aborted)return receipt('cancelled','not-started');
   let raw:string|undefined,cleanup:ExternalCleanup;
-  let providerUsage:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null}|undefined;
+  let providerUsage:ProviderUsageReceipt|undefined;
+  let quota:ProviderQuota|undefined;
   if(agent.transport==='api'){
+    if(budget){
+      try{apiAdmission=reserveApiRequest(budget,agent.api!,packet.requestId,Buffer.byteLength(packet.task)+256);}catch{return receipt('failed','not-started');}
+      if(!apiAdmission.admitted)return receipt('failed','not-started');
+    }
     const result=await invokeProviderPacket(agent.api!,packet,signal,options.timeoutMs,dependencies.provider);
-    cleanup=result.cleanup;providerUsage=result.providerUsage;
-    if(result.status!=='completed')return receipt(result.status,cleanup,{httpStatus:result.httpStatus,retryAfterSeconds:result.retryAfterSeconds});
+    cleanup=result.cleanup;providerUsage=result.providerUsage;quota=result.quota;
+    if(budget&&apiAdmission?.admitted&&providerUsage){try{providerUsage={...providerUsage,accountingRecorded:recordApiAccounting(budget,packet.requestId,providerUsage)};}catch{providerUsage={...providerUsage,accountingRecorded:false};}}
+    if(apiAdmission?.admitted&&providerUsage&&(providerUsage.inputTokens===null||providerUsage.outputTokens===null||providerUsage.inputTokens>apiAdmission.inputTokenCeiling||providerUsage.outputTokens>apiAdmission.outputTokenCeiling||(providerUsage.reportedProviderUsd!==undefined&&providerUsage.reportedProviderUsd*1e6>apiAdmission.reservedMicrousd))){blockApiBudget(budget!);return receipt('failed','unconfirmed',{providerUsage,quota});}
+    if(result.status!=='completed')return receipt(result.status,cleanup,{httpStatus:result.httpStatus,retryAfterSeconds:result.retryAfterSeconds,quota});
     raw=result.raw;
   }else if(agent.transport==='stdio'||agent.transport==='native'){
     const result=await (agent.transport==='native'?invokeNativeAgent:invokeExternalStdio)(agent,packet,signal,options.timeoutMs);
@@ -66,11 +78,11 @@ export async function dispatchExternalAgent(value:ExternalRegistry,options:Exter
       raw=relay.review;
     }catch{return receipt(signal.aborted?'cancelled':performance.now()-started>=options.timeoutMs?'timeout':'failed','unconfirmed');}
   }
-  if(signal.aborted)return receipt('cancelled',cleanup);
+  if(signal.aborted)return receipt('cancelled',cleanup,{...(providerUsage?{providerUsage}:{}),...(quota?{quota}:{})});
   if(raw===undefined)return receipt('invalid-result',cleanup);
   try{
     const result=parseExternalResult(raw,packet);
-    return receipt(result.status,cleanup,{text:result.text,...(providerUsage?{providerUsage}:{})});
+    return receipt(result.status,cleanup,{text:result.text,...(providerUsage?{providerUsage}:{}),...(quota?{quota}:{})});
   }catch{return receipt('invalid-result',cleanup);}
 }
 

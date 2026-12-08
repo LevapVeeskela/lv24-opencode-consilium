@@ -1,0 +1,25 @@
+{
+  "apiBudget": {
+    "ledgerDir": "/absolute/private/api-budget",
+    "budgetId": "example-w10",
+    "maxMicrousd": 100000,
+    "maxRequests": 8,
+    "maxReservedTokens": 300000,
+    "cards": [
+      {
+        "provider": "openrouter",
+        "model": "publisher/model-id",
+        "inputTokenCeiling": 32768,
+        "inputMicrousdPerMillion": 1000000,
+        "outputMicrousdPerMillion": 2000000,
+        "priceAsOf": "2026-12-01"
+      }
+    ],
+    "providerRequests": [
+      {
+        "provider": "openrouter",
+        "maxRequests": 8
+      }
+    ]
+  }
+}

@@ -21,7 +21,9 @@ export interface ExternalRoleReceipt {
   durationMs:number;requestId?:string;packetId?:string;remoteRunId?:string;
   identity:string;advisory:true;historyRecorded?:boolean;
   leaseStatus?:'released'|'retained'|'release-unconfirmed';
-  providerUsage?:{reportedModel:string;inputTokens:number|null;outputTokens:number|null;reportedCost:null};
+  providerUsage?:import('../models/provider-telemetry.js').ProviderUsageReceipt;
+  apiAdmission?:import('../../infrastructure/api-budget-ledger.js').ApiAdmission;
+  quota?:import('../models/provider-telemetry.js').ProviderQuota;
 }
 export const isExternalModel=(v:unknown):v is string=>typeof v==='string'&&/^external\/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v);
 const integer=(v:unknown,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=max;
@@ -73,6 +75,7 @@ export function assertExternalRoleConfig(config:ConsiliumConfig):ExternalRolePol
   }
   const p=parseExternalRolePolicy(config.externalRolePolicy);
   if(config.runtime!=='hybrid'||config.hybridAllowCloud!==true||config.localOnly===true||config.readOnly!==true||!routes.length||config.externalReviewPolicy!==undefined)throw new Error('externalRolePolicy requires hybrid, readOnly, explicit cloud consent, and no separate externalReviewPolicy');
+  if(p.registry.apiBudget&&config.hybridRoutes?.some(r=>r.runtime==='opencode'))throw new Error('Budgeted API council cannot include unmetered OpenCode routes');
   for(const r of routes)if(!isExternalModel(r.model)||!p.roles.some(x=>x.agentId===r.model.slice(9)))throw new Error('External route lacks explicit authorization');
   for(const g of p.adaptiveRoutes??[])for(const id of [g.primary,...g.candidates])if(!routes.some(r=>r.model==='external/'+id))throw new Error('Adaptive external routes must all be explicitly mapped');
   if(config.fallbackModels?.some(isExternalModel))throw new Error('External routes cannot be fallback models');

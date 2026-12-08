@@ -15,8 +15,9 @@ export interface LocalProviderOperation extends ProviderRoute {
 const integer=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
 const label=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(x)&&!x.includes('..');
 export function parseLocalProviderOperation(v:unknown):LocalProviderOperation{
-  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
-  const route=parseProviderRoute({provider:v.provider,model:v.model,port:v.port,maxOutputTokens:v.maxOutputTokens});
+  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength','stream'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
+  const route=parseProviderRoute({provider:v.provider,model:v.model,port:v.port,maxOutputTokens:v.maxOutputTokens,...(v.stream===undefined?{}:{stream:v.stream})});
+  if(v.stream!==undefined&&v.action!=='benchmark')throw new Error('Streaming only applies to benchmark');
   if(v.action==='pull'?(v.provider!=='lmstudio'||v.allowDownload!==true):v.allowDownload!==undefined)throw new Error('Only explicit LM Studio catalog download supported');
   if(['vllm','local-compatible'].includes(route.provider)&&v.action!=='benchmark')throw new Error('Provider has no supported weight lifecycle API');
   if(v.instanceId!==undefined&&(v.provider!=='lmstudio'||v.action!=='unload'||!label(v.instanceId)))throw new Error('Invalid explicit instance');
@@ -57,9 +58,9 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
   const started=performance.now(),remaining=()=>Math.floor(op.timeoutMs-(performance.now()-started));
   const result:Record<string,unknown>={...base,status:'unconfirmed',execution:false};
   let release=true;
-  const call=async(path:string,body?:unknown)=>{
+  const call=async(path:string,body?:unknown,streamRoute?:ProviderRoute)=>{
     const ms=remaining();if(ms<1||options.signal?.aborted)throw new Error('Deadline');
-    const r=await transport({provider:op.provider,port:op.port,path,...(body===undefined?{}:{body})},ms,options.signal);
+    const r=await transport({provider:op.provider,port:op.port,path,...(body===undefined?{}:{body}),...(streamRoute?{streamRoute}:{})},ms,options.signal);
     if(r.status!==200||!isRecord(r.value)||r.value.error!==undefined)throw new Error('Invalid provider receipt');
     return r;
   };
@@ -84,12 +85,12 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
     if(options.signal?.aborted||remaining()<1){result.status='cancelled';return result;}
     if(op.action==='benchmark'){
       release=false;result.execution=true;
-      const route={provider:op.provider,model:op.model,port:op.port,maxOutputTokens:op.maxOutputTokens};
+      const route={provider:op.provider,model:op.model,port:op.port,maxOutputTokens:op.maxOutputTokens,...(op.stream?{stream:true}:{})};
       const request=buildProviderInference(route,'Answer with exactly one word: what is 2 + 2 in English?');
-      const r=await call(request.path,request.body),answer=parseProviderInference(route,r.value);
+      const r=await call(request.path,request.body,request.streamRoute),answer=parseProviderInference(route,r.value);
       release=true;
       const after=await sampleResourceFree(needGpu?op.gpuIndex:undefined);
-      result.status='completed';result.metrics={...answer,text:undefined,exactMatch:answer.text.toLowerCase()==='four',wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:null,peakMemory:null,freeBefore:before,freeAfter:after};
+      result.status='completed';result.metrics={...answer,text:undefined,exactMatch:answer.text.toLowerCase()==='four',wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:r.ttftMs??null,peakMemory:null,freeBefore:before,freeAfter:after};
       return result;
     }
     if(op.action==='pull'){

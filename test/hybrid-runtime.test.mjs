@@ -541,3 +541,22 @@ test('direct API transport participates in hybrid roles without CLI subprocess o
   assert.equal(r.metadata.costTelemetry,'missing');
   assert.equal(r.usage.cost,undefined);
 });
+
+test('budgeted direct API council refuses chair after cumulative budget is exhausted without calling server',async t=>{
+  const {f,config}=await setup(t);
+  const api=await endpoint(t,(_req,res,body)=>json(res,{model:body.model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'API synthetic review'}}],usage:{prompt_tokens:11,completion_tokens:3}}));
+  const a={id:'api-review',kind:'custom',transport:'api',api:{provider:'local-compatible',model:'test-model',maxOutputTokens:128,port:api.port}};
+  roleConfig(config,[a],[{agentId:a.id,phases:['expert','chair']}]);
+  config.experts=[{name:'build',model:'external/api-review'}];
+  config.chair.model='external/api-review';
+  config.hybridRoutes=[{model:'external/api-review',runtime:'external-agent'}];
+  const dir=join(f.dir,'budget');mkdirSync(dir);
+  config.externalRolePolicy.registry.apiBudget={ledgerDir:dir,budgetId:'council',maxMicrousd:0,maxRequests:1,maxReservedTokens:100000,cards:[{provider:'local-compatible',model:'test-model',inputTokenCeiling:32768,inputMicrousdPerMillion:0,outputMicrousdPerMillion:0,priceAsOf:'2026-12-01'}]};
+  const r=await new Consilium(config).run('synthetic task');
+  assert.equal(api.calls.length,1);
+  assert.equal(r.success,false);
+  const attempts=r.metadata.modelAttempts.filter(a=>a.runtime==='external-agent');
+  assert.equal(attempts[0].externalReceipt.apiAdmission.admitted,true);
+  assert.equal(attempts[1].errorCode,'COST_LIMIT');
+  assert.equal(attempts[1].externalReceipt.apiAdmission.reason,'budget-or-quota-exhausted');
+});

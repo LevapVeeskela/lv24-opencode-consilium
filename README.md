@@ -134,6 +134,7 @@ plugin, slash command and Action: [docs/mcp.md](docs/mcp.md). Library API:
 - **External agent dispatcher:** explicit trusted registry, bounded advisory review
   packets over stdio, native CLI, Agent Bus or LV24-RDC; includes bounded parallel
   dispatch and a one-shot relay worker. See [dispatcher contract](docs/runtime-adapters.md#w6-native-cli-rdc-executor-one-shot-relay-worker-and-parallel-batch).
+- **Metered API orchestration:** persistent conservative request/cost/token reservations, streaming TTFT, provider quota evidence, mixed local/cloud council planning and bounded multi-device replication. See [W10](docs/runtime-adapters.md#w10-persistent-api-admission-streaming-and-mixed-council-planning).
 - **Universal provider manager:** direct cloud and loopback API transports, catalogs, token receipts and explicit price cards; LM Studio and llama.cpp lifecycle support. See [W9](docs/runtime-adapters.md#w9-universal-provider-manager-and-direct-api-roles).
 - **Model management:** explicit Ollama lifecycle and remote deployment, bounded public GGUF discovery, memory/context planning, local council assignment and inference smoke metrics. See [W8](docs/runtime-adapters.md#w8-explicit-model-management).
 - **Cluster inventory and resource-aware planning:** explicit RDC targets, conservative device leases and RAM/VRAM admission, workload and benchmark-aware recommendations, restricted local hybrid replay. See [W7](docs/runtime-adapters.md#w7-cluster-inventory-device-leases-and-resource-aware-planning).

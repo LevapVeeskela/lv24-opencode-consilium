@@ -1,0 +1,108 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdtempSync,rmSync,readFileSync,appendFileSync,readdirSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {randomUUID} from 'node:crypto';
+import {spawn} from 'node:child_process';
+import {reserveApiRequest,readApiBudget,parseExternalRegistry,dispatchExternalAgent,createProviderStream,buildProviderInference,readProviderQuota,parseProviderInference,buildUniversalCouncil,replicateModel,planReplicaDeployment} from '../dist/index.js';
+import {mergeWithDefaults} from '../dist/config.js';
+import {assertTextRuntimeConfig} from '../dist/infrastructure/runtime.js';
+function temp(t){const d=mkdtempSync(join(tmpdir(),'consilium-w10-'));t.after(()=>rmSync(d,{recursive:true,force:true,maxRetries:5,retryDelay:100}));return d;}
+const route={provider:'openrouter',model:'test/model',maxOutputTokens:32};
+const card={provider:route.provider,model:route.model,inputTokenCeiling:1024,inputMicrousdPerMillion:1000000,outputMicrousdPerMillion:2000000,priceAsOf:'2026-12-01'};
+const budget=dir=>({ledgerDir:dir,budgetId:'test',maxMicrousd:100000,maxRequests:4,maxReservedTokens:10000,cards:[card],providerRequests:[{provider:route.provider,maxRequests:2}]});
+const registry=p=>({schemaVersion:1,allowExport:true,agents:[{id:'cloud',kind:'custom',transport:'api',api:route}],apiBudget:p});
+const answer=(model=route.model,usage={prompt_tokens:7,completion_tokens:2,cost:.000008})=>({model,choices:[{finish_reason:'stop',message:{role:'assistant',content:'four'}}],usage});
+test('persistent budget reserves integer costs and token envelope, denies duplicate, provider exhaustion, and policy mutation',t=>{
+  const dir=temp(t),p=budget(dir),id=randomUUID();
+  assert.equal(reserveApiRequest(p,route,id,100).reservedMicrousd,1088);
+  assert.equal(reserveApiRequest(p,route,id,100).reason,'duplicate-request');
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).admitted,true);
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).reason,'budget-or-quota-exhausted');
+  const r=readApiBudget(p);assert.equal(r.requests,2);assert.equal(r.reservedMicrousd,'2176');assert.equal(r.accounting.missingReceipts,2);
+  assert.throws(()=>readApiBudget({...p,maxRequests:5}),/policy or ledger mismatch/);
+  assert.equal(reserveApiRequest(p,route,randomUUID(),2000).reason,'missing-card-or-input-envelope');
+  assert.throws(()=>parseExternalRegistry({...registry(p),agents:[...registry(p).agents,{id:'native',kind:'custom',transport:'stdio',executable:process.execPath,args:[]}]}),/API-only/);
+  appendFileSync(join(dir,'api-budget-test.jsonl'),'incomplete');
+  assert.throws(()=>reserveApiRequest(p,route,randomUUID(),100),/Incomplete ledger/);
+});
+test('budget shares durable reservation across coordinator processes',async t=>{
+  const dir=temp(t),p={...budget(dir),maxRequests:1},url=new URL('../dist/index.js',import.meta.url).href;
+  const code='import {reserveApiRequest} from '+JSON.stringify(url)+';import {randomUUID} from "node:crypto";console.log(JSON.stringify(reserveApiRequest('+JSON.stringify(p)+','+JSON.stringify(route)+',randomUUID(),100)))';
+  const launch=()=>new Promise((resolve,reject)=>{const c=spawn(process.execPath,['--input-type=module','-e',code]);let s='';c.stdout.on('data',d=>s+=d);c.once('error',reject);c.once('close',code=>code===0?resolve(JSON.parse(s)):reject(Error('child failed')));});
+  const results=await Promise.all([launch(),launch()]);assert.equal(results.filter(x=>x.admitted).length,1);assert.equal(readApiBudget(p).requests,1);
+});
+test('budgeted API dispatch reports actual OpenRouter receipt, retains full reserve on failure and blocks usage overrun',async t=>{
+  const p={...budget(temp(t)),providerRequests:[{provider:route.provider,maxRequests:4}]},r=registry(p);let calls=0;
+  const invoke=async value=>dispatchExternalAgent(r,{agentId:'cloud',task:'synthetic',timeoutMs:1000},{provider:async()=>{calls++;return {status:200,value,wallMs:100};}});
+  const ok=await invoke(answer());assert.equal(ok.status,'completed');assert.equal(ok.apiAdmission.admitted,true);assert.equal(ok.providerUsage.reportedProviderUsd,.000008);assert.equal(ok.providerUsage.accountingRecorded,true);
+  const bad=await invoke(answer(route.model,{prompt_tokens:7,completion_tokens:33,cost:.001}));assert.equal(bad.status,'failed');assert.equal(bad.cleanup,'unconfirmed');assert.equal(readApiBudget(p).blocked,true);
+  const denied=await invoke(answer());assert.equal(denied.apiAdmission.reason,'budget-blocked');assert.equal(calls,2);
+  const ledger=readApiBudget(p);assert.equal(ledger.requests,2);assert.equal(ledger.accounting.costSamples,2);assert.ok(Math.abs(ledger.accounting.reportedProviderUsdSubtotal-.001008)<1e-10);
+  assert.ok(!readFileSync(join(p.ledgerDir,'api-budget-test.jsonl'),'utf8').includes('synthetic'));
+});
+test('unconfirmed API request consumes reservation and no subsequent request bypasses exhausted envelope',async t=>{
+  const p={...budget(temp(t)),maxRequests:1},r=registry(p);let calls=0;
+  const options={agentId:'cloud',task:'synthetic',timeoutMs:1000};
+  const failed=await dispatchExternalAgent(r,options,{provider:async()=>{calls++;throw Error('timeout');}});
+  assert.equal(failed.status,'timeout');assert.equal(failed.apiAdmission.admitted,true);
+  const denied=await dispatchExternalAgent(r,options,{provider:async()=>{calls++;return {status:200,value:answer(),wallMs:1};}});
+  assert.equal(denied.cleanup,'not-started');assert.equal(denied.apiAdmission.reason,'budget-or-quota-exhausted');assert.equal(calls,1);
+});
+const sse=x=>'data: '+(typeof x==='string'?x:JSON.stringify(x))+'\n\n';
+test('SSE parsers require terminal event, reject mismatched identity and reconstruct three protocols',()=>{
+  const chat={...route,stream:true};
+  const events=[{model:chat.model,choices:[{index:0,delta:{role:'assistant',content:'fo'},finish_reason:null}]},{model:chat.model,choices:[{index:0,delta:{content:'ur'},finish_reason:'stop'}]},{model:chat.model,choices:[],usage:{prompt_tokens:7,completion_tokens:2,cost:0}},'[DONE]'];
+  const stream=createProviderStream(chat);const bytes=Buffer.from(events.map(sse).join(''));for(let i=0;i<bytes.length;i+=7)stream.push(bytes.subarray(i,i+7));
+  const result=stream.end();assert.equal(parseProviderInference(chat,result.value).text,'four');assert.ok(result.ttftMs>=0);
+  const incomplete=createProviderStream(chat);incomplete.push(Buffer.from(events.slice(0,-1).map(sse).join('')));assert.throws(()=>incomplete.end(),/Missing terminal/);
+  const wrong=createProviderStream(chat);assert.throws(()=>wrong.push(Buffer.from(sse({...events[0],model:'bad'}))),/mismatch/);
+  const claude={provider:'anthropic',model:'test',maxOutputTokens:32,stream:true};
+  const native=[{type:'message_start',message:{role:'assistant',model:'test',content:[],usage:{input_tokens:7,cache_read_input_tokens:10}}},{type:'content_block_start',index:0,content_block:{type:'text',text:''}},{type:'content_block_delta',index:0,delta:{type:'text_delta',text:'four'}},{type:'content_block_stop',index:0},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:2}},{type:'message_stop'}];
+  const a=createProviderStream(claude);a.push(Buffer.from(native.map(sse).join('')));assert.equal(parseProviderInference(claude,a.end().value).inputTokens,17);
+  const gem={provider:'gemini',model:'test',maxOutputTokens:32,stream:true};
+  assert.match(buildProviderInference(gem,'synthetic').path,/streamGenerateContent\?alt=sse$/);
+  const g=createProviderStream(gem);g.push(Buffer.from(sse({modelVersion:'test',candidates:[{index:0,content:{parts:[{text:'four'}]},finishReason:'STOP'}],usageMetadata:{promptTokenCount:7,candidatesTokenCount:2,thoughtsTokenCount:3}})));assert.equal(parseProviderInference(gem,g.end().value).outputTokens,5);
+});
+test('loopback streaming HTTP yields TTFT and rate headers without returning raw headers',async t=>{
+  const server=createServer(async(req,res)=>{let raw='';for await(const c of req)raw+=c;const body=JSON.parse(raw);
+    assert.equal(body.stream,true);
+    res.writeHead(200,{'content-type':'text/event-stream','x-ratelimit-remaining-requests':'8','x-ratelimit-remaining-tokens':'200','x-secret':'not-returned'});
+    res.write(sse({model:body.model,choices:[{index:0,delta:{role:'assistant',content:'four'},finish_reason:null}]}));
+    await new Promise(resolve=>setTimeout(resolve,20));
+    res.end(sse({model:body.model,choices:[{index:0,delta:{},finish_reason:'stop'}]})+sse({model:body.model,choices:[],usage:{prompt_tokens:7,completion_tokens:2}})+sse('[DONE]'));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+  const api={provider:'local-compatible',model:'test',maxOutputTokens:32,port:server.address().port,stream:true};
+  const r=await dispatchExternalAgent({schemaVersion:1,allowExport:true,agents:[{id:'local',kind:'custom',transport:'api',api}]},{agentId:'local',task:'synthetic',timeoutMs:2000});
+  assert.equal(r.status,'completed');assert.ok(r.providerUsage.ttftMs>=0);assert.ok(r.providerUsage.wallMs>=r.providerUsage.ttftMs);assert.equal(r.providerUsage.quota.remainingRequests,8);assert.equal(r.providerUsage.quota.remainingTokens,200);
+  assert.ok(!JSON.stringify(r).includes('not-returned'));assert.equal(readProviderQuota({'x-ratelimit-remaining-requests':'invalid'}),undefined);
+});
+test('universal council finds mixed distinct assignment with local admission and explicit budget',t=>{
+  const p=budget(temp(t)),r=registry(p);
+  const manifest={allowCloud:true,registry:r,localResourcePolicy:{gpuIndex:0,budget:{ramMiB:8000,vramMiB:4000},reserve:{ramMiB:1000,vramMiB:1000},models:[{model:'ollama/a:latest',ramMiB:2000,vramMiB:1000},{model:'lmstudio/b',ramMiB:2000,vramMiB:1000}]},roles:['coding','review'],expertCount:2,minLocal:2,minCloud:1,candidates:[{model:'external/cloud',roles:['chair','coding'],rank:100},{model:'ollama/a:latest',roles:['coding'],rank:80},{model:'lmstudio/b',roles:['review'],rank:90}]};
+  const result=buildUniversalCouncil(manifest);assert.equal(result.status,'planned');assert.equal(result.localCount,2);assert.equal(result.cloudCount,1);assert.equal(result.config.chair.model,'external/cloud');
+  assertTextRuntimeConfig(mergeWithDefaults(result.config));
+  assert.equal(buildUniversalCouncil({...manifest,candidates:manifest.candidates.slice(0,2)}).status,'insufficient');
+  assert.throws(()=>buildUniversalCouncil({...manifest,registry:{...r,allowExport:false}}),/approved cloud/);
+});
+test('replication reaches desired count, skips extras and stops after ambiguous remote mutation',async t=>{
+  const dir=temp(t),ids=['d1','d2','d3'];
+  const manifest={coordinatorLeaseDir:dir,inventory:{gateway:{executable:process.execPath,args:[]},targets:ids.map(deviceId=>({deviceId,nodePath:'C:\\node.exe',cliPath:'C:\\consilium\\main.js'}))},desiredReplicas:2,deadlineMs:60000,operations:ids.map(deviceId=>({deviceId,model:'ollama/test:latest',action:'pull',port:11434,timeoutMs:10000,leaseDir:'C:\\leases',allowMutation:true,allowDownload:true,keepAliveSeconds:0,gpuIndex:0,need:{vramMiB:0,ramMiB:0},reserve:{vramMiB:0,ramMiB:0}}))};
+  const calls=[];
+  const gateway=async(tool,args)=>{if(tool==='list_devices')return {devices:ids.map(deviceId=>({deviceId,online:true}))};calls.push(args.deviceId);return {exitCode:0,timedOut:false,truncated:false,stdout:JSON.stringify({schemaVersion:1,action:'pull',model:'ollama/test:latest',status:'completed',execution:true,leaseStatus:'released'})};};
+  assert.equal((await replicateModel(manifest,{dryRun:true},gateway)).execution,false);assert.equal(calls.length,0);
+  const done=await replicateModel(manifest,{},gateway);assert.equal(done.confirmedReplicas,2);assert.deepEqual(calls,['d1','d2']);assert.equal(done.results[2].reason,'desired-count-reached');
+  const failed=await replicateModel(manifest,{},async(tool,args)=>tool==='list_devices'?gateway(tool,args):{timedOut:true});assert.equal(failed.status,'unconfirmed');assert.ok(failed.results.slice(1).every(r=>r.reason==='uncertain-cleanup'));
+  assert.throws(()=>planReplicaDeployment({...manifest,operations:[manifest.operations[0],manifest.operations[0]]}),/unique destinations/);
+});
+
+test('OpenRouter quota reads only current-key accounting fields, not key metadata',async()=>{
+  const {inspectProviderQuota}=await import('../dist/index.js');let calls=0;
+  const transport=async(spec)=>{calls++;assert.deepEqual(spec,{provider:'openrouter',path:'/api/v1/key'});return {status:200,wallMs:10,value:{data:{label:'private-key-label',limit:1,limit_remaining:.75,usage:.25,usage_daily:.1,include_byok_in_limit:false,limit_reset:'daily'}}};};
+  const preview=await inspectProviderQuota({provider:'openrouter'},{dryRun:true},transport);assert.equal(preview.network,false);assert.equal(calls,0);
+  const r=await inspectProviderQuota({provider:'openrouter'},{},transport);assert.equal(r.remainingUsd,.75);assert.equal(r.usageUsd,.25);assert.equal(r.limitReset,'daily');assert.ok(!JSON.stringify(r).includes('private-key-label'));
+  await assert.rejects(()=>inspectProviderQuota({provider:'openai'}, {},transport),/only for OpenRouter/);
+});

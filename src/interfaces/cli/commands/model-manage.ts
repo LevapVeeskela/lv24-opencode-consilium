@@ -4,12 +4,16 @@ import {isRecord} from '../../../shared/record.js';
 import {executeModelOperation} from '../../../infrastructure/model-lifecycle.js';
 import {executeLocalProviderOperation} from '../../../infrastructure/local-provider-management.js';
 import {deployModel} from '../../../infrastructure/model-deployment.js';
+import {replicateModel} from '../../../infrastructure/model-replication.js';
 import {discoverHubModels,parseHubQuery} from '../../../infrastructure/hub-discovery.js';
 import {planModelMemory,buildLocalCouncil} from '../../../domain/models/model-planning.js';
 import {UsageError} from '../args.js';
-import {inspectProvider} from '../../../infrastructure/provider-api.js';
+import {inspectProvider,inspectProviderQuota} from '../../../infrastructure/provider-api.js';
 import {listProviderCapabilities} from '../../../domain/models/providers.js';
 import {estimateProviderPrice} from '../../../domain/models/provider-price.js';
+import {readApiBudget} from '../../../infrastructure/api-budget-ledger.js';
+import {parseApiBudget} from '../../../domain/models/api-budget.js';
+import {buildUniversalCouncil} from '../../../domain/models/universal-council.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
   try{
@@ -31,10 +35,14 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     let result:unknown;
     if(manifest.operation!==undefined)result=isRecord(manifest.operation)&&manifest.operation.provider!==undefined?await executeLocalProviderOperation(manifest.operation,opts):await executeModelOperation(manifest.operation,opts);
     else if(manifest.provider!==undefined)result=await inspectProvider(manifest.provider,opts);
+    else if(manifest.providerQuota!==undefined)result=await inspectProviderQuota(manifest.providerQuota,opts);
+    else if(manifest.apiBudget!==undefined){const budget=parseApiBudget(manifest.apiBudget);result=options.dryRun?{status:'planned',execution:false}:readApiBudget(budget);}
     else if(manifest.pricing!==undefined)result=estimateProviderPrice(manifest.pricing);
     else if(manifest.providers===true)result={schemaVersion:1,providers:listProviderCapabilities()};
+    else if(manifest.replication!==undefined)result=await replicateModel(manifest.replication,opts);
     else if(manifest.deployment!==undefined)result=await deployModel(manifest.deployment,opts);
     else if(manifest.memory!==undefined)result=planModelMemory(manifest.memory);
+    else if(manifest.universalCouncil!==undefined)result=buildUniversalCouncil(manifest.universalCouncil);
     else if(manifest.council!==undefined)result=buildLocalCouncil(manifest.council);
     else if(manifest.discovery!==undefined){const query=parseHubQuery(manifest.discovery);result=options.dryRun?{status:'planned',execution:false,network:false,query}:await discoverHubModels(query,controller.signal);}
     else throw new Error('Unknown model management action');

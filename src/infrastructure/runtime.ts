@@ -40,7 +40,7 @@ export function assertTextRuntimeConfig(config:ConsiliumConfig):void {
   if(config.localResourcePolicy!==undefined){
     if(runtime==='opencode')throw new Error('localResourcePolicy requires a text runtime');
     const policy=parseLocalResourcePolicy(config.localResourcePolicy);
-    if(externalPolicy)throw new Error('localResourcePolicy cannot account for external role resources');
+    if(externalPolicy&&(externalPolicy.clusterResources||externalPolicy.registry.agents.some(a=>a.transport!=='api'||a.api?.port!==undefined)))throw new Error('localResourcePolicy cannot account for external role resources');
     if(routes?.some(r=>hybridTrustClass(config,r.model)==='opencode-local'))throw new Error('hybrid localResourcePolicy cannot account for local OpenCode inference');
     for(const model of models)if((!routes||['ollama-text','lmstudio-text'].includes(hybridRuntime(config,model)))&&!policy.models.some(p=>p.model===model))throw new Error('localResourcePolicy requires a profile for every configured direct model');
   }
