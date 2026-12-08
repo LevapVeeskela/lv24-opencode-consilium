@@ -56,8 +56,8 @@ export async function dispatchExternalAgent(value:ExternalRegistry,options:Exter
     const result=await invokeProviderPacket(agent.api!,packet,signal,options.timeoutMs,dependencies.provider);
     cleanup=result.cleanup;providerUsage=result.providerUsage;quota=result.quota;
     if(budget&&apiAdmission?.admitted&&providerUsage){try{providerUsage={...providerUsage,accountingRecorded:recordApiAccounting(budget,packet.requestId,providerUsage)};}catch{providerUsage={...providerUsage,accountingRecorded:false};}}
-    if(apiAdmission?.admitted&&providerUsage&&(providerUsage.inputTokens===null||providerUsage.outputTokens===null||providerUsage.inputTokens>apiAdmission.inputTokenCeiling||providerUsage.outputTokens>apiAdmission.outputTokenCeiling||(providerUsage.reportedProviderUsd!==undefined&&providerUsage.reportedProviderUsd*1e6>apiAdmission.reservedMicrousd))){blockApiBudget(budget!);return receipt('failed','unconfirmed',{providerUsage,quota});}
-    if(result.status!=='completed')return receipt(result.status,cleanup,{httpStatus:result.httpStatus,retryAfterSeconds:result.retryAfterSeconds,quota});
+    if(apiAdmission?.admitted&&((!providerUsage&&(result.status==='completed'||result.httpStatus===200))||(providerUsage&&(providerUsage.inputTokens===null||providerUsage.outputTokens===null||providerUsage.inputTokens>apiAdmission.inputTokenCeiling||providerUsage.outputTokens>apiAdmission.outputTokenCeiling||(providerUsage.reportedProviderUsd!==undefined&&providerUsage.reportedProviderUsd>apiAdmission.reservedMicrousd/1e6))))){blockApiBudget(budget!);return receipt('failed','unconfirmed',{providerUsage,quota});}
+    if(result.status!=='completed')return receipt(result.status,cleanup,{httpStatus:result.httpStatus,retryAfterSeconds:result.retryAfterSeconds,quota,providerUsage});
     raw=result.raw;
   }else if(agent.transport==='stdio'||agent.transport==='native'){
     const result=await (agent.transport==='native'?invokeNativeAgent:invokeExternalStdio)(agent,packet,signal,options.timeoutMs);
@@ -79,11 +79,11 @@ export async function dispatchExternalAgent(value:ExternalRegistry,options:Exter
     }catch{return receipt(signal.aborted?'cancelled':performance.now()-started>=options.timeoutMs?'timeout':'failed','unconfirmed');}
   }
   if(signal.aborted)return receipt('cancelled',cleanup,{...(providerUsage?{providerUsage}:{}),...(quota?{quota}:{})});
-  if(raw===undefined)return receipt('invalid-result',cleanup);
+  if(raw===undefined)return receipt('invalid-result',cleanup,{providerUsage,quota});
   try{
     const result=parseExternalResult(raw,packet);
     return receipt(result.status,cleanup,{text:result.text,...(providerUsage?{providerUsage}:{}),...(quota?{quota}:{})});
-  }catch{return receipt('invalid-result',cleanup);}
+  }catch{return receipt('invalid-result',cleanup,{providerUsage,quota});}
 }
 
 export function successfulExternalReceipt(r:Awaited<ReturnType<typeof dispatchExternalAgent>>):boolean{

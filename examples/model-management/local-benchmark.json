@@ -1,0 +1,28 @@
+{
+  "operation": {
+    "provider": "local-compatible",
+    "model": "your-local-model-id",
+    "port": 8080,
+    "maxOutputTokens": 16,
+    "stream": true,
+    "action": "benchmark",
+    "allowMutation": true,
+    "timeoutMs": 45000,
+    "leaseDir": "/absolute/private/device-leases",
+    "deviceId": "operator-selected-device",
+    "gpuIndex": 0,
+    "need": {
+      "ramMiB": 4096,
+      "vramMiB": 0
+    },
+    "reserve": {
+      "ramMiB": 4096,
+      "vramMiB": 0
+    },
+    "sampleIntervalMs": 200,
+    "benchmarkCase": {
+      "task": "What is 17 + 25? Reply with just the number.",
+      "expected": "42"
+    }
+  }
+}

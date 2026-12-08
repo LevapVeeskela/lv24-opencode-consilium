@@ -69,3 +69,16 @@ test('benchmark comparison matches cases and exact route fingerprints, rejects d
   const bad=structuredClone(second);bad.results[0].routeKey='bad';assert.throws(()=>compareExternalBenchmarks({...input,reports:[first,bad]}),/Invalid comparison cell/);
   const skipped=structuredClone(second);skipped.results[0].status='skipped';assert.throws(()=>compareExternalBenchmarks({...input,reports:[first,skipped]}),/Invalid comparison cell/);
 });
+
+test('local benchmark custom cases preserve strict and tolerant scoring separately',async t=>{
+  const {scoreLocalBenchmark,parseLocalBenchmarkCase,executeLocalProviderOperation}=await import('../dist/index.js');
+  assert.deepEqual(scoreLocalBenchmark('Four.','four'),{exactMatch:false,formatTolerantMatch:true});
+  assert.deepEqual(scoreLocalBenchmark('five','four'),{exactMatch:false,formatTolerantMatch:false});
+  assert.throws(()=>parseLocalBenchmarkCase({task:'test',expected:'ok',extra:true}));
+  const dir=mkdtempSync(join(tmpdir(),'consilium-case-'));t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+  const op={provider:'local-compatible',model:'test',port:1234,maxOutputTokens:8,action:'benchmark',allowMutation:true,timeoutMs:10000,leaseDir:dir,deviceId:'test',gpuIndex:0,need:{ramMiB:1,vramMiB:0},reserve:{ramMiB:0,vramMiB:0},benchmarkCase:{task:'What is 17 + 25? Reply with the number.',expected:'42'}};
+  const r=await executeLocalProviderOperation(op,{},async spec=>{assert.equal(spec.body.messages[0].content,op.benchmarkCase.task);return {status:200,wallMs:2,value:{model:'test',choices:[{finish_reason:'stop',message:{role:'assistant',content:'42.'}}],usage:{prompt_tokens:10,completion_tokens:2}}};});
+  assert.equal(r.status,'completed');assert.equal(r.metrics.exactMatch,false);assert.equal(r.metrics.formatTolerantMatch,true);
+  assert.ok(!JSON.stringify(r).includes(op.benchmarkCase.task));
+  assert.throws(()=>parseLocalProviderOperation({...op,action:'load'}));
+});

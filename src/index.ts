@@ -28,6 +28,7 @@ export * from './domain/models/provider-price.js';
 export * from './infrastructure/provider-api.js';
 export * from './infrastructure/provider-stream.js';
 export * from './infrastructure/memory-sampler.js';
+export * from './domain/models/local-benchmark.js';
 export * from './infrastructure/integration-readiness.js';
 export * from './application/benchmark-comparison.js';
 export * from './domain/models/provider-telemetry.js';

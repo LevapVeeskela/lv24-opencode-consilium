@@ -106,3 +106,17 @@ test('OpenRouter quota reads only current-key accounting fields, not key metadat
   const r=await inspectProviderQuota({provider:'openrouter'},{},transport);assert.equal(r.remainingUsd,.75);assert.equal(r.usageUsd,.25);assert.equal(r.limitReset,'daily');assert.ok(!JSON.stringify(r).includes('private-key-label'));
   await assert.rejects(()=>inspectProviderQuota({provider:'openai'}, {},transport),/only for OpenRouter/);
 });
+
+test('budget observes usage on rejected answers and blocks missing correlated accounting on HTTP success',async t=>{
+  const p={...budget(temp(t)),providerRequests:[{provider:route.provider,maxRequests:4}]},r=registry(p);
+  const options={agentId:'cloud',task:'synthetic',timeoutMs:1000};
+  const truncated=answer(route.model,{prompt_tokens:7,completion_tokens:2,cost:.000008});
+  truncated.choices[0].finish_reason='length';
+  const rejected=await dispatchExternalAgent(r,options,{provider:async()=>({status:200,wallMs:10,value:truncated})});
+  assert.equal(rejected.status,'invalid-result');assert.equal(rejected.providerUsage.outputTokens,2);assert.equal(rejected.providerUsage.accountingRecorded,true);
+  assert.equal(readApiBudget(p).accounting.costSamples,1);assert.equal(readApiBudget(p).blocked,false);
+  const mismatch=await dispatchExternalAgent(r,options,{provider:async()=>({status:200,wallMs:10,value:answer('wrong-model')})});
+  assert.equal(mismatch.status,'failed');assert.equal(readApiBudget(p).blocked,true);
+  const deny=await dispatchExternalAgent(r,options,{provider:async()=>{throw Error('must not dispatch');}});
+  assert.equal(deny.apiAdmission.reason,'budget-blocked');
+});

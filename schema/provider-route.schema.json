@@ -202,6 +202,26 @@
           "type": "integer",
           "minimum": 100,
           "maximum": 5000
+        },
+        "benchmarkCase": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "task",
+            "expected"
+          ],
+          "properties": {
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "expected": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            }
+          }
         }
       },
       "required": [
@@ -300,6 +320,20 @@
           "if": {
             "required": [
               "sampleIntervalMs"
+            ]
+          },
+          "then": {
+            "properties": {
+              "action": {
+                "const": "benchmark"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "benchmarkCase"
             ]
           },
           "then": {

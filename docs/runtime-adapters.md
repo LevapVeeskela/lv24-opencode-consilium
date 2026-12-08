@@ -1563,3 +1563,36 @@ route change is made. No network or execution occurs during comparison.
 The standard npm test command uses bounded concurrency=2 to reduce
 timing contention. The npm package now includes model-management,
 cluster inventory and external benchmark examples referenced in docs.
+
+## W12: live local qualification and accounting on rejected answers
+
+Local Ollama and compatible-provider benchmark operations accept an
+optional benchmarkCase object with task and expected text. Both are
+canonical, bounded UTF-8 strings (4096/512 bytes respectively).
+Only explicit benchmark actions accept this field. The existing fixed
+arithmetic prompt is the default. Responses are scored without returning
+raw task/answer text; exactMatch retains historical case-insensitive,
+trimmed comparison. formatTolerantMatch additionally ignores terminal
+period/question/exclamation marks and repeated whitespace. This is a
+separate formatting metric, not semantic correctness or a replacement
+for strict scoring. No generated code is executed. Local benchmark
+execution uses the same admission, deadline and memory sampling rules.
+
+Budgeted API dispatch now preserves model-correlated accounting from
+parsed HTTP responses even if text completion is invalid, truncated by
+a finish reason, or cancelled after receipt. Missing correlated accounting
+on a parsed HTTP 200 response blocks future admission, as do missing
+counts or reported overrun. A network interruption or parser failure
+before a response can be returned still consumes the full reservation,
+without inventing usage. Costs are compared in USD to the reserved
+micro-USD amount converted to USD. No actual provider invoice guarantee.
+
+Live qualification on Home, 2026-12-08: existing Qwen3-1.7B-Q4_K_M
+GGUF (1,282,439,328 bytes), temporary llama.cpp HTTP server on loopback,
+1024 context, one slot, zero GPU layers, reasoning off. No weight
+download. The catalog advertised the explicit model alias. Three SSE
+benchmarks returned confirmed complete replies, with exact-match scores
+0/1/1 and TTFT 1804/886/750 ms. All three leases released and the owned
+server process exited. These are short CPU-mode smoke measurements;
+not representative throughput, GPU qualification, or general quality.
+Cloud credentials and a second physical node were unavailable.

@@ -6,17 +6,18 @@ import {providerRequest,buildProviderInference,parseProviderInference,type Provi
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
 import {startMemorySampler} from './memory-sampler.js';
+import {DEFAULT_LOCAL_BENCHMARK,parseLocalBenchmarkCase,scoreLocalBenchmark,type LocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 export interface LocalProviderOperation extends ProviderRoute {
   provider:'lmstudio'|'llamacpp'|'vllm'|'local-compatible';
   action:'load'|'unload'|'pull'|'benchmark';allowMutation:true;allowDownload?:true;
   timeoutMs:number;leaseDir:string;deviceId:string;gpuIndex:number;
   need:{vramMiB:number;ramMiB:number};reserve:{vramMiB:number;ramMiB:number};
-  instanceId?:string;contextLength?:number;sampleIntervalMs?:number;
+  instanceId?:string;contextLength?:number;sampleIntervalMs?:number;benchmarkCase?:LocalBenchmarkCase;
 }
 const integer=(x:unknown,min:number,max:number):x is number=>typeof x==='number'&&Number.isSafeInteger(x)&&x>=min&&x<=max;
 const label=(x:unknown):x is string=>typeof x==='string'&&/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(x)&&!x.includes('..');
 export function parseLocalProviderOperation(v:unknown):LocalProviderOperation{
-  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength','stream','sampleIntervalMs'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
+  if(!isRecord(v)||typeof v.action!=='string'||typeof v.provider!=='string'||Object.keys(v).some(k=>!['provider','model','port','maxOutputTokens','action','allowMutation','allowDownload','timeoutMs','leaseDir','deviceId','gpuIndex','need','reserve','instanceId','contextLength','stream','sampleIntervalMs','benchmarkCase'].includes(k))||!['lmstudio','llamacpp','vllm','local-compatible'].includes(String(v.provider))||!['load','unload','pull','benchmark'].includes(String(v.action))||v.allowMutation!==true||!integer(v.timeoutMs,1000,120000)||typeof v.leaseDir!=='string'||v.leaseDir.length>1024||/[\x00-\x1f]/.test(v.leaseDir)||!(win32.isAbsolute(v.leaseDir)||posix.isAbsolute(v.leaseDir))||typeof v.deviceId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.deviceId)||!integer(v.gpuIndex,0,63))throw new Error('Invalid local provider operation');
   const route=parseProviderRoute({provider:v.provider,model:v.model,port:v.port,maxOutputTokens:v.maxOutputTokens,...(v.stream===undefined?{}:{stream:v.stream})});
   if(v.stream!==undefined&&v.action!=='benchmark')throw new Error('Streaming only applies to benchmark');
   if(v.action==='pull'?(v.provider!=='lmstudio'||v.allowDownload!==true):v.allowDownload!==undefined)throw new Error('Only explicit LM Studio catalog download supported');
@@ -28,7 +29,9 @@ export function parseLocalProviderOperation(v:unknown):LocalProviderOperation{
   if(v.sampleIntervalMs!==undefined&&(v.action!=='benchmark'||!integer(v.sampleIntervalMs,100,5000)))throw new Error('Memory sampling requires benchmark and 100..5000 ms interval');
   const need=env(v.need),reserve=env(v.reserve);
   if((v.action==='load'||v.action==='benchmark')&&!need.ramMiB)throw new Error('Positive RAM envelope required');
-  return {...v,...route,need,reserve} as unknown as LocalProviderOperation;
+  if(v.benchmarkCase!==undefined&&v.action!=='benchmark')throw new Error('Case requires benchmark');
+  const benchmarkCase=v.benchmarkCase===undefined?undefined:parseLocalBenchmarkCase(v.benchmarkCase);
+  return {...v,...route,need,reserve,...(benchmarkCase?{benchmarkCase}:{})} as unknown as LocalProviderOperation;
 }
 export function parseNativeLocalCatalog(provider:'lmstudio'|'llamacpp',value:unknown){
   if(!isRecord(value))throw new Error('Invalid local catalog');
@@ -88,13 +91,14 @@ export async function executeLocalProviderOperation(value:unknown,options:{dryRu
     if(op.action==='benchmark'){
       release=false;result.execution=true;
       const route={provider:op.provider,model:op.model,port:op.port,maxOutputTokens:op.maxOutputTokens,...(op.stream?{stream:true}:{})};
-      const request=buildProviderInference(route,'Answer with exactly one word: what is 2 + 2 in English?');
+      const benchmarkCase=op.benchmarkCase??DEFAULT_LOCAL_BENCHMARK;
+      const request=buildProviderInference(route,benchmarkCase.task);
       if(op.sampleIntervalMs!==undefined)sampler=startMemorySampler(op.gpuIndex,op.sampleIntervalMs);
       const r=await call(request.path,request.body,request.streamRoute),answer=parseProviderInference(route,r.value);
       const peakMemory=sampler?await sampler.stop():null;sampler=undefined;
       release=true;
       const after=await sampleResourceFree(needGpu?op.gpuIndex:undefined);
-      result.status='completed';result.metrics={...answer,text:undefined,exactMatch:answer.text.toLowerCase()==='four',wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:r.ttftMs??null,peakMemory,freeBefore:before,freeAfter:after};
+      result.status='completed';result.metrics={...answer,text:undefined,...scoreLocalBenchmark(answer.text,benchmarkCase.expected),wallMs:r.wallMs,endToEndTokensPerSecond:answer.outputTokens!==null&&r.wallMs>0?answer.outputTokens*1000/r.wallMs:null,ttftMs:r.ttftMs??null,peakMemory,freeBefore:before,freeAfter:after};
       return result;
     }
     if(op.action==='pull'){
