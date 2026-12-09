@@ -14,25 +14,31 @@ import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 import {createServer} from 'node:net';
 import {StringDecoder} from 'node:string_decoder';
+import {projectCouncilWorkerReport} from './managed-worker-report.js';
+import {parseManagedCloud,managedCloudCredentialState,managedCloudBudgetPreflight} from '../domain/models/managed-cloud.js';
+import {readApiBudget} from './api-budget-ledger.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(v);
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
 const pause=(ms:number)=>new Promise<void>(r=>setTimeout(r,ms));
 const synthetic=['a','b','c'].map(id=>({id,task:id,expected:id}));
 export function parseManagedCouncil(v:unknown){
- if(!isRecord(v)||Object.keys(v).some(k=>!['launches','experts','chair','cases','task','deadlineMs','comparison','allowLaunch'].includes(k))||v.allowLaunch!==true||!Array.isArray(v.launches)||v.launches.length<1||v.launches.length>4||!Array.isArray(v.experts)||v.experts.length<1||v.experts.length>4||((v.task===undefined)===(v.cases===undefined))||(v.cases!==undefined&&(!Array.isArray(v.cases)||v.cases.length<1||v.cases.length>8))||!int(v.deadlineMs,1000,600000)||!label(v.chair))throw new Error('Invalid managed council');
+ if(!isRecord(v)||Object.keys(v).some(k=>!['launches','experts','chair','cases','task','tasks','deadlineMs','comparison','cloud','allowLaunch'].includes(k))||v.allowLaunch!==true||!Array.isArray(v.launches)||v.launches.length<1||v.launches.length>4||!Array.isArray(v.experts)||v.experts.length<1||v.experts.length>4||[v.task,v.tasks,v.cases].filter(x=>x!==undefined).length!==1||(v.tasks!==undefined&&(!Array.isArray(v.tasks)||v.tasks.length<2||v.tasks.length>8))||(v.cases!==undefined&&(!Array.isArray(v.cases)||v.cases.length<1||v.cases.length>8))||!int(v.deadlineMs,1000,600000)||!label(v.chair))throw new Error('Invalid managed council');
  const launches=v.launches.map(x=>{if(!isRecord(x)||Object.keys(x).some(k=>['cases','warmup','repetitions','deadlineMs','maxOutputTokens'].includes(k)))throw new Error('Invalid council launch');return parseManagedBenchmark({...x,cases:synthetic,repetitions:1,deadlineMs:v.deadlineMs,maxOutputTokens:64});});
  const ids=launches.map(p=>p.profileId),first=launches[0];
  if(ids.some(x=>!label(x))||new Set(ids).size!==ids.length||new Set(launches.map(x=>x.port)).size!==ids.length||launches.some(p=>p.deviceId!==first.deviceId||p.leaseDir!==first.leaseDir||p.gpuIndex!==first.gpuIndex||JSON.stringify(p.reserve)!==JSON.stringify(first.reserve)))throw new Error('Shared device, lease and reserve required');
- const roles=new Set<string>(),experts=v.experts.map(e=>{if(!isRecord(e)||Object.keys(e).length!==2||!label(e.name)||e.name==='chair'||roles.has(e.name)||!label(e.profileId)||!ids.includes(e.profileId))throw new Error('Invalid expert');roles.add(e.name);return {name:e.name,profileId:e.profileId};});
- if(!ids.includes(v.chair)||ids.some(x=>x!==v.chair&&!experts.some(e=>e.profileId===x)))throw new Error('Unused or unknown council profile');
- const mode=v.task!==undefined?'task' as const:'benchmark' as const;
- const seen=new Set<string>(),cases=mode==='task'?[{id:'task',task:parseLocalBenchmarkCase({task:v.task,expected:'_'}).task,expected:null}]:(v.cases as unknown[]).map(c=>{if(!isRecord(c)||Object.keys(c).length!==3||!label(c.id)||seen.has(c.id))throw new Error('Invalid council case');seen.add(c.id);return {id:c.id,...parseLocalBenchmarkCase({task:c.task,expected:c.expected})};});
+ const cloud=v.cloud===undefined?undefined:parseManagedCloud(v.cloud),allIds=[...ids,...(cloud?.agents.map(a=>a.id)??[])];
+ if(allIds.length>4||new Set(allIds).size!==allIds.length)throw Error('Duplicate or excessive mixed profiles');
+ const roles=new Set<string>(),experts=v.experts.map(e=>{if(!isRecord(e)||Object.keys(e).length!==2||!label(e.name)||e.name==='chair'||roles.has(e.name)||!label(e.profileId)||!allIds.includes(e.profileId))throw new Error('Invalid expert');roles.add(e.name);return {name:e.name,profileId:e.profileId};});
+ if(!allIds.includes(v.chair)||allIds.some(x=>x!==v.chair&&!experts.some(e=>e.profileId===x)))throw new Error('Unused or unknown council profile');
+ const mode=v.task!==undefined?'task' as const:v.tasks!==undefined?'session' as const:'benchmark' as const;
+ const seen=new Set<string>(),cases=mode==='task'?[{id:'task',task:parseLocalBenchmarkCase({task:v.task,expected:'_'}).task,expected:null}]:mode==='session'?(v.tasks as unknown[]).map(c=>{if(!isRecord(c)||Object.keys(c).length!==2||!label(c.id)||seen.has(c.id))throw Error('Invalid session task');seen.add(c.id);return {id:c.id,task:parseLocalBenchmarkCase({task:c.task,expected:'_'}).task,expected:null};}):(v.cases as unknown[]).map(c=>{if(!isRecord(c)||Object.keys(c).length!==3||!label(c.id)||seen.has(c.id))throw new Error('Invalid council case');seen.add(c.id);return {id:c.id,...parseLocalBenchmarkCase({task:c.task,expected:c.expected})};});
  if(cases.some(c=>Buffer.byteLength(c.task)>8192))throw new Error('Managed council task limit');
+ if(cloud&&v.comparison!==undefined)throw Error('Mixed cloud council is not covered by local profile qualification');
  const comparison=v.comparison===undefined?undefined:rankRepeatedLocalProfiles(v.comparison);
  if(comparison&&launches.some(p=>{const x=comparison.results.find(r=>r.id===p.profileId);return !x?.qualified||x.gpuLayers!==p.gpuLayers||x.contextTokens!==p.contextTokens||x.kv!==p.kv||p.cpuMoe||basename(p.modelFile).toLowerCase()!==x.model.toLowerCase()+'.gguf';}))throw new Error('Unqualified council launch');
  const need=launches.reduce((s,p)=>({ramMiB:s.ramMiB+p.need.ramMiB,vramMiB:s.vramMiB+p.need.vramMiB}),{ramMiB:0,vramMiB:0});
- return {launches,experts,chair:v.chair,cases,mode,deadlineMs:v.deadlineMs,need,reserve:first.reserve,qualified:!!comparison};
+ return {launches,experts,chair:v.chair,cases,mode,deadlineMs:v.deadlineMs,need,reserve:first.reserve,qualified:!!comparison,cloud};
 }
 function childEnv(){const allowed=new Set(['path','systemroot','windir','systemdrive','temp','tmp','home','userprofile','localappdata','appdata','ld_library_path','lang','lc_all']);return Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));}
 async function available(port:number){const s=createServer();return new Promise<boolean>(r=>{s.once('error',()=>r(false));s.listen({host:'127.0.0.1',port,exclusive:true},()=>s.close(e=>r(!e)));});}
@@ -50,9 +56,12 @@ async function stop(o:Owned){
  return o.exited||o.failed&&!o.c.pid;
 }
 export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
- const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',caseHash:hash(p.cases),configurationHash:hash([p.launches.map(l=>[l.profileId,l.executable,l.modelFile,l.port,l.gpuIndex,l.gpuLayers,l.contextTokens,l.kv,l.cpuMoe,l.need,l.reserve,l.startupMs,l.requestTimeoutMs]),p.deadlineMs,p.experts,p.chair,p.mode,p.mode==='task'?'w16-chair-concise-v2':'w16-chair-exact-v1']),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
+ const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',caseHash:hash(p.cases),configurationHash:hash([p.launches.map(l=>[l.profileId,l.executable,l.modelFile,l.port,l.gpuIndex,l.gpuLayers,l.contextTokens,l.kv,l.cpuMoe,l.need,l.reserve,l.startupMs,l.requestTimeoutMs]),p.deadlineMs,p.experts,p.chair,p.mode,p.mode==='session'?'w18-session-concise-v1':p.mode==='task'?'w16-chair-concise-v2':'w16-chair-exact-v1',...(p.cloud?[p.cloud]:[])]),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
  if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
+ const credentials=p.cloud?managedCloudCredentialState(p.cloud):[];
+ if(credentials.some(c=>!c.configured))return {...base,status:'credential-missing',execution:false,credentialState:credentials};
+ if(p.cloud){try{const admission=managedCloudBudgetPreflight(p.cloud,p.experts,p.chair,p.cases.length,readApiBudget(p.cloud.apiBudget));if(!admission.admitted)return {...base,status:'budget-denied',execution:false,cloudAdmission:admission};}catch{return {...base,status:'budget-unavailable',execution:false};}}
  const files=p.launches.map(l=>{if(!lstatSync(l.executable).isFile()||!lstatSync(l.modelFile).isFile())throw new Error('Invalid launch files');const exe=realpathSync(l.executable),model=realpathSync(l.modelFile);if(!/^llama-server(?:\.exe)?$/i.test(basename(exe)))throw new Error('Invalid binary');const fd=openSync(model,'r');try{const b=Buffer.alloc(24);if(readSync(fd,b,0,24,0)!==24)throw new Error('Invalid header');parseGgufHeader(b);}finally{closeSync(fd);}return {exe,model};});
  const first=p.launches[0],lease=tryDeviceLease(first.leaseDir,first.deviceId);
  if(!lease)return {...base,status:'busy',execution:false};
@@ -86,15 +95,16 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    agents.push({id:l.profileId,kind:'custom',transport:'api',api:route});
   }
   if(ctl.signal.aborted||remaining()<1000){result.status='cancelled';return result;}
-  worker=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir,{...childEnv(),CONSILIUM_LOCAL_API_TOKEN:key},'pipe');
+  result.startupWallMs=Math.round(performance.now()-start);result.serverLaunches=children.length;
+  worker=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key},'pipe');
   const w=worker;event('worker-start',w.c.pid);let out='',overflow=false,received=0;
   const decoder=new StringDecoder('utf8');
   w.c.stdout!.on('data',(b:Buffer)=>{received+=b.length;if(received>65536){overflow=true;ctl.abort();}else out+=decoder.write(b);});
   w.c.stdout!.once('end',()=>{if(!overflow)out+=decoder.end();});
   w.c.stderr!.resume();w.c.stdin!.on('error',()=>ctl.abort());
-  w.c.stdin!.end(JSON.stringify({mode:p.mode,agents,experts:p.experts,chair:p.chair,cases:p.cases,deadlineMs:remaining(),requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))}));
+  w.c.stdin!.end(JSON.stringify({mode:p.mode,agents,...(p.cloud?{cloud:p.cloud}:{}),experts:p.experts,chair:p.chair,cases:p.cases,deadlineMs:remaining(),requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))}));
   while(!w.closed&&!w.failed&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed))await pause(50);
-  if(w.closed&&w.c.exitCode===0&&!overflow&&!ctl.signal.aborted){const r:unknown=JSON.parse(out);if(!isRecord(r)||r.schemaVersion!==1||!Array.isArray(r.rows)||r.rows.length!==p.cases.length)throw new Error('Invalid worker report');if(p.mode==='task'&&r.status==='completed'){if(typeof r.answer!=='string'||!r.answer.trim()||Buffer.byteLength(r.answer)>30000)throw new Error('Invalid task answer');result.answer=r.answer;}const {answer:ignored,...metrics}=r;result.report=metrics;result.status=r.status==='completed'?'completed':'partial';}
+  if(w.closed&&w.c.exitCode===0&&!overflow&&!ctl.signal.aborted){const projected=projectCouncilWorkerReport(JSON.parse(out),{mode:p.mode,caseIds:p.cases.map(c=>c.id),expertNames:p.experts.map(e=>e.name)});Object.assign(result,projected);result.status=projected.report.status;}
   return result;
  }catch{return result;}
  finally{
@@ -103,8 +113,8 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   const stopped=states.every(Boolean);result.ownedProcessesExited=stopped;result.leaseStatus=stopped&&lease.release()?'released':'retained';
   if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{result.tempCleanup='unconfirmed';}}
   // Durable terminal evidence contains no prompts, answers, paths to weights or secrets.
-  if(journalCreated&&stopped&&result.leaseStatus==='released'){try{const fd=openSync(journal+'.result','wx',0o600);try{const {answer:ignored,...evidence}=result;writeFileSync(fd,JSON.stringify(evidence)+'\n');fsyncSync(fd);}finally{closeSync(fd);}result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;}}
-  if(!stopped||result.leaseStatus!=='released')result.status='unconfirmed';
+  if(journalCreated&&stopped&&result.leaseStatus==='released'){try{const fd=openSync(journal+'.result','wx',0o600);try{const {answer:ignored,answers:ignoredAnswers,...evidence}=result;writeFileSync(fd,JSON.stringify(evidence)+'\n');fsyncSync(fd);}finally{closeSync(fd);}result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;}}
+  if(!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;delete result.answers;}
  }
 }
 

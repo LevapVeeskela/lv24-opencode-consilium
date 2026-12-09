@@ -2932,6 +2932,55 @@
         },
         "allowLaunch": {
           "const": true
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$"
+              },
+              "task": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 8192
+              }
+            },
+            "required": [
+              "id",
+              "task"
+            ]
+          },
+          "minItems": 2,
+          "maxItems": 8
+        },
+        "cloud": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allowExport": {
+              "const": true
+            },
+            "agents": {
+              "type": "array",
+              "items": {
+                "$ref": "external-agents.schema.json#/properties/agents/items"
+              },
+              "minItems": 1,
+              "maxItems": 3
+            },
+            "apiBudget": {
+              "$ref": "api-budget.schema.json"
+            }
+          },
+          "required": [
+            "allowExport",
+            "agents",
+            "apiBudget"
+          ]
         }
       },
       "required": [
@@ -2947,8 +2996,36 @@
             "task"
           ],
           "not": {
-            "required": [
-              "cases"
+            "anyOf": [
+              {
+                "required": [
+                  "tasks"
+                ]
+              },
+              {
+                "required": [
+                  "cases"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "tasks"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "task"
+                ]
+              },
+              {
+                "required": [
+                  "cases"
+                ]
+              }
             ]
           }
         },
@@ -2957,9 +3034,34 @@
             "cases"
           ],
           "not": {
-            "required": [
-              "task"
+            "anyOf": [
+              {
+                "required": [
+                  "task"
+                ]
+              },
+              {
+                "required": [
+                  "tasks"
+                ]
+              }
             ]
+          }
+        }
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "cloud"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "comparison"
+              ]
+            }
           }
         }
       ]

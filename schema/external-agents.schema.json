@@ -286,6 +286,9 @@
     },
     "apiBudget": {
       "$ref": "api-budget.schema.json"
+    },
+    "apiBudgetScope": {
+      "const": "cloud"
     }
   },
   "allOf": [
@@ -307,6 +310,18 @@
             }
           }
         }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "apiBudgetScope"
+        ]
+      },
+      "then": {
+        "required": [
+          "apiBudget"
+        ]
       }
     }
   ]

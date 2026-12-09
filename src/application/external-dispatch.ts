@@ -1,5 +1,6 @@
 /** Standalone advisory dispatcher; never grants workspace/tools or chains tasks. */
 import {statSync} from 'node:fs';
+import {PROVIDERS} from '../domain/models/providers.js';
 import {parseExternalRegistry,buildExternalPacket,parseExternalResult,type ExternalRegistry} from '../domain/external-agent.js';
 import {invokeExternalStdio} from '../infrastructure/external-stdio.js';
 import {createRelayStdioTransport,createRdcStdioTransport,type RdcTransport} from '../infrastructure/opencode/relay-stdio.js';
@@ -36,7 +37,8 @@ export function prepareExternalDispatch(value:unknown,options:ExternalDispatchOp
 }
 export async function dispatchExternalAgent(value:ExternalRegistry,options:ExternalDispatchOptions,dependencies:{relay?:RelayTransport;rdc?:RdcTransport;provider?:ProviderTransport}={}){
   const {agent,packet,body}=prepareExternalDispatch(value,options);
-  const budget=parseExternalRegistry(value).apiBudget;
+  const registry=parseExternalRegistry(value);
+  const budget=registry.apiBudgetScope==='cloud'&&agent.api&&PROVIDERS[agent.api.provider].host==='127.0.0.1'?undefined:registry.apiBudget;
   const started=performance.now();
   const base={schemaVersion:1,agentId:agent.id,kind:agent.kind,transport:agent.transport,requestId:packet.requestId,packetId:packet.packetId,advisory:true as const,identity:agent.transport==='native'||agent.transport==='rdc'||agent.transport==='api'?'execution-bound-not-model-authenticated' as const:'correlated-not-authenticated' as const};
   const signal=options.signal??new AbortController().signal;

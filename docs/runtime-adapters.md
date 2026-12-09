@@ -1942,3 +1942,70 @@ The second RDC device Job was online but read-only hardware inspection
 via system:exec was denied; multi-host inference remains unqualified.
 MoE placement optimization, persistent serving, cloud inference
 and automatic crash recovery remain open.
+
+## W18: bounded resident task sessions and mixed API councils
+
+`managedCouncil.tasks` is an alternative to task or cases. Supply 2..8
+distinct task IDs and independent tasks (up to 8192 UTF-8 bytes each).
+One owned server set and worker handle the whole session under the
+same deadline and cooperating device lease. Each task constructs a
+new Consilium invocation; model weights remain resident, but prior
+task text is not added to subsequent prompts. This is not an OS
+isolation boundary or a guarantee about runtime-internal caches.
+On failure the worker skips remaining tasks; confirmed responses
+are returned as answers, with null for failed/skipped tasks. Answers
+are capped at 8000 bytes each and the entire worker protocol at 64 KiB;
+overflow fails closed. No task/answer fields are written to terminal
+evidence. The parent now validates and projects row counts, order,
+role identities, completion, timing, usage, reservations and answers.
+A successful worker report does not override an unconfirmed cleanup.
+The session starts only once and terminates all owned processes at
+the end. No open daemon, cross-command persistence, dynamic phase-level
+eviction or automatic crash recovery.
+
+An optional `managedCouncil.cloud` object accepts explicit allowExport
+true, 1..3 approved cloud API agents, and a persistent apiBudget.
+Together with local launches the total is at most four routes. Only
+fixed provider origins are accepted and credentials come from each
+provider's environment variable, not from manifests. The operator
+must understand that the selected cloud role can receive the task
+and expert advice. Missing credentials, unusable ledger, blocked
+budget or insufficient remaining full-schedule reservations fail
+before launching local servers. Preflight is not an atomic reservation:
+each request still reserves against the persistent ledger, and shared
+consumers may exhaust it. All existing scope and export guards remain.
+The registry's explicit apiBudgetScope=cloud meters only fixed cloud
+origins, keeping random loopback aliases out of the stable price-card
+policy. The default apiBudget still requires cards for every API
+route. Cloud-only scope rejects non-API agents and local price cards
+or local provider quotas. Mixed councils cannot claim local-profile
+qualification, and the historical selector remains local-only.
+Credential presence does not establish authentication; operator prices
+are not provider-side billing enforcement. The example uses dummy
+model/paths and illustrative prices, for dry-run only until replaced
+and verified. No paid inference or cloud request in W18 validation.
+
+### Live validation on Home, W18
+
+Ternary-Bonsai 27B PrismML CUDA, 4096 context: one session of three
+tasks, 9/9 confirmed role calls, one server startup (4977 ms),
+total elapsed 15908 ms including startup/cleanup. Separate runs of
+the same three tasks: 7876/9578/8230 ms, 25684 ms total and three
+startups. Observed total reduction 38.1 percent; one nonrandomized
+comparison, no independent quality scoring. Final strict-report
+version also completed a separate two-task session (6/6 calls,
+one startup, all owned processes exited, lease released). Verified
+no answer/answers field in terminal receipts.
+
+Ternary-Bonsai 27B, Q8_0 KV, context 32768: three fixed-word
+retrieval cases with 16043/24042/30042 reported input tokens,
+all exact matches. TTFT 6124/9450/12191 ms, wall 6192/9502/12243 ms,
+sampled whole-host VRAM max 11446 MiB. Largest actual input
+91.7 percent of configured context. Not a comprehensive long-document
+quality or maximum context test. No new weights downloaded.
+Cloud credentials were missing for all 11 cloud providers on Home;
+mixed-budget logic tested with synthetic transport only. Job was
+listed online, but execution permission was denied in W17 and
+multi-host inference remains unqualified. MoE placement optimization,
+phase-level swapping and persistent service across CLI commands remain
+open.
