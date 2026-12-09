@@ -23,7 +23,7 @@ export async function diagnoseManagedRecovery(input:unknown,options:{dryRun?:boo
  if(!row)return {...base,status:'unavailable',historyTruncated:history.truncated};
  const lease=inspectDeviceLease(p.leaseDir,String(row.deviceId));
  const correlation=lease.status==='present'?(row.leaseId===null?'legacy-unknown':lease.leaseId===row.leaseId?'matches':'different-owner'):lease.status;
- const ports=await Promise.all((row.ports as number[]).map(observePort));
+ const ports=await Promise.all([...(row.ports as number[]),...(typeof row.servicePort==='number'?[row.servicePort]:[])].map(observePort));
  if(options.signal?.aborted)return {...base,status:'cancelled'};
  return {...base,status:'completed',journalState:row.recovery,lease,correlation,ports,processHints:row.processHints,coordinatorPid:row.coordinatorPid,terminal:row.terminal,recoveryDecision:'manual-verification-required',limitations:['loopback-connectivity-only','no-process-identity-attestation','pid-hints-may-be-reused','unjournaled-children-possible','no-process-kill-or-lease-removal']};
 }

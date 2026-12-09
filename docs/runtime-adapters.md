@@ -2009,3 +2009,68 @@ listed online, but execution permission was denied in W17 and
 multi-host inference remains unqualified. MoE placement optimization,
 phase-level swapping and persistent service across CLI commands remain
 open.
+
+## W19: foreground resident service and task scheduling
+
+The optional managedCouncil.service mode keeps the approved local model
+set resident across separate client CLI processes. It replaces task,
+tasks or cases, and disallows cloud agents. The operator runs the
+foreground coordinator explicitly. A service port distinct from all
+model ports binds 127.0.0.1 only; both coordinator and client require
+the same operator-provided 64-character lowercase hex
+CONSILIUM_SERVICE_TOKEN. Generate a fresh random token in the operator
+environment; never put it in a manifest, command line or journal.
+The local trust boundary remains operator-owned binaries, directories,
+processes and loopback; HTTP bearer authentication is not TLS or
+OS peer authentication. No service is installed or auto-started.
+
+Use model-manage with examples/model-management/managed-service.json
+and, from separate clients, managed-service-submit.json. Replace
+placeholder runtime, weight and lease paths before execution.
+The service accepts at most 16 jobs, with one active job and a bounded
+FIFO queue of up to four waiting jobs. Request bodies are bounded,
+duplicate request IDs rejected within the current service lifetime,
+and each job uses a new worker. The original model processes and
+device lease are retained until the job limit, idle timeout, shared
+deadline, cancellation or unconfirmed execution. No automatic retry.
+A client disconnect does not prove that inference stopped; an already
+active job can finish within its bounded deadline. A client timeout
+is unconfirmed, not permission to retry. Idle timeout excludes active
+and queued work. Job/overall deadlines include dispatch; shutdown
+can add bounded overhead. Completed replies are returned in memory;
+only sanitized technical metrics and request IDs are journaled.
+CLI manifests are operator files and are not deleted by the service.
+The recovery diagnosis now includes the service port and accepts up
+to 20 process-start hints. No stale-lease reclamation or PID-based kill.
+
+managedTaskSchedule accepts one to four explicit local-only council
+topologies and up to 16 tasks with explicit variant assignments.
+FIFO preserves submission order and groups consecutive same-variant
+tasks; group-independent explicitly authorizes reordering to group
+same-variant tasks (up to eight per batch). Responses are returned in
+original task order. Each batch checks actual resource admission and
+requires a complete correlated receipt, released lease and confirmed
+process exit before the next batch. On an uncertain result, no further
+dispatch. There is no exclusive lease across batches, no automatic
+model or workload assignment, and no swapping within a council phase.
+The service and scheduler are separate modes. This is bounded
+residency reuse rather than an indefinitely running model daemon.
+
+### Live validation on Home, W19
+
+Ternary-Bonsai 27B PrismML CUDA, context 4096: one foreground CLI
+coordinator and three separate CLI clients. One server launch,
+three completed jobs, six confirmed role calls; per-job execution
+wall times 1803/1906/2242 ms and queue times 0/1784/3689 ms.
+All clients returned answers, the coordinator stopped at the job
+limit, owned processes exited, lease released and evidence recorded.
+No scoring of answer correctness. In a separate grouped schedule,
+three tasks explicitly assigned Ternary/Qwen/Ternary planned three
+FIFO batches or two grouped batches. Actual grouped run started
+Ternary once (startup 5472 ms) and Qwen3-1.7B CUDA once (17107 ms),
+completed all three tasks and returned answers in original order.
+No matched live FIFO latency comparison. No foreign processes evicted,
+no downloads or cloud calls. Job was online but system:exec remained
+denied. MoE placement optimization, cross-device inference, phase-level
+swapping, automatic workload classification and crash reclamation
+remain open.

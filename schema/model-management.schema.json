@@ -2075,6 +2075,175 @@
       "required": [
         "selectedManagedCouncil"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedServiceSubmit": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "requestId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+            }
+          },
+          "required": [
+            "port",
+            "task",
+            "timeoutMs"
+          ]
+        }
+      },
+      "required": [
+        "managedServiceSubmit"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedTaskSchedule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "variants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "launches": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/definitions/managedCouncilLaunch"
+                    },
+                    "minItems": 1,
+                    "maxItems": 4
+                  },
+                  "experts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "profileId": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "profileId"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 4
+                  },
+                  "chair": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "comparison": {
+                    "$ref": "#/definitions/repeatedProfileRanking"
+                  }
+                },
+                "required": [
+                  "id",
+                  "launches",
+                  "experts",
+                  "chair"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "variantId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  }
+                },
+                "required": [
+                  "id",
+                  "variantId",
+                  "task"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "order": {
+              "enum": [
+                "fifo",
+                "group-independent"
+              ]
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "perBatchDeadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "allowLaunch": {
+              "const": true
+            }
+          },
+          "required": [
+            "variants",
+            "tasks",
+            "order",
+            "deadlineMs",
+            "perBatchDeadlineMs",
+            "allowLaunch"
+          ]
+        }
+      },
+      "required": [
+        "managedTaskSchedule"
+      ]
     }
   ],
   "definitions": {
@@ -2981,6 +3150,44 @@
             "agents",
             "apiBudget"
           ]
+        },
+        "service": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "idleMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 120000
+            },
+            "maxJobs": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "queueLimit": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4
+            },
+            "jobTimeoutMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 120000
+            }
+          },
+          "required": [
+            "port",
+            "idleMs",
+            "maxJobs",
+            "queueLimit",
+            "jobTimeoutMs"
+          ]
         }
       },
       "required": [
@@ -3006,6 +3213,11 @@
                 "required": [
                   "cases"
                 ]
+              },
+              {
+                "required": [
+                  "service"
+                ]
               }
             ]
           }
@@ -3024,6 +3236,11 @@
               {
                 "required": [
                   "cases"
+                ]
+              },
+              {
+                "required": [
+                  "service"
                 ]
               }
             ]
@@ -3044,6 +3261,35 @@
                 "required": [
                   "tasks"
                 ]
+              },
+              {
+                "required": [
+                  "service"
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "required": [
+            "service"
+          ],
+          "not": {
+            "anyOf": [
+              {
+                "required": [
+                  "task"
+                ]
+              },
+              {
+                "required": [
+                  "tasks"
+                ]
+              },
+              {
+                "required": [
+                  "cases"
+                ]
               }
             ]
           }
@@ -3060,6 +3306,20 @@
             "not": {
               "required": [
                 "comparison"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "service"
+            ]
+          },
+          "then": {
+            "not": {
+              "required": [
+                "cloud"
               ]
             }
           }

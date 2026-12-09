@@ -1,0 +1,74 @@
+{
+  "managedCouncil": {
+    "launches": [
+      {
+        "gpuIndex": 0,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "reserve": {
+          "ramMiB": 4096,
+          "vramMiB": 2048
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 45000,
+        "allowLaunch": true,
+        "profileId": "qwen",
+        "port": 18083,
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/Qwen3-1.7B-Q4_K_M.gguf",
+        "gpuLayers": 0,
+        "need": {
+          "ramMiB": 4096,
+          "vramMiB": 0
+        }
+      },
+      {
+        "gpuIndex": 0,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "reserve": {
+          "ramMiB": 4096,
+          "vramMiB": 2048
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 45000,
+        "allowLaunch": true,
+        "profileId": "ternary27",
+        "port": 18084,
+        "executable": "C:/absolute/prism/llama-server.exe",
+        "modelFile": "C:/absolute/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+        "gpuLayers": 99,
+        "need": {
+          "ramMiB": 16000,
+          "vramMiB": 11000
+        }
+      }
+    ],
+    "experts": [
+      {
+        "name": "build",
+        "profileId": "qwen"
+      },
+      {
+        "name": "review",
+        "profileId": "ternary27"
+      }
+    ],
+    "chair": "ternary27",
+    "deadlineMs": 240000,
+    "allowLaunch": true,
+    "service": {
+      "port": 18085,
+      "idleMs": 30000,
+      "maxJobs": 4,
+      "queueLimit": 2,
+      "jobTimeoutMs": 45000
+    }
+  }
+}

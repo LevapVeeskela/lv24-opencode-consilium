@@ -1,0 +1,7 @@
+{
+  "managedServiceSubmit": {
+    "port": 18085,
+    "task": "Explain JavaScript array indexing in one sentence.",
+    "timeoutMs": 120000
+  }
+}
