@@ -11,6 +11,7 @@ import {parseGgufHeader} from './gguf-discovery.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
 import {createLaunchJournal} from './managed-launch-journal.js';
+import {confirmLoopbackClosed} from './managed-port-cleanup.js';
 import {providerRequest,inspectProvider,buildProviderInference,parseProviderInference} from './provider-api.js';
 import {benchmarkLocalSeries} from './local-benchmark-series.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
@@ -103,7 +104,9 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     const stopped=!child||exited||launchError&&child.pid===undefined;
     result.ownedProcessExited=stopped;
     // No lease release after unknown child state; retain key file for operator cleanup.
-    result.leaseStatus=stopped&&lease.release()?'released':'retained';
+    const portClosed=child&&child.pid!==undefined?stopped&&await confirmLoopbackClosed(p.port):true;
+    if(child&&child.pid!==undefined)result.portClosed=portClosed;
+    result.leaseStatus=stopped&&portClosed&&lease.release()?'released':'retained';
     if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});result.tempCleanup='completed';}catch{result.tempCleanup='unconfirmed';}}
     if(journal){try{journal.terminal(stopped,String(result.leaseStatus));result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;result.status='unconfirmed';delete result.answer;}}
     if(!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;}

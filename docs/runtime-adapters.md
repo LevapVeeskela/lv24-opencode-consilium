@@ -2353,3 +2353,38 @@ arithmetic task. Two roles completed on one Ternary server,
 final answer contained 45, terminal journal recorded, direct child
 exited and lease released. MCP process exit 0. Native OpenCode
 plugin host execution remains unqualified.
+
+## W25: cleanup and distribution audit
+
+Owned single/multi-server launches now check loopback ports after
+direct-child exit and before releasing the cooperating device lease.
+Only ECONNREFUSED is evidence of a closed IPv4 loopback listener;
+accepting or unknown ports retain the lease. A bounded observation
+does not prove process-tree containment, future availability, or
+absence of other GPU allocations. No foreign socket or PID is killed.
+Multi-server completion also fails closed if terminal journal writing
+fails. Tests exercise an unrelated listener which remains untouched.
+
+Placement study: Ternary-Bonsai-2.5-27B PTQ1_0 on PrismML CUDA,
+99 requested GPU layers. Three candidates, two rotated trials each:
+4096/Q8_0 (6/6, median 228.5 ms, sampled host peak 10686 MiB),
+4096/F16 (6/6, 212 ms, 10948 MiB), and 8192/Q8_0 (5/6,
+10914 MiB; failed per-trial correctness gate). The 4096/F16 winner
+also passed three held-out arithmetic, JavaScript and text retrieval
+cases (3/3, median 196 ms). Seven owned launches completed with
+released leases and recorded evidence. Retrieval tasks used synthetic
+filler, not a representative RAG benchmark. Observed peak is for
+the whole host; no isolated KV effect or general quality claim.
+No automatic production profile mutation.
+
+Distribution: scripts/verify-package.mjs checks two same-build
+archives, public export targets, offline installation into a clean
+consumer with isolated npm config/cache, all 22 public JS subpath
+imports, CLI version and four managed dry-run manifests. npm-publish
+uses the verified archive with SHA-256 recheck and no rebuild.
+runtime-qualification.yml is a manual-only Windows/Linux/macOS
+Node 24 matrix; it was not dispatched. See docs/releasing.md.
+The native OpenCode binary v2.4.5 is installed on Home, but live
+native-plugin execution was not attempted because an isolated
+host configuration and local-only provider route were not verified.
+MCP stdio live validation remains the W24 evidence.

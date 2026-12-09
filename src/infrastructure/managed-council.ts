@@ -9,6 +9,7 @@ import {parseManagedBenchmark} from './managed-benchmark.js';
 import {parseGgufHeader} from './gguf-discovery.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
+import {confirmLoopbackClosed} from './managed-port-cleanup.js';
 import {inspectProvider,providerRequest} from './provider-api.js';
 import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
@@ -73,7 +74,8 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  const children:Owned[]=[],start=performance.now(),remaining=()=>Math.floor(p.deadlineMs-(performance.now()-start));
  const ctl=new AbortController(),cancel=()=>ctl.abort();options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
  const timer=setTimeout(cancel,p.deadlineMs);
- let dir:string|undefined,worker:Owned|undefined,journalCreated=false;
+ let dir:string|undefined,worker:Owned|undefined,journalCreated=false,serviceAttempted=false;
+ const launchedPorts:number[]=[];
  const journal=join(realpathSync(first.leaseDir),'managed-council-'+base.runId+'.json');
  const event=(kind:string,pid:number|undefined,profileId?:string)=>{const fd=openSync(journal+'.events','a',0o600);try{writeFileSync(fd,JSON.stringify({kind,pid:pid??null,profileId,at:new Date().toISOString()})+'\n');fsyncSync(fd);}finally{closeSync(fd);}};
  try{
@@ -93,7 +95,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    if(!await fits(pending)){result.status='resource-denied';return result;}
    if(!await available(l.port)){result.status='port-busy';return result;}
    const alias='owned-'+randomUUID(),args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(l.port),'--ctx-size',String(l.contextTokens),'--parallel','1','--gpu-layers',String(l.gpuLayers),'--device',l.gpuLayers?'CUDA'+l.gpuIndex:'none','--fit','off','--cache-type-k',l.kv,'--cache-type-v',l.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(l.cpuMoe?['--cpu-moe']:l.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(l.cpuMoeLayers)])];
-   const o=own(exe,args,dirname(exe),childEnv(),'ignore');children.push(o);result.execution=true;event('server-start',o.c.pid,l.profileId);
+   const o=own(exe,args,dirname(exe),childEnv(),'ignore');children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);
    const until=performance.now()+l.startupMs,route={provider:'local-compatible',model:alias,port:l.port,maxOutputTokens:512,stream:true};
    let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if('modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
    if(!ready){result.status='startup-unconfirmed';return result;}
@@ -122,18 +124,22 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(p.service){
    let serverLost=false;
    const watch=setInterval(()=>{if(children.some(c=>c.exited||c.failed)){serverLost=true;ctl.abort();}},200);
-   try{const service=await serveCouncilQueue(p.service,(task,ms)=>invoke([{id:'task',task,expected:null}],ms),ctl.signal);result.service=service;result.status=serverLost?'unconfirmed':service.status;}finally{clearInterval(watch);}
+   try{serviceAttempted=true;const service=await serveCouncilQueue(p.service,(task,ms)=>invoke([{id:'task',task,expected:null}],ms),ctl.signal);result.service=service;result.status=serverLost?'unconfirmed':service.status;}finally{clearInterval(watch);}
   }else Object.assign(result,await invoke(p.cases,remaining()));
   return result;
  }catch{return result;}
  finally{
   clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);
   const states=[];if(worker)states.push(await stop(worker));for(const c of children.reverse())states.push(await stop(c));
-  const stopped=states.every(Boolean);result.ownedProcessesExited=stopped;result.leaseStatus=stopped&&lease.release()?'released':'retained';
+  const stopped=states.every(Boolean);result.ownedProcessesExited=stopped;
+  const ports=[...launchedPorts,...(serviceAttempted&&p.service?[p.service.port]:[])];
+  const portsClosed=stopped&&(await Promise.all(ports.map(confirmLoopbackClosed))).every(Boolean);
+  if(ports.length)result.portsClosed=portsClosed;
+  result.leaseStatus=stopped&&portsClosed&&lease.release()?'released':'retained';
   if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{result.tempCleanup='unconfirmed';}}
   // Durable terminal evidence contains no prompts, answers, paths to weights or secrets.
   if(journalCreated&&stopped&&result.leaseStatus==='released'){try{const fd=openSync(journal+'.result','wx',0o600);try{const {answer:ignored,answers:ignoredAnswers,...evidence}=result;writeFileSync(fd,JSON.stringify(evidence)+'\n');fsyncSync(fd);}finally{closeSync(fd);}result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;}}
-  if(!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;delete result.answers;}
+  if(!stopped||result.leaseStatus!=='released'||journalCreated&&result.evidenceRecorded!==true){result.status='unconfirmed';delete result.answer;delete result.answers;}
  }
 }
 

@@ -64,7 +64,8 @@
     "test": "npm run build && node --test --test-concurrency=2 \"test/*.test.mjs\"",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "eval:report": "node scripts/eval-report.mjs"
+    "eval:report": "node scripts/eval-report.mjs",
+    "package:verify": "node scripts/verify-package.mjs"
   },
   "keywords": [
     "opencode",

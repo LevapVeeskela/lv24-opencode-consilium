@@ -85,24 +85,30 @@ jobs:
         if: steps.check.outputs.skip == 'false'
         run: npm test
 
-      # Trusted Publishing: npm exchanges the GitHub OIDC token for a
-      # short-lived publish credential. No NODE_AUTH_TOKEN is set.
+      - name: Verify the exact distribution
+        if: steps.check.outputs.skip == 'false'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/consilium-verified"
+          npm run --silent package:verify -- "$RUNNER_TEMP/consilium-verified" > "$RUNNER_TEMP/consilium-verified.json"
+          cat "$RUNNER_TEMP/consilium-verified.json"
+
+      # Trusted Publishing uses the verified tarball, without rebuilding.
       - name: Publish with provenance
         if: steps.check.outputs.skip == 'false'
         run: |
           set -euo pipefail
-          set +e
-          output="$(npm publish --provenance --access public 2>&1)"
-          status=$?
-          set -e
-          printf '%s\n' "$output"
-          if [ "$status" -ne 0 ]; then
-            # A release can race a manual bootstrap: npm view may not see the
-            # version yet, but the registry already has it. Treat this exact
-            # conflict as success so an already-published release is green.
-            if printf '%s\n' "$output" | grep -Eq 'E409|EPUBLISHCONFLICT|previously staged version|Cannot publish over'; then
-              echo "::notice::Version is already published on npm; skipping publish."
-              exit 0
-            fi
-            exit "$status"
-          fi
+          archive="$(node --input-type=module -e '
+            import {readFileSync} from "node:fs";
+            import {createHash} from "node:crypto";
+            import {join} from "node:path";
+            const root=process.env.RUNNER_TEMP;
+            const receipt=JSON.parse(readFileSync(join(root,"consilium-verified.json"),"utf8"));
+            const pkg=JSON.parse(readFileSync("package.json","utf8"));
+            const expected=pkg.name+"-"+pkg.version+".tgz";
+            if(receipt.status!=="passed"||receipt.reproducible!==true||receipt.version!==pkg.version||receipt.archive!==expected||!(/^[a-f0-9]{64}$/).test(receipt.sha256))throw Error("Invalid package verification receipt");
+            const archive=join(root,"consilium-verified",expected);
+            if(createHash("sha256").update(readFileSync(archive)).digest("hex")!==receipt.sha256)throw Error("Verified archive changed");
+            console.log(archive);
+          ')"
+          npm publish "$archive" --ignore-scripts --provenance --access public

@@ -50,6 +50,7 @@ first release creates the project. Details: [`docs/pypi.md`](pypi.md).
 
    ```bash
    npm test
+   npm run package:verify
    python -m unittest discover -s python/tests
    git status --short            # review every path first
    git add <the files of this release>   # explicit paths, not "git add -A"
@@ -91,3 +92,21 @@ first release creates the project. Details: [`docs/pypi.md`](pypi.md).
    pip index versions lv24-opencode-consilium
    docker run --rm ghcr.io/levapveeskela/lv24-opencode-consilium:X.Y.Z --version
    ```
+
+## Verified npm artifact gate
+
+After building and testing, run `npm run package:verify`. It
+creates two archives from the same build with lifecycle scripts
+disabled and compares SHA-256. It checks allowed archive paths,
+public export and binary targets, then installs one tarball offline
+into a new temporary consumer with an isolated npm cache and config.
+The consumer imports every public JS export and runs version and
+managed CLI dry-run checks. It does not publish or execute models.
+Use `npm run package:verify -- <absolute-output-directory>` to
+retain the verified archive. The npm publish workflow verifies the
+archive hash against the receipt immediately before publishing that
+same tarball with lifecycle scripts disabled. The manual-only
+runtime-qualification workflow repeats build, tests and packaging
+on Windows, Linux and macOS (Node 24); check budget settings before
+dispatch. Reproducibility means repeated packing of a single build
+on a given host, not byte-identical cross-OS builds.
