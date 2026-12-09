@@ -1,7 +1,7 @@
 /** Conservative device-wide leases across cooperating coordinator processes.
  * No expiration: after an ambiguous dispatch an operator must verify the device
  * is idle before removing its lease. This is not a distributed lock service. */
-import {lstatSync,realpathSync,writeFileSync,readFileSync,unlinkSync} from 'node:fs';
+import {lstatSync,realpathSync,writeFileSync,readFileSync,unlinkSync,openSync,fsyncSync,closeSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isRecord} from '../shared/record.js';
@@ -11,8 +11,11 @@ export function tryDeviceLease(dir:string,deviceId:string){
   const filename=join(root,'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
   const leaseId=randomUUID();
   const owner=JSON.stringify({schemaVersion:1,leaseId,deviceId,createdAt:new Date().toISOString()})+'\n';
-  try{writeFileSync(filename,owner,{flag:'wx',mode:0o600,encoding:'utf8'});}
+  let fd:number;
+  try{fd=openSync(filename,'wx',0o600);}
   catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')return undefined;throw e;}
+  // If writing or syncing fails, retain the ambiguous lease; no launch follows.
+  try{writeFileSync(fd,owner,{encoding:'utf8'});fsyncSync(fd);}finally{closeSync(fd);}
   let released=false;
   return {leaseId,release():boolean{
     if(released)return true;

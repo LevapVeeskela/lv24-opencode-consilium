@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   readdirSync,
   rmSync,
   writeFileSync
@@ -66,7 +67,7 @@ after(() => {
 });
 
 function mkTemp(prefix = 'consilium-preflight-') {
-  return mkdtempSync(join(tmpdir(), prefix));
+  return mkdtempSync(join(realpathSync.native(tmpdir()), prefix));
 }
 
 function createFakeOpenCode(dir) {

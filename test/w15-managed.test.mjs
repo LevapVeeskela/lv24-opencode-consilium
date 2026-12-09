@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,copyFileSync,chmodSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createServer} from 'node:net';
@@ -39,4 +39,22 @@ test('qualification requires exact declared launch profile; local key cannot be 
  const r=await runQualifiedManagedBenchmark({comparison,launches:[p]},{dryRun:true});assert.equal(r.selectedProfile,'p');assert.equal(r.execution,false);
  await assert.rejects(()=>runQualifiedManagedBenchmark({comparison,launches:[{...p,contextTokens:8192}]},{dryRun:true}),/differs/);
  await assert.rejects(()=>providerRequest({provider:'openai',path:'/v1/models'},1000,undefined,'a'.repeat(64)),/invalid-owned-local-key/);
+});
+
+test('real synthetic child startup crash is fail-closed and records exit and lease cleanup',async t=>{
+ const p=fixture(t),probe=createServer();
+ await new Promise(resolve=>probe.listen(0,'127.0.0.1',resolve));
+ p.port=probe.address().port;await new Promise(resolve=>probe.close(resolve));
+ // A real OS process, not a model: node rejects the llama-specific command line.
+ copyFileSync(process.execPath,p.executable);
+ if(process.platform!=='win32')chmodSync(p.executable,0o700);
+ const r=await runManagedBenchmark({...p,startupMs:4000,deadlineMs:8000});
+ assert.equal(r.execution,true);
+ assert.equal(r.status,'unconfirmed');
+ assert.equal(r.childExit?.unexpected,true);
+ assert.notEqual(r.childExit?.code,0);
+ assert.equal(r.ownedProcessExited,true);
+ assert.equal(r.portClosed,true);
+ assert.equal(r.leaseStatus,'released');
+ assert.equal(r.evidenceRecorded,true);
 });

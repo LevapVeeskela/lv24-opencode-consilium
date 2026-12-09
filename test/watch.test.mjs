@@ -26,7 +26,7 @@ function countOccurrences(haystack, needle) {
 }
 
 function mkTemp(prefix = 'consilium-watch-') {
-  return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  return fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), prefix));
 }
 
 function waitFor(cond, timeoutMs = 5000, stepMs = 25) {

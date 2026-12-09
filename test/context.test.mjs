@@ -276,3 +276,17 @@ test('buildContextPack finds the nearest rules file above cwd', async t => {
   assert.ok(pack.text.includes('ROOT_RULES_SENTINEL'));
   assert.ok(pack.text.includes('export const changed = true;'));
 });
+
+test('context pack canonicalizes alias cwd and refuses a changed file through an escaping parent link', async t => {
+  const root = createRepo(t, {'src/app.ts':'export const x = 1;', 'test/app.test.mjs':'// test'});
+  const parent = mkTemp(), outside = mkTemp(), alias = path.join(parent,'alias');
+  t.after(() => fs.rmSync(parent,{recursive:true,force:true}));
+  t.after(() => fs.rmSync(outside,{recursive:true,force:true}));
+  fs.writeFileSync(path.join(outside,'secret.ts'),'EXTERNAL_CONTENT_SENTINEL');
+  try { fs.symlinkSync(root,alias,'junction'); fs.symlinkSync(outside,path.join(root,'escape'),'junction'); }
+  catch(e) { if (['EPERM','EACCES','UNKNOWN'].includes(e.code)) { t.skip('junction unavailable'); return; } throw e; }
+  const pack = await buildContextPack({cwd:alias,task:'review',diff:'diff --git a/src/app.ts b/src/app.ts\n+++ b/src/app.ts\ndiff --git a/escape/secret.ts b/escape/secret.ts\n+++ b/escape/secret.ts\n'});
+  assert.deepEqual(pack.files,['src/app.ts']);
+  assert.deepEqual(pack.testFiles,['test/app.test.mjs']);
+  assert.ok(!pack.text.includes('EXTERNAL_CONTENT_SENTINEL'));
+});

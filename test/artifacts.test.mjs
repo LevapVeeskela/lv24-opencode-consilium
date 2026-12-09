@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import {
@@ -318,4 +318,22 @@ test('saveArtifact маскирует секреты в task/text/error', () => 
   } finally {
     cleanup(root);
   }
+});
+
+test('loadArtifact accepts a canonical latest reference under an aliased root, not an outside link', t => {
+  const parent = makeTemp();
+  t.after(() => cleanup(parent));
+  const root = path.join(parent, 'real');
+  const alias = path.join(parent, 'alias');
+  const other = path.join(parent, 'other');
+  mkdirSync(root); mkdirSync(other);
+  try { symlinkSync(root, alias, 'junction'); }
+  catch(e) { if (['EPERM','EACCES','UNKNOWN'].includes(e.code)) { t.skip('junction unavailable'); return; } throw e; }
+  const id = '20260101-000000-aaaa';
+  saveArtifact(makeRun(id), {root});
+  const ref = listArtifacts(alias)[0];
+  assert.equal(ref.dir, path.join(realpathSync.native(root), id));
+  assert.equal(loadArtifact(ref.dir, alias).id, id);
+  symlinkSync(root, path.join(other, 'outside-link'), 'junction');
+  assert.throws(() => loadArtifact(path.join(other,'outside-link',id), alias), /вне каталога артефактов/);
 });

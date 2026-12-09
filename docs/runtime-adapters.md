@@ -2388,3 +2388,22 @@ The native OpenCode binary v2.4.5 is installed on Home, but live
 native-plugin execution was not attempted because an isolated
 host configuration and local-only provider route were not verified.
 MCP stdio live validation remains the W24 evidence.
+
+## W26: Windows owned-model jobs and canonical paths
+
+On Windows, managed llama-server launches use a private Win32 Job Object
+with kill-on-close and suspended assignment. The built-in Windows
+PowerShell helper reads one operator-generated launch request on stdin;
+EOF signals coordinator loss. Job cleanup is confirmed by zero active
+processes, followed by the existing loopback check. No stored PID is
+used for termination. Ambiguous cleanup retains the lease. A live
+Ternary inference and coordinator crash were exercised on Home; port
+closure and restored VRAM were observed. On POSIX, the direct-child
+mechanism remains, without crash-tree guarantees. The council worker
+is separately tracked. See the W26 acceptance plan for limitations.
+
+The W26 six-domain exact-answer placement study is available as
+examples/model-management/managed-placement-study-w26.json. Both
+F16 and Q8_0 failed the strict per-trial gate; no profile was recommended
+and the holdout was not executed. This is a bounded fixture, not a broad
+quality benchmark. Local-only static configuration is not OS egress isolation.

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   utimesSync,
   writeFileSync
@@ -17,7 +18,7 @@ import { commandSarif } from '../dist/interfaces/cli/commands/sarif.js';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
 function tempDir(prefix) {
-  return mkdtempSync(join(tmpdir(), `consilium-${prefix}-`));
+  return mkdtempSync(join(realpathSync.native(tmpdir()), `consilium-${prefix}-`));
 }
 
 function cleanup(directory) {

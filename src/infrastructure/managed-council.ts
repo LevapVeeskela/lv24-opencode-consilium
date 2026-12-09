@@ -10,6 +10,7 @@ import {parseGgufHeader} from './gguf-discovery.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
 import {confirmLoopbackClosed} from './managed-port-cleanup.js';
+import {launchManagedServer,awaitManagedServerCleanup} from './managed-server-owner.js';
 import {inspectProvider,providerRequest} from './provider-api.js';
 import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
@@ -47,12 +48,14 @@ export function parseManagedCouncil(v:unknown){
 function childEnv(){const allowed=new Set(['path','systemroot','windir','systemdrive','temp','tmp','home','userprofile','localappdata','appdata','ld_library_path','lang','lc_all']);return Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));}
 async function available(port:number){const s=createServer();return new Promise<boolean>(r=>{s.once('error',()=>r(false));s.listen({host:'127.0.0.1',port,exclusive:true},()=>s.close(e=>r(!e)));});}
 function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv,stdio:'ignore'|'pipe'){
- const c=spawn(exe,args,{cwd,env,shell:false,windowsHide:true,stdio});
- const state={c,exited:false,closed:false,failed:false};
+ const owner=stdio==='ignore'?launchManagedServer(exe,args,cwd,env):undefined;
+ const c=owner?.child??spawn(exe,args,{cwd,env,shell:false,windowsHide:true,stdio});
+ const state={c,owner,exited:false,closed:false,failed:false};
  c.once('exit',()=>state.exited=true);c.once('close',()=>state.closed=true);c.once('error',()=>state.failed=true);return state;
 }
 type Owned=ReturnType<typeof own>;
 async function stop(o:Owned){
+ if(o.owner)return awaitManagedServerCleanup(o.owner);
  if(o.exited||o.failed&&!o.c.pid)return true;
  try{o.c.kill('SIGTERM');}catch{}
  for(let i=0;i<20&&!o.exited;i++)await pause(100);
@@ -97,7 +100,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    const alias='owned-'+randomUUID(),args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(l.port),'--ctx-size',String(l.contextTokens),'--parallel','1','--gpu-layers',String(l.gpuLayers),'--device',l.gpuLayers?'CUDA'+l.gpuIndex:'none','--fit','off','--cache-type-k',l.kv,'--cache-type-v',l.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(l.cpuMoe?['--cpu-moe']:l.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(l.cpuMoeLayers)])];
    const o=own(exe,args,dirname(exe),childEnv(),'ignore');children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);
    const until=performance.now()+l.startupMs,route={provider:'local-compatible',model:alias,port:l.port,maxOutputTokens:512,stream:true};
-   let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if('modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
+   let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if(o.owner?.ready&&'modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
    if(!ready){result.status='startup-unconfirmed';return result;}
    agents.push({id:l.profileId,kind:'custom',transport:'api',api:route});
   }
@@ -115,7 +118,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    w.c.stderr!.resume();w.c.stdin!.on('error',()=>ctl.abort());
    w.c.stdin!.end(JSON.stringify({mode:p.mode,agents,...(p.cloud?{cloud:p.cloud}:{}),experts:p.experts,chair:p.chair,cases,deadlineMs:deadline,requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))}));
    while(!w.closed&&!w.failed&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed)&&performance.now()-started<deadline)await pause(50);
-   if(w.closed&&w.c.exitCode===0&&!overflow&&!ctl.signal.aborted){
+   if(w.closed&&w.c.exitCode===0&&!overflow&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed)){
     const projected=projectCouncilWorkerReport(JSON.parse(out),{mode:p.mode,caseIds:cases.map(c=>c.id),expertNames:p.experts.map(e=>e.name)});
     worker=undefined;return {...projected,status:projected.report.status};
    }
@@ -130,8 +133,11 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  }catch{return result;}
  finally{
   clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);
+  const unexpectedServerExit=children.some(c=>c.exited||c.failed);
+  if(unexpectedServerExit){result.unexpectedServerExit=true;result.status='unconfirmed';delete result.answer;delete result.answers;}
   const states=[];if(worker)states.push(await stop(worker));for(const c of children.reverse())states.push(await stop(c));
   const stopped=states.every(Boolean);result.ownedProcessesExited=stopped;
+  if(children.length)result.serverOwnership=children.map(c=>({mode:c.owner?.mode??'direct-child',containmentConfirmed:c.owner?.mode==='windows-job'&&c.owner.ready,cleanupConfirmed:c.owner?.cleaned===true&&c.owner.closed}));
   const ports=[...launchedPorts,...(serviceAttempted&&p.service?[p.service.port]:[])];
   const portsClosed=stopped&&(await Promise.all(ports.map(confirmLoopbackClosed))).every(Boolean);
   if(ports.length)result.portsClosed=portsClosed;
@@ -139,7 +145,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{result.tempCleanup='unconfirmed';}}
   // Durable terminal evidence contains no prompts, answers, paths to weights or secrets.
   if(journalCreated&&stopped&&result.leaseStatus==='released'){try{const fd=openSync(journal+'.result','wx',0o600);try{const {answer:ignored,answers:ignoredAnswers,...evidence}=result;writeFileSync(fd,JSON.stringify(evidence)+'\n');fsyncSync(fd);}finally{closeSync(fd);}result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;}}
-  if(!stopped||result.leaseStatus!=='released'||journalCreated&&result.evidenceRecorded!==true){result.status='unconfirmed';delete result.answer;delete result.answers;}
+  if(unexpectedServerExit||!stopped||result.leaseStatus!=='released'||journalCreated&&result.evidenceRecorded!==true){result.status='unconfirmed';delete result.answer;delete result.answers;}
  }
 }
 

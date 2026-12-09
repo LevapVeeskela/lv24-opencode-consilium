@@ -1,6 +1,6 @@
 /** Explicit bridge processes. This is not an OS sandbox. */
 import {spawn} from 'node:child_process';
-import {mkdtempSync,rmSync,statSync} from 'node:fs';
+import {mkdtempSync,rmSync,statSync,realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {ExternalAgent,ExternalPacket} from '../domain/external-agent.js';
@@ -12,7 +12,7 @@ export function invokeExternalProcess(agent:ExternalAgent,signal:AbortSignal,tim
   if(signal.aborted)return Promise.resolve({status:'cancelled',cleanup:'not-started'});
   try{if(!statSync(agent.executable).isFile())throw new Error();}catch{return Promise.resolve({status:'failed',cleanup:'not-started'});}
   let cwd:string;
-  try{cwd=mkdtempSync(join(tmpdir(),'consilium-external-'));}catch{return Promise.resolve({status:'failed',cleanup:'not-started'});}
+  try{cwd=mkdtempSync(join(realpathSync.native(tmpdir()),'consilium-external-'));}catch{return Promise.resolve({status:'failed',cleanup:'not-started'});}
   let spec:ExternalProcessSpec;
   try{spec=prepare(cwd);}catch{try{rmSync(cwd,{recursive:true,force:true});}catch{}return Promise.resolve({status:'failed',cleanup:'not-started'});}
   // Do not inherit provider tokens or project-specific environment variables.

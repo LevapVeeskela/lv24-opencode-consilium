@@ -15,6 +15,7 @@ import {
 } from 'node:fs';
 import path from 'node:path';
 import { errorMessage } from '../shared/errors.js';
+import { canonicalizePath, isInside as isCanonicallyInside } from '../shared/paths.js';
 
 /** Options for buildContextPack */
 export interface ContextPackOptions {
@@ -246,7 +247,7 @@ async function getRepoRoot(cwd: string): Promise<string | undefined> {
   try {
     const stdout = await runGit(['rev-parse', '--show-toplevel'], cwd);
     const root = unquoteGitPath(stdout.trim());
-    return root.length > 0 ? path.resolve(root) : undefined;
+    return root.length > 0 ? canonicalizePath(root) : undefined;
   } catch {
     return undefined;
   }
@@ -438,7 +439,7 @@ function resolveChangedFile(
   }
 
   for (const absolute of candidates) {
-    if (isRegularFile(absolute)) {
+    if (isCanonicallyInside(repoRoot ?? cwd, absolute) && isRegularFile(absolute)) {
       return { absolute, display: displayPath(cwd, absolute) };
     }
   }
@@ -804,7 +805,7 @@ class BudgetWriter {
  * предупреждения в соответствующей секции.
  */
 export async function buildContextPack(options: ContextPackOptions): Promise<ContextPackResult> {
-  const cwd = path.resolve(options.cwd);
+  const cwd = canonicalizePath(options.cwd);
   const maxChars = clampInt(options.maxChars, DEFAULT_MAX_CHARS);
   const maxFileChars = clampInt(options.maxFileChars, DEFAULT_MAX_FILE_CHARS);
   const maxFiles = clampInt(options.maxFiles, DEFAULT_MAX_FILES);

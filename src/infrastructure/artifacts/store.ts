@@ -370,8 +370,11 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
   }
 
   // Лексическая проверка: читать можно только внутри каталога артефактов.
-  const relative = path.relative(resolvedRoot, path.resolve(candidate));
-  if (relative.startsWith('..') || path.isAbsolute(relative)) {
+  const lexicallyInside = (base: string) => {
+    const relative = path.relative(base, path.resolve(candidate));
+    return relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative);
+  };
+  if (!lexicallyInside(resolvedRoot) && !lexicallyInside(realRoot)) {
     throw new Error(
       `Путь вне каталога артефактов: "${idOrPath}" (разрешён только ${resolvedRoot})`
     );

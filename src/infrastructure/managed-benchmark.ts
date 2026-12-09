@@ -1,6 +1,7 @@
 /** Own exactly one trusted local llama-server child for a bounded benchmark.
  * No shell, downloads, persistent daemon, PID-based kill, or implicit model choice. */
-import {spawn,type ChildProcess} from 'node:child_process';
+import {type ChildProcess} from 'node:child_process';
+import {launchManagedServer,awaitManagedServerCleanup,type ManagedServerOwner} from './managed-server-owner.js';
 import {lstatSync,realpathSync,mkdtempSync,writeFileSync,rmSync,openSync,readSync,closeSync} from 'node:fs';
 import {basename,dirname,isAbsolute,join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -48,7 +49,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
   const lease=tryDeviceLease(p.leaseDir,p.deviceId);
   if(!lease)return {...base,status:'busy',execution:false};
   const result:Record<string,unknown>={...base,status:'unconfirmed',execution:false};
-  let child:ChildProcess|undefined,exited=false,dir:string|undefined,launchError=false,journal:ReturnType<typeof createLaunchJournal>|undefined;
+  let owner:ManagedServerOwner|undefined,child:ChildProcess|undefined,exited=false,dir:string|undefined,launchError=false,cleanupStarted=false,unexpectedExit=false,journal:ReturnType<typeof createLaunchJournal>|undefined;
   const start=performance.now(),remaining=()=>Math.floor(p.deadlineMs-(performance.now()-start));
   const ctl=new AbortController(),cancel=()=>ctl.abort();
   options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
@@ -62,9 +63,9 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     const key=randomBytes(32).toString('hex'),alias='owned-'+randomUUID(),keyPath=join(dir,'key');
     writeFileSync(keyPath,key+'\n',{mode:0o600,flag:'wx'});
     const args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(p.port),'--ctx-size',String(p.contextTokens),'--parallel','1','--gpu-layers',String(p.gpuLayers),'--device',p.gpuLayers?'CUDA'+p.gpuIndex:'none','--fit','off','--cache-type-k',p.kv,'--cache-type-v',p.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(p.cpuMoe?['--cpu-moe']:p.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(p.cpuMoeLayers)])];
-    journal=createLaunchJournal(p.leaseDir,{deviceId:p.deviceId,leaseId:lease.leaseId,profileId:p.profileId,port:p.port,configurationHash:base.configurationHash});result.launchRunId=journal.runId;
-    child=spawn(exe,args,{cwd:dirname(exe),env:childEnv(),shell:false,windowsHide:true,stdio:'ignore'});
-    child.once('exit',()=>{exited=true;if(serve)ctl.abort();});child.once('error',()=>{launchError=true;if(serve)ctl.abort();});
+    journal=createLaunchJournal(p.leaseDir,{deviceId:p.deviceId,leaseId:lease.leaseId,profileId:p.profileId,port:p.port,configurationHash:base.configurationHash,ownershipMode:process.platform==='win32'?'windows-job':'direct-child'});result.launchRunId=journal.runId;
+    owner=launchManagedServer(exe,args,dirname(exe),childEnv());child=owner.child;result.ownershipMode=owner.mode;
+    child.once('exit',(code,signal)=>{exited=true;result.childExit={code,signal,unexpected:!cleanupStarted};if(!cleanupStarted){unexpectedExit=true;ctl.abort();}});child.once('error',()=>{launchError=true;if(!cleanupStarted)ctl.abort();});
     result.execution=true;journal.started(child.pid??null);
     const until=performance.now()+p.startupMs;
     let ready=false;
@@ -72,7 +73,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     const route={provider:'local-compatible',model:alias,port:p.port,maxOutputTokens:phasePrompt===undefined&&!serve?p.maxOutputTokens:phaseOutputTokens,stream:true};
     while(!exited&&!launchError&&!ctl.signal.aborted&&performance.now()<until){
       const r=await inspectProvider(route,{signal:ctl.signal},transport);
-      if('modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}
+      if(owner.ready&&'modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}
       await sleep(200);
     }
     if(!ready||remaining()<1000){result.status=ctl.signal.aborted?'cancelled':'startup-unconfirmed';return result;}
@@ -95,13 +96,10 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     result.status=report.status;result.report=report;return result;
   }catch{result.status='unconfirmed';return result;}
   finally{
+    cleanupStarted=true;
     clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);
-    if(child&&!exited&&!(launchError&&child.pid===undefined)){
-      try{child.kill('SIGTERM');}catch{}
-      for(let i=0;i<20&&!exited;i++)await sleep(100);
-      if(!exited){try{child.kill('SIGKILL');}catch{}for(let i=0;i<30&&!exited;i++)await sleep(100);}
-    }
-    const stopped=!child||exited||launchError&&child.pid===undefined;
+    const stopped=owner?await awaitManagedServerCleanup(owner):true;
+    if(owner){result.containmentConfirmed=owner.mode==='windows-job'&&owner.ready;result.cleanupConfirmed=stopped;}
     result.ownedProcessExited=stopped;
     // No lease release after unknown child state; retain key file for operator cleanup.
     const portClosed=child&&child.pid!==undefined?stopped&&await confirmLoopbackClosed(p.port):true;
@@ -109,7 +107,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     result.leaseStatus=stopped&&portClosed&&lease.release()?'released':'retained';
     if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});result.tempCleanup='completed';}catch{result.tempCleanup='unconfirmed';}}
     if(journal){try{journal.terminal(stopped,String(result.leaseStatus));result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;result.status='unconfirmed';delete result.answer;}}
-    if(!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;}
+    if(unexpectedExit||!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;}
   }
 }
 

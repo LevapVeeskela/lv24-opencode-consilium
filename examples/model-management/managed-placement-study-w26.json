@@ -1,0 +1,128 @@
+{
+  "managedPlacementStudy": {
+    "launches": [
+      {
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/approved-ternary.gguf",
+        "profileId": "f16",
+        "port": 18083,
+        "gpuIndex": 0,
+        "gpuLayers": 99,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "need": {
+          "ramMiB": 12000,
+          "vramMiB": 11000
+        },
+        "reserve": {
+          "ramMiB": 4000,
+          "vramMiB": 1200
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 12000,
+        "allowLaunch": true
+      },
+      {
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/approved-ternary.gguf",
+        "profileId": "q8",
+        "port": 18083,
+        "gpuIndex": 0,
+        "gpuLayers": 99,
+        "contextTokens": 4096,
+        "kv": "q8_0",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "need": {
+          "ramMiB": 12000,
+          "vramMiB": 11000
+        },
+        "reserve": {
+          "ramMiB": 4000,
+          "vramMiB": 1200
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 12000,
+        "allowLaunch": true
+      }
+    ],
+    "cases": [
+      {
+        "id": "coding",
+        "task": "JavaScript: what integer does [2,3,4].map(x=>x*2).reduce((a,b)=>a+b,0) return? Answer only the integer.",
+        "expected": "18"
+      },
+      {
+        "id": "review",
+        "task": "In `for(let i=0;i<=a.length;i++) use(a[i])`, is the defect an OFF_BY_ONE or DEADLOCK? Output exactly the label.",
+        "expected": "OFF_BY_ONE"
+      },
+      {
+        "id": "reasoning",
+        "task": "A box has 7 red and 5 blue balls; 3 red balls are removed. How many balls remain? Answer only the integer.",
+        "expected": "9"
+      },
+      {
+        "id": "writing",
+        "task": "Correct the grammar, output only the corrected sentence including punctuation: The dogs runs fast.",
+        "expected": "The dogs run fast."
+      },
+      {
+        "id": "translation",
+        "task": "Translate 'доброе утро' to English, lowercase only, no punctuation.",
+        "expected": "good morning"
+      },
+      {
+        "id": "retrieval",
+        "task": "Record A: gate=BLUE; Record B: gate=AMBER; Record C: gate=GREEN. Give only the gate value for Record B.",
+        "expected": "AMBER"
+      }
+    ],
+    "heldOutCases": [
+      {
+        "id": "coding-h",
+        "task": "JavaScript: evaluate Number([1,2,3].includes(4)). Output only the integer.",
+        "expected": "0"
+      },
+      {
+        "id": "review-h",
+        "task": "Two threads lock mutexes in opposite orders; choose DEADLOCK or OFF_BY_ONE. Output exactly the label.",
+        "expected": "DEADLOCK"
+      },
+      {
+        "id": "reasoning-h",
+        "task": "Three boxes have 4, 8 and 12 items. Remove 5 items from the total. Output only the integer.",
+        "expected": "19"
+      },
+      {
+        "id": "writing-h",
+        "task": "Correct the grammar, output only the corrected sentence including punctuation: She have a book.",
+        "expected": "She has a book."
+      },
+      {
+        "id": "translation-h",
+        "task": "Translate 'спасибо' to English. Output exactly two lowercase words, no punctuation.",
+        "expected": "thank you"
+      },
+      {
+        "id": "retrieval-h",
+        "task": "Inventory: unit R7 serial H51, unit P4 serial Z82, unit T9 serial C16. Output only the serial for unit T9.",
+        "expected": "C16"
+      }
+    ],
+    "trials": 2,
+    "minCorrectPerTrial": 6,
+    "minCorrectHeldOut": 6,
+    "maxRamMiB": 90000,
+    "maxVramMiB": 15000,
+    "minContextTokens": 4096,
+    "deadlineMs": 420000,
+    "perRunDeadlineMs": 75000,
+    "maxOutputTokens": 32,
+    "allowLaunch": true
+  }
+}
