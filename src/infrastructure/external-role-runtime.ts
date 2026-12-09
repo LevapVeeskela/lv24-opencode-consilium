@@ -10,6 +10,7 @@ import {acquireDeviceLease} from './device-lease.js';
 import {inspectCluster} from './cluster-inventory.js';
 import {clusterAdmission} from '../domain/models/cluster-resources.js';
 import type {ResourceAdmission} from '../domain/models/local-resources.js';
+import {currentManagedRoleScope} from './managed-role-scope.js';
 
 type Queue={policy:string;active:number;waiting:symbol[];devices:Map<string,number>;uncertain:Set<string>};
 const queues=new WeakMap<RunController,Queue>();
@@ -72,6 +73,9 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
         if(remaining()<min)return skipped('TIMEOUT','No time after packet validation');
         releaseAllowed=false;
       }
+      const scope=currentManagedRoleScope();
+      if(!scope&&agent.api?.provider==='local-compatible'&&agent.api.model.startsWith('managed-w22-'))throw Error('Managed route requires private execution scope');
+      if(scope){const managed=await scope.invoke(options,agent,remaining,signal.signal);if(!managed.success)queue.uncertain.add(device);return {...managed,queueMs};}
       const r=await dispatchExternalAgent(policy.registry,{agentId:agent.id,task:options.prompt,timeoutMs:remaining(),signal:signal.signal});
       if(!['exited','thread-closed','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup))queue.uncertain.add(device);
       // A relay thread closure is not evidence that a timed-out/cancelled remote execution stopped.

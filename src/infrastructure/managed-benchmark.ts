@@ -35,8 +35,8 @@ async function portAvailable(port:number){
   return new Promise<boolean>(resolve=>{server.once('error',()=>resolve(false));server.listen({host:'127.0.0.1',port,exclusive:true},()=>server.close(err=>resolve(!err)));});
 }
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
-async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal},phasePrompt?:string){
-  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,p.maxOutputTokens,p.repetitions,p.warmup??null,...(phasePrompt===undefined?[]:['text-phase-v1',hash(phasePrompt)])]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe};
+async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal},phasePrompt?:string,phaseOutputTokens=256){
+  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,p.maxOutputTokens,p.repetitions,p.warmup??null,...(phasePrompt===undefined?[]:['text-phase-v2',hash(phasePrompt),phaseOutputTokens,p.profileId,p.port,p.deviceId,p.leaseDir,p.need,p.reserve,p.startupMs,p.requestTimeoutMs,p.deadlineMs])]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe};
   if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
   if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
   const exe=realpathSync(p.executable),model=realpathSync(p.modelFile);
@@ -65,7 +65,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     const until=performance.now()+p.startupMs;
     let ready=false;
     const transport:import('./provider-api.js').ProviderTransport=(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),ready?t:Math.floor(until-performance.now()))),signal,key);
-    const route={provider:'local-compatible',model:alias,port:p.port,maxOutputTokens:phasePrompt===undefined?p.maxOutputTokens:256,stream:true};
+    const route={provider:'local-compatible',model:alias,port:p.port,maxOutputTokens:phasePrompt===undefined?p.maxOutputTokens:phaseOutputTokens,stream:true};
     while(!exited&&!launchError&&!ctl.signal.aborted&&performance.now()<until){
       const r=await inspectProvider(route,{signal:ctl.signal},transport);
       if('modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}
@@ -94,9 +94,10 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
 
 export async function runManagedBenchmark(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){return executeManaged(input,options);}
 /** Internal text-only phase, with the same owned-server lifecycle and resource admission. */
-export async function runManagedTextPhase(input:unknown,prompt:string,options:{dryRun?:boolean;signal?:AbortSignal}={}){
+export async function runManagedTextPhase(input:unknown,prompt:string,options:{dryRun?:boolean;signal?:AbortSignal;maxOutputTokens?:number}={}){
+ if(options.maxOutputTokens!==undefined&&!int(options.maxOutputTokens,1,2048))throw Error('Invalid phase output limit');
  const clean=parseLocalBenchmarkCase({task:prompt,expected:'_'}).task;
- return executeManaged(input,options,clean);
+ return executeManaged(input,options,clean,options.maxOutputTokens??256);
 }
 
 /** Apply an explicitly approved qualified profile to one new bounded local benchmark. */

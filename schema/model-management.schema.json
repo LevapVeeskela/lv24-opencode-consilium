@@ -2879,6 +2879,152 @@
       "required": [
         "evidenceManagedSchedule"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedDeliberation": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "launches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/managedCouncilLaunch"
+              },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            "experts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "profileId": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  }
+                },
+                "required": [
+                  "name",
+                  "profileId"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 3
+            },
+            "chair": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "skeptic": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "judge": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+            },
+            "rounds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2
+            },
+            "findings": {
+              "type": "boolean"
+            },
+            "revisionRounds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 8192
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "perPhaseDeadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 120000
+            },
+            "maxOutputTokens": {
+              "type": "integer",
+              "minimum": 64,
+              "maximum": 2048
+            },
+            "allowLaunch": {
+              "const": true
+            }
+          },
+          "required": [
+            "launches",
+            "experts",
+            "chair",
+            "rounds",
+            "findings",
+            "revisionRounds",
+            "task",
+            "deadlineMs",
+            "perPhaseDeadlineMs",
+            "maxOutputTokens",
+            "allowLaunch"
+          ],
+          "allOf": [
+            {
+              "if": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "skeptic"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "judge"
+                    ]
+                  }
+                ]
+              },
+              "then": {
+                "properties": {
+                  "findings": {
+                    "const": true
+                  }
+                }
+              }
+            },
+            {
+              "if": {
+                "properties": {
+                  "revisionRounds": {
+                    "minimum": 1
+                  }
+                }
+              },
+              "then": {
+                "required": [
+                  "judge"
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "required": [
+        "managedDeliberation"
+      ]
     }
   ],
   "definitions": {

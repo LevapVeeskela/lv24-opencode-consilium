@@ -2180,3 +2180,61 @@ The evidence-selected Ternary topology then completed a held-out
 JavaScript filter-length task through evidenceManagedSchedule; one
 server launch, terminal receipt and cleanup confirmed, answer
 contained the expected integer 2 (substring check, not exact scoring).
+
+## W22: standard deliberation with managed phase placement
+
+The new managedDeliberation command executes the actual Consilium.run
+orchestration with approved local GGUF profiles. It supports the
+standard expert, debate (two rounds), optional skeptic, chair, judge
+and conditional revision/re-judge cycle. A role is assigned to an
+explicit profile; the same profile may serve multiple roles. One to
+four profiles, one to three experts, up to two revisions, bounded
+per-call output (64..2048 tokens), per-phase deadline and one run
+deadline. The existing external-role authorization, FIFO slots,
+read-only overlay and retry/fallback rules remain in force. An
+internal AsyncLocalStorage scope intercepts only the exact approved
+routes; the reserved managed-w22 local-compatible aliases cannot
+fall through to normal API dispatch outside this scope. The scope
+is not a project configuration option. The internal hybrid export
+flags satisfy the existing role policy, but no cloud routes or
+credentials are provided. The coordinator uses a private temporary
+cwd; this is not an OS sandbox.
+
+Every dispatched phase launches an owned local server using the
+existing managed benchmark lifecycle, checks fresh admission and
+requires a correlated receipt, confirmed direct child exit and
+lease release before accepting the response. On any failure or
+unconfirmed cleanup, cancel the council and prevent later calls.
+No arbitrary tools, sessions, cloud fallback or foreign process
+eviction. A single model is resident at a time; even consecutive
+calls using the same profile currently reload the weights.
+The shared deadline includes dispatch, but resource sampling and
+bounded process cleanup may add overhead. No exclusive lease across
+the entire run or process-tree crash containment. Phase fingerprints
+include prompt hash, output cap and declared execution settings;
+they do not attest binary/weight content. Receipts omit raw prompts
+and advisory answers. Only a complete run returns its final answer;
+when revision is requested, judge acceptance and accepted/not-needed
+revision are required. A configured reviewer with no assessable claims
+is not silently counted as a completed review. This is a separate
+model-manage manifest entry point, not yet main CLI/MCP/plugin parity.
+
+### W22 validation on Home
+
+A real standard two-round council used Qwen3.6-35B-A3B UD-Q2_K_XL
+(stock v1.1.1, CPU-MoE) and Ternary-Bonsai-2.5-27B PTQ1_0
+(PrismML CUDA), 4096 context, Q8_0 KV. Two expert calls, two debate
+calls and one chair call completed; all five owned processes exited
+and released their leases. Full cycle 66564 ms. Per-call inference
+wall times: 5210, 1534, 20676, 4951 and 4722 ms. The final answer
+contained expected integer 323 (substring check, not exact scoring).
+A synthetic placement runner through the real Consilium cycle
+verified nine calls including skeptic, judge, revision and re-judge;
+the revised answer was selected and judge recommendation accepted.
+This is structural integration evidence, not live model judge/revision
+quality qualification. Separate tests verified unknown cleanup blocks
+queued dispatch, invalid topology/cancellation, overlapping scope
+isolation and no HTTP fallback for reserved aliases.
+No downloads or cloud inference. Consecutive-phase residency reuse,
+full crash recovery and real multi-host/remote provider qualification
+remain open.
