@@ -40,6 +40,8 @@ export * from './application/managed-council-series.js';
 export * from './infrastructure/managed-recovery.js';
 export * from './infrastructure/managed-service-queue.js';
 export * from './application/managed-task-schedule.js';
+export * from './application/managed-phase-council.js';
+export * from './application/auto-managed-schedule.js';
 export * from './infrastructure/gguf-discovery.js';
 export * from './domain/models/provider-telemetry.js';
 export * from './domain/models/api-budget.js';

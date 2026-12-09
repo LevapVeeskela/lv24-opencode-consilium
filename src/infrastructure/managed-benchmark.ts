@@ -10,7 +10,7 @@ import {isRecord} from '../shared/record.js';
 import {parseGgufHeader} from './gguf-discovery.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
-import {providerRequest,inspectProvider} from './provider-api.js';
+import {providerRequest,inspectProvider,buildProviderInference,parseProviderInference} from './provider-api.js';
 import {benchmarkLocalSeries} from './local-benchmark-series.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -35,8 +35,8 @@ async function portAvailable(port:number){
   return new Promise<boolean>(resolve=>{server.once('error',()=>resolve(false));server.listen({host:'127.0.0.1',port,exclusive:true},()=>server.close(err=>resolve(!err)));});
 }
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
-export async function runManagedBenchmark(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
-  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,p.maxOutputTokens,p.repetitions,p.warmup??null]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe};
+async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal},phasePrompt?:string){
+  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,p.maxOutputTokens,p.repetitions,p.warmup??null,...(phasePrompt===undefined?[]:['text-phase-v1',hash(phasePrompt)])]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe};
   if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
   if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
   const exe=realpathSync(p.executable),model=realpathSync(p.modelFile);
@@ -65,13 +65,14 @@ export async function runManagedBenchmark(input:unknown,options:{dryRun?:boolean
     const until=performance.now()+p.startupMs;
     let ready=false;
     const transport:import('./provider-api.js').ProviderTransport=(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),ready?t:Math.floor(until-performance.now()))),signal,key);
-    const route={provider:'local-compatible',model:alias,port:p.port,maxOutputTokens:p.maxOutputTokens,stream:true};
+    const route={provider:'local-compatible',model:alias,port:p.port,maxOutputTokens:phasePrompt===undefined?p.maxOutputTokens:256,stream:true};
     while(!exited&&!launchError&&!ctl.signal.aborted&&performance.now()<until){
       const r=await inspectProvider(route,{signal:ctl.signal},transport);
       if('modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}
       await sleep(200);
     }
     if(!ready||remaining()<1000){result.status=ctl.signal.aborted?'cancelled':'startup-unconfirmed';return result;}
+    if(phasePrompt!==undefined){const reply=await transport(buildProviderInference(route,phasePrompt),Math.min(p.requestTimeoutMs,remaining()),ctl.signal);if(reply.status!==200||ctl.signal.aborted)return result;const parsed=parseProviderInference(route,reply.value);result.answer=parsed.text;result.metrics={inputTokens:parsed.inputTokens,outputTokens:parsed.outputTokens,ttftMs:reply.ttftMs??null,wallMs:reply.wallMs};result.status='completed';return result;}
     const report=await benchmarkLocalSeries({operation:{...route,action:'benchmark',allowMutation:true,timeoutMs:p.requestTimeoutMs,leaseDir:dir,deviceId:p.deviceId,gpuIndex:p.gpuIndex,need:{ramMiB:1,vramMiB:0},reserve:p.reserve,sampleIntervalMs:200},cases:p.cases,...(p.warmup?{warmup:p.warmup}:{}),repetitions:p.repetitions,deadlineMs:Math.min(600000,remaining())},{signal:ctl.signal},transport);
     result.status=report.status;result.report=report;return result;
   }catch{result.status='unconfirmed';return result;}
@@ -87,8 +88,15 @@ export async function runManagedBenchmark(input:unknown,options:{dryRun?:boolean
     // No lease release after unknown child state; retain key file for operator cleanup.
     result.leaseStatus=stopped&&lease.release()?'released':'retained';
     if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});result.tempCleanup='completed';}catch{result.tempCleanup='unconfirmed';}}
-    if(!stopped||result.leaseStatus!=='released')result.status='unconfirmed';
+    if(!stopped||result.leaseStatus!=='released'){result.status='unconfirmed';delete result.answer;}
   }
+}
+
+export async function runManagedBenchmark(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){return executeManaged(input,options);}
+/** Internal text-only phase, with the same owned-server lifecycle and resource admission. */
+export async function runManagedTextPhase(input:unknown,prompt:string,options:{dryRun?:boolean;signal?:AbortSignal}={}){
+ const clean=parseLocalBenchmarkCase({task:prompt,expected:'_'}).task;
+ return executeManaged(input,options,clean);
 }
 
 /** Apply an explicitly approved qualified profile to one new bounded local benchmark. */

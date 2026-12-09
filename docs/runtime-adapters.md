@@ -2074,3 +2074,68 @@ no downloads or cloud calls. Job was online but system:exec remained
 denied. MoE placement optimization, cross-device inference, phase-level
 swapping, automatic workload classification and crash reclamation
 remain open.
+
+## W20: sequential phase placement and explainable workload routing
+
+`managedPhaseCouncil` implements a deliberately separate text-only
+advisory pipeline: one to three independent experts, followed by one
+chair. Each role runs on an explicitly approved local GGUF placement.
+Exactly one owned server is launched at a time; it must exit and
+release its device lease before the next phase. Ports may be reused.
+Each phase checks fresh memory admission and uses authenticated
+loopback inference. Expert advice is treated as untrusted text,
+truncated to 2000 characters per expert for the chair, and not
+included in phase receipts. Final answer is returned in memory.
+Phase output is capped at 256 tokens; a missing terminal response,
+mismatched receipt, unconfirmed cleanup or deadline stops dispatch.
+No fallback, downloads, foreign eviction, code execution or cloud.
+Per-phase lease is not an exclusive reservation across all phases.
+This is not full standard Consilium debate/revision parity, persistent
+residency or OS process-tree containment. A new process is launched
+even for consecutive roles with the same profile. No durable phase
+journal or automatic crash recovery; the existing owned-server lease
+rules apply. Configuration fingerprints bind the declared launch and
+prompt hash, not actual weights or runtime binary.
+
+`autoManagedSchedule` validates all explicitly approved local
+topologies and applies a deterministic, bilingual lexical classifier
+(coding, review, reasoning, translation, writing, general).
+The operator supplies the workload-to-variant table; an optional
+per-task workload overrides lexical classification. Ties and no
+keywords become general, and absent mappings refuse the entire
+schedule before any dispatch. There is no inferred authorization,
+model quality guarantee or semantic classification. Fresh resource
+admission and the W19 scheduler's FIFO or explicitly independent
+grouping apply to selected variants. Decision metadata contains
+scores, reason and approved variant, not raw task text.
+Examples: managed-phase-council.json and auto-managed-schedule.json.
+
+### Live validation on Home, W20
+
+Qwen3.6-35B-A3B UD-Q2_K_XL, stock v1.1.1, 4096 context Q8_0 KV:
+three identical scored tasks, one trial per configuration and a
+separate warm-up. CPU-MoE with 99 requested GPU layers: 3/3 exact,
+wall 1764/1074/989 ms, median 1074 ms, median TTFT 963 ms,
+sampled whole-host VRAM max 3907 MiB. Partial placement with 16
+requested GPU layers and CPU-MoE disabled: 3/3 exact, wall
+1140/1077/829 ms, median 1077 ms, median TTFT 867 ms,
+sampled whole-host VRAM max 6902 MiB. Both servers exited and
+leases released. These are requested placement flags, not independent
+layer-placement attestation. One small trial per configuration;
+no reliable superiority or quality conclusion. The initial attempt
+using the system PATH runtime (b9294) failed startup; owned child
+exited and lease released. Retried with the previously qualified
+explicit v1.1.1 binary rather than changing the installed runtime.
+
+Sequential phase council: Qwen3.6 MoE CPU-expert placement followed
+by Ternary-Bonsai 27B GPU chair, one arithmetic task. Both responses
+confirmed, both children exited and leases released. Expert inference
+9928 ms, chair inference 921 ms, full cycle 20615 ms; final text
+contained the expected integer 323 (substring, not exact scoring).
+Automatic routing separately selected MoE for a reasoning task and
+Ternary for a JavaScript task according to the supplied workload
+map; both completed with returned answers and terminal receipts.
+This does not validate the suitability of the map on unseen tasks.
+No cloud inference or downloads. Physical second-node qualification,
+fine-grained expert placement tuning, broad quality benchmarks and
+automatic crash reclamation remain open.
