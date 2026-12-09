@@ -44,6 +44,8 @@ export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,ti
  const server=createServer({requestTimeout:5000,headersTimeout:3000,maxHeaderSize:4096},async(req,res)=>{
   const auth=Buffer.from(req.headers.authorization??'');
   if(auth.length!==key.length||!timingSafeEqual(auth,key)){reply(res,401,{status:'unauthorized'});return;}
+  if(req.method==='GET'&&req.url==='/v1/status'){reply(res,200,{status:'serving',active,closing,accepted,completed,queued:queue.length,maxJobs:p.maxJobs});return;}
+  if(req.method==='POST'&&req.url==='/v1/stop'&&req.headers['content-length']==='0'&&!req.headers['transfer-encoding']){reply(res,202,{status:'stop-requested',active,queued:queue.length,cleanupConfirmed:false});finish('operator-stop');return;}
   if(req.method!=='POST'||req.url!=='/v1/task'||req.headers['content-type']!=='application/json'){reply(res,400,{status:'invalid'});return;}
   if(closing||accepted>=p.maxJobs||queue.length>=p.queueLimit){reply(res,429,{status:'busy'});return;}
   try{
@@ -90,5 +92,31 @@ export async function submitServiceTask(v:unknown,options:{dryRun?:boolean;signa
   const abort=()=>{req.destroy();finish({status:'unconfirmed'});};
   const timer=setTimeout(abort,v.timeoutMs as number);
   options.signal?.addEventListener('abort',abort,{once:true});req.on('error',()=>finish({status:'unconfirmed'}));req.end(body);if(options.signal?.aborted)abort();
+ });
+}
+
+/** Acknowledgement of stop is not process exit or lease release. */
+export async function controlManagedService(v:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
+ if(!isRecord(v)||Object.keys(v).length!==3||(v.action!=='status'&&v.action!=='stop')||!int(v.port,1024,65535)||!int(v.timeoutMs,1000,10000))throw Error('Invalid service control');
+ const action=v.action,base={schemaVersion:1,action,cleanupConfirmed:false};
+ if(options.dryRun)return {...base,status:'planned',execution:false};
+ const key=serviceKey();
+ if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
+ return new Promise<Record<string,unknown>>(resolve=>{
+  let settled=false;const finish=(r:Record<string,unknown>)=>{if(settled)return;settled=true;clearTimeout(timer);options.signal?.removeEventListener('abort',abort);resolve({...base,execution:action==='stop',...r});};
+  const req=request({host:'127.0.0.1',port:v.port as number,path:action==='status'?'/v1/status':'/v1/stop',method:action==='status'?'GET':'POST',headers:{authorization:'Bearer '+key,'content-length':'0'},agent:false},res=>{
+   let bytes=0;const chunks:Buffer[]=[];
+   res.on('data',(b:Buffer)=>{bytes+=b.length;if(bytes>2048){res.destroy();finish({status:'unconfirmed'});}else chunks.push(b);});res.on('error',()=>finish({status:'unconfirmed'}));
+   res.on('end',()=>{try{
+    if(res.statusCode===401){finish({status:'unauthorized'});return;}
+    const r:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));
+    if(!isRecord(r)||typeof r.active!=='boolean'||!int(r.queued,0,4))throw Error('Invalid control receipt');
+    if(action==='stop'&&res.statusCode===202&&r.status==='stop-requested'&&r.cleanupConfirmed===false)finish({status:'completed',state:'stop-requested',active:r.active,queued:r.queued});
+    else if(action==='status'&&res.statusCode===200&&r.status==='serving'&&typeof r.closing==='boolean'&&int(r.maxJobs,1,16)&&int(r.accepted,0,r.maxJobs)&&int(r.completed,0,r.accepted))finish({status:'completed',state:'serving',active:r.active,queued:r.queued,closing:r.closing,accepted:r.accepted,completed:r.completed,maxJobs:r.maxJobs});
+    else finish({status:'unconfirmed'});
+   }catch{finish({status:'unconfirmed'});}});
+  });
+  const abort=()=>{req.destroy();finish({status:'unconfirmed'});},timer=setTimeout(abort,v.timeoutMs as number);
+  options.signal?.addEventListener('abort',abort,{once:true});req.on('error',()=>finish({status:'unconfirmed'}));req.end();if(options.signal?.aborted)abort();
  });
 }

@@ -1,0 +1,103 @@
+{
+  "managedPlacementStudy": {
+    "launches": [
+      {
+        "gpuIndex": 0,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": true,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "reserve": {
+          "ramMiB": 4096,
+          "vramMiB": 2048
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 45000,
+        "allowLaunch": true,
+        "profileId": "cpu-experts",
+        "port": 18083,
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/approved-moe.gguf",
+        "gpuLayers": 99,
+        "need": {
+          "ramMiB": 20000,
+          "vramMiB": 6000
+        }
+      },
+      {
+        "gpuIndex": 0,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "reserve": {
+          "ramMiB": 4096,
+          "vramMiB": 2048
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 45000,
+        "allowLaunch": true,
+        "profileId": "partial-24",
+        "port": 18083,
+        "executable": "C:/absolute/runtime/llama-server.exe",
+        "modelFile": "C:/absolute/models/approved-moe.gguf",
+        "gpuLayers": 99,
+        "need": {
+          "ramMiB": 20000,
+          "vramMiB": 11000
+        },
+        "cpuMoeLayers": 24
+      }
+    ],
+    "cases": [
+      {
+        "id": "a",
+        "task": "Compute 2 + 2. Reply only with the integer.",
+        "expected": "4"
+      },
+      {
+        "id": "b",
+        "task": "Compute 3 + 2. Reply only with the integer.",
+        "expected": "5"
+      },
+      {
+        "id": "c",
+        "task": "Compute 4 + 2. Reply only with the integer.",
+        "expected": "6"
+      }
+    ],
+    "heldOutCases": [
+      {
+        "id": "d",
+        "task": "Compute 5 + 3. Reply only with the integer.",
+        "expected": "8"
+      },
+      {
+        "id": "e",
+        "task": "Compute 6 + 3. Reply only with the integer.",
+        "expected": "9"
+      },
+      {
+        "id": "f",
+        "task": "Compute 7 + 3. Reply only with the integer.",
+        "expected": "10"
+      }
+    ],
+    "warmup": {
+      "task": "Reply only with the digit 7.",
+      "expected": "7"
+    },
+    "trials": 2,
+    "minCorrectPerTrial": 3,
+    "minCorrectHeldOut": 3,
+    "maxRamMiB": 95000,
+    "maxVramMiB": 14200,
+    "minContextTokens": 4096,
+    "deadlineMs": 420000,
+    "perRunDeadlineMs": 70000,
+    "maxOutputTokens": 32,
+    "allowLaunch": true
+  }
+}

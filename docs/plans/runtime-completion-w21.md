@@ -35,3 +35,24 @@ the original November audit remains a historical document.
 Indefinite background optimization, online training, distributed tensor
 parallelism, automatic arbitrary-model downloads, and unlimited cloud
 fallback are separate product decisions. Do not silently introduce them.
+
+## W23/W24 progress checkpoint
+
+- Standard deliberation now switches local placements across all role
+  types; consecutive same-profile calls can reuse one owned server.
+  Live expert/debate/chair validated; reviewer/revision only synthetic.
+- Matched placement study with separate held-out gate implemented.
+  Full/partial CPU-MoE comparison completed; no recommended profile
+  after the faster profile failed the held-out gate. More representative
+  workload cases and full binary/library/weight attestation remain open.
+- Durable single-server intent/spawn/terminal journal and read-only
+  recovery diagnosis implemented; intentional pre-spawn coordinator
+  crash preserves matching lease. OS containment and automatic recovery
+  after an actual running model crash remain open.
+- Authenticated foreground service status/stop and shared operator-gated
+  CLI/MCP/plugin entrypoints implemented. Real MCP stdio execution verified; native plugin host execution and
+  indefinite supervised restart not qualified.
+- Physical Job execution remains denied; cloud credentials and explicit
+  paid-call consent still required for real cloud qualification.
+- W25 final audit, package smoke, release-readiness, cross-platform CI
+  and documentation consolidation remain. No release without request.

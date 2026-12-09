@@ -7,6 +7,7 @@
 import { isRecord } from '../../shared/record.js';
 import type { ConsiliumConfig } from '../../domain/types.js';
 import { runConsiliumTool, type ToolRunArgs } from './tool-run.js';
+import {runManagedTool,managedToolConfigured,MANAGED_TOOL_SCHEMA} from './managed-tool.js';
 
 export const TOOL_NAMESPACE = 'consilium';
 export const TOOL_NAME = 'run';
@@ -256,6 +257,7 @@ export async function registerConsilium(
       name: TOOL_NAMESPACE,
       description: 'Council of expert AI agents (Consilium)'
     });
+    if(managedToolConfigured())editor.add({name:'managed',description:'Plan or execute operator-approved local managed deliberation; defaults to dry-run.',input:MANAGED_TOOL_SCHEMA,options:{codemode:false},execute:async(input,context)=>{const r=await runManagedTool(input,{signal:context.signal});if(!['planned','completed'].includes(r.status))throw Error('Managed deliberation did not complete');return {content:[{type:'text' as const,text:JSON.stringify(r,null,2)}]};}});
     editor.add({
       name: TOOL_NAME,
       description: TOOL_DESCRIPTION,

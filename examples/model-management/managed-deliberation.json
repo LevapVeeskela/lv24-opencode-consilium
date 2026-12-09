@@ -70,6 +70,7 @@
     "deadlineMs": 600000,
     "perPhaseDeadlineMs": 60000,
     "maxOutputTokens": 1024,
-    "allowLaunch": true
+    "allowLaunch": true,
+    "reuseResident": true
   }
 }

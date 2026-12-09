@@ -1,0 +1,7 @@
+{
+  "managedServiceControl": {
+    "action": "status",
+    "port": 18085,
+    "timeoutMs": 3000
+  }
+}

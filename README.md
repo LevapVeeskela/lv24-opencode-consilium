@@ -203,3 +203,23 @@ Apache-2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Releases up to and i
 were published under MIT and remain available under it.
 
 If this project helped you, please [star the repository](https://github.com/LevapVeeskela/lv24-opencode-consilium).
+
+### Managed local deliberation (advanced)
+
+The managed runtime supports standard expert/debate/review/revision
+phases with explicit local GGUF placement and optional consecutive
+phase residency. Start with a dry run:
+
+```sh
+consilium model-manage -c examples/model-management/managed-deliberation.json --dry-run
+consilium model-manage -c examples/model-management/managed-placement-study.json --dry-run
+```
+
+Replace placeholder paths and resource envelopes before execution.
+The placement study can refuse a recommendation if held-out quality
+fails. For MCP/native OpenCode plugin, configure an operator-owned
+absolute `CONSILIUM_MANAGED_MANIFEST` path to the deliberation manifest;
+the managed tool defaults to planning. Explicit execution requires
+`CONSILIUM_MANAGED_ALLOW_EXECUTION=1` and tool input `execute: true`.
+See [runtime adapters](docs/runtime-adapters.md) for security boundaries,
+service controls, journals and current validation limits.

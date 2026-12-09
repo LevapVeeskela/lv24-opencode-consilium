@@ -26,7 +26,8 @@ import { toolInitFree } from './init-free.js';
 import { toolFreeModels } from './models.js';
 import { toolConsiliumReplay } from './replay.js';
 import { toolConsiliumRun } from './run.js';
-import { toolError } from './shared.js';
+import { toolError,toolText,setActiveConsilium,clearActiveConsilium } from './shared.js';
+import {runManagedTool} from '../../plugin/managed-tool.js';
 import type { McpToolResult } from './shared.js';
 
 export async function executeTool(
@@ -47,6 +48,10 @@ export async function executeTool(
         return await toolFreeModels(args);
       case 'consilium_doctor':
         return await toolDoctor();
+      case 'consilium_managed_deliberation': {
+        const ctl=new AbortController(),active={cancel:()=>ctl.abort()};setActiveConsilium(active,requestId);
+        try{const r=await runManagedTool(args,{signal:ctl.signal});return {...toolText(JSON.stringify(r,null,2)),...(['completed','planned'].includes(r.status)?{}:{isError:true})};}finally{clearActiveConsilium(active);}
+      }
       case 'consilium_inventory':
         return await toolInventory(args);
       case 'consilium_external_agents':

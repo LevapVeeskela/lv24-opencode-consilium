@@ -23,12 +23,14 @@ import {runManagedBenchmark,runQualifiedManagedBenchmark} from '../../../infrast
 import {runManagedCouncil,runQualifiedManagedCouncil,inspectManagedCouncilHistory,parseManagedCouncilHistory} from '../../../infrastructure/managed-council.js';
 import {runManagedCouncilSeries,compareManagedCouncilSeries,runSelectedManagedCouncil} from '../../../application/managed-council-series.js';
 import {diagnoseManagedRecovery} from '../../../infrastructure/managed-recovery.js';
-import {submitServiceTask} from '../../../infrastructure/managed-service-queue.js';
+import {inspectLaunchRecovery} from '../../../infrastructure/managed-launch-journal.js';
+import {submitServiceTask,controlManagedService} from '../../../infrastructure/managed-service-queue.js';
 import {runManagedTaskSchedule} from '../../../application/managed-task-schedule.js';
 import {runPhaseCouncil} from '../../../application/managed-phase-council.js';
 import {runAutoManagedSchedule} from '../../../application/auto-managed-schedule.js';
 import {runEvidenceManagedSchedule} from '../../../application/evidence-managed-schedule.js';
 import {runManagedDeliberation} from '../../../application/managed-deliberation.js';
+import {runManagedPlacementStudy} from '../../../application/managed-placement-study.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
@@ -53,11 +55,14 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     else if(manifest.ggufScan!==undefined)result=scanGguf(manifest.ggufScan,opts);
     else if(manifest.managedCouncilHistory!==undefined)result=options.dryRun?{status:'planned',execution:false,query:parseManagedCouncilHistory(manifest.managedCouncilHistory)}:inspectManagedCouncilHistory(manifest.managedCouncilHistory);
     else if(manifest.managedPhaseCouncil!==undefined)result=await runPhaseCouncil(manifest.managedPhaseCouncil,opts);
+    else if(manifest.managedPlacementStudy!==undefined)result=await runManagedPlacementStudy(manifest.managedPlacementStudy,opts);
     else if(manifest.managedDeliberation!==undefined)result=await runManagedDeliberation(manifest.managedDeliberation,opts);
     else if(manifest.evidenceManagedSchedule!==undefined)result=await runEvidenceManagedSchedule(manifest.evidenceManagedSchedule,opts);
     else if(manifest.autoManagedSchedule!==undefined)result=await runAutoManagedSchedule(manifest.autoManagedSchedule,opts);
     else if(manifest.managedTaskSchedule!==undefined)result=await runManagedTaskSchedule(manifest.managedTaskSchedule,opts);
+    else if(manifest.managedServiceControl!==undefined)result=await controlManagedService(manifest.managedServiceControl,opts);
     else if(manifest.managedServiceSubmit!==undefined)result=await submitServiceTask(manifest.managedServiceSubmit,opts);
+    else if(manifest.managedLaunchRecovery!==undefined)result=inspectLaunchRecovery(manifest.managedLaunchRecovery,opts);
     else if(manifest.managedRecovery!==undefined)result=await diagnoseManagedRecovery(manifest.managedRecovery,opts);
     else if(manifest.selectedManagedCouncil!==undefined)result=await runSelectedManagedCouncil(manifest.selectedManagedCouncil,opts);
     else if(manifest.managedCouncilSeries!==undefined)result=await runManagedCouncilSeries(manifest.managedCouncilSeries,opts);

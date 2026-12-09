@@ -2238,3 +2238,118 @@ isolation and no HTTP fallback for reserved aliases.
 No downloads or cloud inference. Consecutive-phase residency reuse,
 full crash recovery and real multi-host/remote provider qualification
 remain open.
+
+## W23: consecutive phase residency and placement study
+
+Optional managedDeliberation.reuseResident=true keeps the current
+owned GGUF server alive for consecutive roles assigned to the exact
+same approved profile. The run-scoped session permits one outstanding
+request and at most 16 calls; each request checks current reserve and
+uses a bounded timeout. A completed request is provisional evidence,
+not child exit or lease release. Before switching profiles or returning
+a final answer, the coordinator requires a terminal session receipt,
+confirmed direct-child exit, released lease and recorded evidence.
+A failed request, expired deadline, missing receipt or failed cleanup
+stops subsequent phases; no implicit retry or eviction. A different
+profile starts a new session. This is not a permanent daemon, process
+tree containment, full-run device lease or KV-cache isolation guarantee.
+Default reuseResident=false preserves the cold mode.
+
+The launch option cpuMoeLayers (1..256, only with gpuLayers>0 and
+cpuMoe=false) maps to llama.cpp --n-cpu-moe N. This is a requested
+placement flag, not a measured tensor-level placement. Existing
+qualification formats lacking this field cannot authorize it.
+
+managedPlacementStudy compares two to four explicit configurations
+of the same local runtime and weights over two or three rotated
+trials. Configuration may vary GPU layers, CPU-MoE count, context
+or KV type. It requires disjoint scored and held-out task sets,
+positive per-trial correctness thresholds, explicit observed memory
+ceilings and a minimum context. The same candidate must qualify in
+every scored trial. Rank by total exact matches, median wall time
+and sampled whole-host VRAM, then run one held-out trial of the
+winner. If the held-out gate fails, recommend nothing; do not test
+alternative candidates against the same held-out set until one passes.
+Stop on unknown cleanup, mismatched receipt, changed files, missing
+measurements or exhausted deadline. Runtime executable SHA-256 and
+weight size/mtime/first-64KiB hash are checked before/after each run.
+This is not full-weight or library attestation, statistical proof,
+continuous peak measurement or general workload-quality evidence.
+The study returns advisory evidence; no automatic config mutation.
+
+### W23 live validation
+
+The first resident mixed run completed three requests and failed the
+fourth; all four servers exited and leases released. The cause was
+not established. With output cap 1024 (instead of 512), per-request
+timeout 60s and per-phase 80s, the same arithmetic task completed
+five roles in 64234 ms, four launches. Last Ternary server served
+debate and chair. The final answer contained 323. All four launch
+journals have terminal receipts. No matched latency superiority
+claim due to changed caps and small sample.
+
+Qwen3.6-35B-A3B UD-Q2_K_XL, stock v1.1.1, 4096 context Q8_0 KV,
+99 GPU layers: full CPU-MoE and 24 first MoE layers on CPU, two
+rotated trials, three scored cases per trial. Each profile 6/6 exact.
+Median case wall 1122.5/878.5 ms, sampled whole-host peak VRAM
+4216/10547 MiB. The faster partial profile failed held-out correctness
+(2/3, requirement 3/3); study status insufficient, no recommendation.
+Five launches completed and released leases. No new weights or
+cloud requests. Do not select partial placement solely by latency.
+
+## W24: durable launch evidence, service controls and tool entrypoints
+
+The single-server benchmark/phase/resident lifecycle records an
+exclusive fsynced intent before spawn, with run ID, cooperating
+device/lease identity, profile, configuration hash, port and
+coordinator PID. Spawn PID and terminal exit/lease status are
+appended and fsynced. No prompts, answers, tokens or secrets are
+persisted in the launch journal. A failed terminal write prevents
+a completed receipt. managedLaunchRecovery reads a bounded journal,
+checks event order and lease correlation, and reports incomplete
+or terminal state. It never kills processes, reclaims stale leases
+or treats PID hints as verified identity. A simulated coordinator
+process exited after intent (before spawning a model); the inspector
+preserved the journal and matching lease. Live terminal journal
+from W23 was also read and correlated with the absent lease.
+A crash before intent or between spawn and PID append is still
+possible; OS-backed process containment and safe automated recovery
+are outstanding.
+
+managedServiceControl uses the same local bearer token as service
+submit. status reports active/queued/accepted/completed counts.
+stop is an authenticated graceful stop request: refuse new work,
+skip queued jobs, let the bounded active job finish, then close
+and release the owned resources. A 202 acknowledgement is not proof
+of exit; cleanupConfirmed is always false in the control reply.
+Verify the coordinator terminal receipt or recovery diagnosis.
+No auto-restart, daemon installation or process killing.
+
+MCP tool consilium_managed_deliberation and native OpenCode plugin
+tool consilium managed use one operator-owned manifest configured
+by the absolute CONSILIUM_MANAGED_MANIFEST environment path. Tool
+callers supply only task text and optional execute boolean. Default
+is dry-run, execution requires CONSILIUM_MANAGED_ALLOW_EXECUTION=1
+and execute=true. No tool-supplied path, model, command or credentials,
+no workspace discovery, no cloud or arbitrary tools. The plugin
+registers the extra tool only when the manifest environment variable
+is configured. Keep the manifest outside untrusted project control.
+The MCP server now requests cancellation on shutdown and gives
+queued processing up to 15s to settle; forced exit after the bound
+does not guarantee child cleanup. Both host integrations passed
+synthetic dry-run/denial tests; live inference exercised through
+the shared library rather than through an actual MCP host/plugin.
+CLI examples: managed-deliberation.json, managed-placement-study.json,
+managed-launch-recovery.json, managed-service-control.json.
+Example paths/model names are placeholders, not approved live paths.
+Job online but system:exec SCOPE_DENIED. Real multi-host execution
+and cloud qualification remain external blockers.
+
+Additional real MCP stdio smoke: spawned the packaged bin/mcp.js
+entrypoint with an operator-owned temporary manifest and explicit
+local execution enablement. Initialized protocol 2025-06-18,
+listed the new tool, completed dry-run and executed a synthetic
+arithmetic task. Two roles completed on one Ternary server,
+final answer contained 45, terminal journal recorded, direct child
+exited and lease released. MCP process exit 0. Native OpenCode
+plugin host execution remains unqualified.

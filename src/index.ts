@@ -44,6 +44,8 @@ export * from './application/managed-phase-council.js';
 export * from './application/auto-managed-schedule.js';
 export * from './application/evidence-managed-schedule.js';
 export * from './application/managed-deliberation.js';
+export * from './application/managed-placement-study.js';
+export {inspectLaunchRecovery} from './infrastructure/managed-launch-journal.js';
 export * from './infrastructure/gguf-discovery.js';
 export * from './domain/models/provider-telemetry.js';
 export * from './domain/models/api-budget.js';

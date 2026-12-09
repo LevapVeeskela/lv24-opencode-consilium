@@ -2966,6 +2966,10 @@
             },
             "allowLaunch": {
               "const": true
+            },
+            "reuseResident": {
+              "type": "boolean",
+              "default": false
             }
           },
           "required": [
@@ -3024,6 +3028,236 @@
       },
       "required": [
         "managedDeliberation"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedLaunchRecovery": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "leaseDir": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            },
+            "runId": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"
+            }
+          },
+          "required": [
+            "leaseDir",
+            "runId"
+          ]
+        }
+      },
+      "required": [
+        "managedLaunchRecovery"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedPlacementStudy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "launches": {
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/managedCouncilLaunch"
+              },
+              "minItems": 2,
+              "maxItems": 4
+            },
+            "cases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "id",
+                  "task",
+                  "expected"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 16
+            },
+            "heldOutCases": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9._-]{1,64}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 32768
+                  },
+                  "expected": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  }
+                },
+                "required": [
+                  "id",
+                  "task",
+                  "expected"
+                ]
+              },
+              "minItems": 3,
+              "maxItems": 16
+            },
+            "warmup": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "task": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32768
+                },
+                "expected": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              "required": [
+                "task",
+                "expected"
+              ]
+            },
+            "trials": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 3
+            },
+            "minCorrectPerTrial": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "minCorrectHeldOut": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 16
+            },
+            "maxRamMiB": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1048576
+            },
+            "maxVramMiB": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            },
+            "minContextTokens": {
+              "type": "integer",
+              "minimum": 512,
+              "maximum": 32768
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "perRunDeadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "maxOutputTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 64
+            },
+            "allowLaunch": {
+              "const": true
+            }
+          },
+          "required": [
+            "launches",
+            "cases",
+            "heldOutCases",
+            "trials",
+            "minCorrectPerTrial",
+            "minCorrectHeldOut",
+            "maxRamMiB",
+            "maxVramMiB",
+            "minContextTokens",
+            "deadlineMs",
+            "perRunDeadlineMs",
+            "maxOutputTokens",
+            "allowLaunch"
+          ]
+        }
+      },
+      "required": [
+        "managedPlacementStudy"
+      ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "managedServiceControl": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "action": {
+              "enum": [
+                "status",
+                "stop"
+              ]
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1024,
+              "maximum": 65535
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 10000
+            }
+          },
+          "required": [
+            "action",
+            "port",
+            "timeoutMs"
+          ]
+        }
+      },
+      "required": [
+        "managedServiceControl"
       ]
     }
   ],
@@ -3643,6 +3877,11 @@
         },
         "allowLaunch": {
           "const": true
+        },
+        "cpuMoeLayers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
         }
       },
       "required": [
@@ -3666,6 +3905,25 @@
         "requestTimeoutMs",
         "maxOutputTokens",
         "allowLaunch"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "cpuMoeLayers"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cpuMoe": {
+                "const": false
+              },
+              "gpuLayers": {
+                "minimum": 1
+              }
+            }
+          }
+        }
       ]
     },
     "managedCouncilLaunch": {
@@ -3777,6 +4035,11 @@
         },
         "allowLaunch": {
           "const": true
+        },
+        "cpuMoeLayers": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 256
         }
       },
       "required": [
@@ -3796,6 +4059,25 @@
         "startupMs",
         "requestTimeoutMs",
         "allowLaunch"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "cpuMoeLayers"
+            ]
+          },
+          "then": {
+            "properties": {
+              "cpuMoe": {
+                "const": false
+              },
+              "gpuLayers": {
+                "minimum": 1
+              }
+            }
+          }
+        }
       ]
     },
     "managedCouncil": {

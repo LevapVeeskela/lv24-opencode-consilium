@@ -205,11 +205,13 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     }
   }
 
+  let shuttingDown=false;
   function onSignal(): void {
-    transportClosed = true;
+    if(shuttingDown)return;
+    shuttingDown=true;transportClosed=true;
     cancelActiveConsilium();
-    cleanup();
-    process.exit(0);
+    const timer=setTimeout(()=>{cleanup();process.exit(1);},15000);
+    void queue.then(()=>{clearTimeout(timer);cleanup();process.exit(0);},()=>{clearTimeout(timer);cleanup();process.exit(1);});
   }
 
   process.on('SIGINT', onSignal);
@@ -228,7 +230,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     await Promise.race([
       queue,
       new Promise<void>(resolveTimeout => {
-        const timer = setTimeout(resolveTimeout, 5000);
+        const timer = setTimeout(resolveTimeout, 15000);
         timer.unref();
       })
     ]);

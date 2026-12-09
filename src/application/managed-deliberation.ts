@@ -7,6 +7,7 @@ import {Consilium} from './consilium.js';
 import {mergeWithDefaults} from '../config.js';
 import {isRecord} from '../shared/record.js';
 import {parseManagedBenchmark,runManagedTextPhase} from '../infrastructure/managed-benchmark.js';
+import {openResidentSession} from '../infrastructure/managed-resident-session.js';
 import {withManagedRoleScope} from '../infrastructure/managed-role-scope.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 import {parseExternalRegistry} from '../domain/external-agent.js';
@@ -16,7 +17,7 @@ const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 export function parseManagedDeliberation(v:unknown){
- if(!isRecord(v)||Object.keys(v).some(k=>!['launches','experts','chair','skeptic','judge','rounds','findings','revisionRounds','task','deadlineMs','perPhaseDeadlineMs','maxOutputTokens','allowLaunch'].includes(k))||v.allowLaunch!==true||!Array.isArray(v.launches)||v.launches.length<1||v.launches.length>4||!Array.isArray(v.experts)||v.experts.length<1||v.experts.length>3||!label(v.chair)||(v.rounds!==1&&v.rounds!==2)||typeof v.findings!=='boolean'||!int(v.revisionRounds,0,2)||!int(v.deadlineMs,1000,600000)||!int(v.perPhaseDeadlineMs,1000,Math.min(v.deadlineMs,120000))||!int(v.maxOutputTokens,64,2048)||((v.skeptic!==undefined||v.judge!==undefined)&&!v.findings)||(v.revisionRounds>0&&v.judge===undefined))throw Error('Invalid managed deliberation');
+ if(!isRecord(v)||Object.keys(v).some(k=>!['launches','experts','chair','skeptic','judge','rounds','findings','revisionRounds','task','deadlineMs','perPhaseDeadlineMs','maxOutputTokens','reuseResident','allowLaunch'].includes(k))||(v.reuseResident!==undefined&&typeof v.reuseResident!=='boolean')||v.allowLaunch!==true||!Array.isArray(v.launches)||v.launches.length<1||v.launches.length>4||!Array.isArray(v.experts)||v.experts.length<1||v.experts.length>3||!label(v.chair)||(v.rounds!==1&&v.rounds!==2)||typeof v.findings!=='boolean'||!int(v.revisionRounds,0,2)||!int(v.deadlineMs,1000,600000)||!int(v.perPhaseDeadlineMs,1000,Math.min(v.deadlineMs,120000))||!int(v.maxOutputTokens,64,2048)||((v.skeptic!==undefined||v.judge!==undefined)&&!v.findings)||(v.revisionRounds>0&&v.judge===undefined))throw Error('Invalid managed deliberation');
  const task=parseLocalBenchmarkCase({task:v.task,expected:'_'}).task;
  if(Buffer.byteLength(task)>8192)throw Error('Task limit');
  const launches=v.launches.map(l=>{
@@ -28,7 +29,7 @@ export function parseManagedDeliberation(v:unknown){
  const names=new Set<string>(),experts=v.experts.map(e=>{if(!isRecord(e)||Object.keys(e).length!==2||!label(e.name)||e.name==='chair'||names.has(e.name)||!label(e.profileId)||!ids.includes(e.profileId))throw Error('Invalid expert');names.add(e.name);return {name:e.name,profileId:e.profileId};});
  const chair=v.chair,skeptic=v.skeptic,judge=v.judge;
  if([chair,skeptic,judge].some(x=>x!==undefined&&(!label(x)||!ids.includes(x)))||ids.some(id=>id!==chair&&id!==skeptic&&id!==judge&&!experts.some(e=>e.profileId===id)))throw Error('Unknown or unused placement');
- return {task,launches,experts,chair,skeptic:skeptic as string|undefined,judge:judge as string|undefined,rounds:v.rounds,findings:v.findings,revisionRounds:v.revisionRounds,deadlineMs:v.deadlineMs,perPhaseDeadlineMs:v.perPhaseDeadlineMs,maxOutputTokens:v.maxOutputTokens};
+ return {task,launches,experts,chair,skeptic:skeptic as string|undefined,judge:judge as string|undefined,rounds:v.rounds,findings:v.findings,revisionRounds:v.revisionRounds,deadlineMs:v.deadlineMs,perPhaseDeadlineMs:v.perPhaseDeadlineMs,maxOutputTokens:v.maxOutputTokens,reuseResident:v.reuseResident===true};
 }
 
 export async function runManagedDeliberation(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={},runner:typeof runManagedTextPhase=runManagedTextPhase){
@@ -40,7 +41,8 @@ export async function runManagedDeliberation(input:unknown,options:{dryRun?:bool
   if(l.profileId===p.judge)phases.push('judge');
   return {agentId:l.profileId,phases};
  });
- const base={schemaVersion:1,mode:'standard-consilium-managed-roles',taskHash:hash(p.task),roles,rounds:p.rounds,revisionRounds:p.revisionRounds,limitations:['text-only-local-placements','one-owned-server-per-dispatch','per-phase-lease','no-exclusive-run-reservation','no-cloud-or-tools','no-implicit-fallback']};
+ const base={schemaVersion:1,mode:'standard-consilium-managed-roles',taskHash:hash(p.task),roles,rounds:p.rounds,revisionRounds:p.revisionRounds,limitations:['text-only-local-placements',p.reuseResident?'reuse-consecutive-same-profile':'one-owned-server-per-dispatch','per-phase-lease','no-exclusive-run-reservation','no-cloud-or-tools','no-implicit-fallback']};
+ if(p.reuseResident&&runner!==runManagedTextPhase)throw Error('Resident mode requires owned runtime');
  if(options.dryRun)return {...base,status:'planned',execution:false};
  if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
  const dir=mkdtempSync(join(tmpdir(),'consilium-deliberation-')),start=performance.now(),receipts:Record<string,unknown>[]=[];
@@ -49,7 +51,9 @@ export async function runManagedDeliberation(input:unknown,options:{dryRun?:bool
  const cfg=mergeWithDefaults({cwd:dir,runtime:'hybrid',hybridAllowCloud:true,localOnly:false,readOnly:true,autoDiscoverAgents:false,standalone:true,rounds:p.rounds,findings:p.findings,revisionRounds:p.revisionRounds,adaptiveDeliberation:false,smartExperts:false,fallbackModels:[],experts:p.experts.map(e=>({name:e.name,model:'external/'+e.profileId})),chair:{agent:'general',model:'external/'+p.chair,timeout},skepticModel:p.skeptic?'external/'+p.skeptic:undefined,judgeModel:p.judge?'external/'+p.judge:undefined,hybridRoutes:roles.map(r=>({model:'external/'+r.agentId,runtime:'external-agent'})),externalRolePolicy:{registry,roles,allowFullPrompt:true,concurrency:1,perDeviceConcurrency:1},timeouts:{expert:timeout,chair:timeout,shutdown:1000},runDeadlineMs:p.deadlineMs} as Partial<ConsiliumConfig>);
  const council=new Consilium(cfg),cancel=()=>council.cancel();
  options.signal?.addEventListener('abort',cancel,{once:true});
- let halted=false,executed=false,dispatchAttempted=false;
+ let halted=false,executed=false,dispatchAttempted=false,resident:ReturnType<typeof openResidentSession>|undefined,residentProfile:string|undefined;
+ const sessions:Record<string,unknown>[]=[];
+ const closeResident=async()=>{if(!resident)return true;const s=resident;resident=undefined;residentProfile=undefined;const r=await s.close();sessions.push(r);if(r.execution===true)executed=true;return r.status==='completed'&&r.ownedProcessExited===true&&r.leaseStatus==='released'&&r.evidenceRecorded===true;};
  try{
   const result=await withManagedRoleScope({invoke:async(call,agent,remaining,signal)=>{
    const b={agent:call.agentName,model:call.model,attempt:call.attempt};
@@ -62,21 +66,29 @@ export async function runManagedDeliberation(input:unknown,options:{dryRun?:bool
    try{
     const preview=await runManagedTextPhase(phase,call.prompt,{dryRun:true,maxOutputTokens:p.maxOutputTokens});
     dispatchAttempted=true;
+    if(p.reuseResident){
+     if(resident&&residentProfile!==agent.id&&!await closeResident())throw Error('Unconfirmed prior resident cleanup');
+     if(!resident){resident=openResidentSession({...launch,deadlineMs:Math.floor(p.deadlineMs-(performance.now()-start))},p.maxOutputTokens);residentProfile=agent.id;}
+     const reply=await resident.submit(call.prompt,Math.min(ms,Math.max(1,Math.floor(p.deadlineMs-(performance.now()-start)))),signal);executed=true;
+     receipts.push({...record,status:'completed',configurationHash:preview.configurationHash,metrics:reply.metrics,sessionId:reply.sessionId,reused:reply.reused,cleanup:'resident-request-terminal'});
+     return {...b,text:reply.answer,success:true,usage:{...(reply.metrics.inputTokens===null?{}:{inputTokens:reply.metrics.inputTokens}),...(reply.metrics.outputTokens===null?{}:{outputTokens:reply.metrics.outputTokens})},externalReceipt:{agentId:agent.id,routeKey:String(preview.configurationHash),phase:call.phase,status:'completed',cleanup:'remote-terminal',durationMs:reply.metrics.wallMs,identity:'owned-resident-request',advisory:true}};
+    }
     const r=await runner(phase,call.prompt,{signal,maxOutputTokens:p.maxOutputTokens});
     if(r.execution===true)executed=true;
     if(r.status!=='completed'||r.execution!==true||r.ownedProcessExited!==true||r.leaseStatus!=='released'||r.configurationHash!==preview.configurationHash||r.profileId!==agent.id||typeof r.answer!=='string'||!r.answer.trim()||Buffer.byteLength(r.answer)>30000||!isRecord(r.metrics)||signal.aborted)throw Error('Unconfirmed managed phase');
     const m=r.metrics;
     for(const k of ['inputTokens','outputTokens','ttftMs','wallMs'])if(m[k]!==null&&!int(m[k],0,1048576))throw Error('Invalid phase metric');
     const metrics={inputTokens:m.inputTokens as number|null,outputTokens:m.outputTokens as number|null,ttftMs:m.ttftMs as number|null,wallMs:m.wallMs as number|null};
-    receipts.push({...record,status:'completed',configurationHash:r.configurationHash,metrics,cleanup:'exited',leaseStatus:'released'});
+    receipts.push({...record,status:'completed',configurationHash:r.configurationHash,launchRunId:r.launchRunId,metrics,cleanup:'exited',leaseStatus:'released'});
     return {...b,text:r.answer,success:true,usage:{...(metrics.inputTokens===null?{}:{inputTokens:metrics.inputTokens}),...(metrics.outputTokens===null?{}:{outputTokens:metrics.outputTokens})},externalReceipt:{agentId:agent.id,routeKey:String(r.configurationHash),phase:call.phase,status:'completed',cleanup:'exited',durationMs:metrics.wallMs??0,identity:'owned-process-exit-confirmed',advisory:true,leaseStatus:'released'}};
    }catch{receipts.push({...record,status:'unconfirmed'});return fail('Managed phase failed or cleanup uncertain');}
   }},()=>council.run(p.task));
+  if(!await closeResident())halted=true;
   const attempts=result.metadata?.modelAttempts??[];
   const requiredExperts=attempts.filter(a=>a.phase==='expert'&&a.success).length===p.experts.length;
   const requiredDebate=p.rounds===1||attempts.filter(a=>a.phase==='debate'&&a.success).length===p.experts.length;
   const review=result.metadata?.judge, skeptic=result.metadata?.skeptic,revision=result.metadata?.revision;
   const complete=!halted&&!options.signal?.aborted&&result.success&&requiredExperts&&requiredDebate&&attempts.some(a=>a.phase==='chair'&&a.success)&&attempts.every(a=>a.success)&&(!p.skeptic||skeptic?.status==='completed')&&(!p.judge||review?.status==='completed')&&(!p.revisionRounds||(review?.recommendation==='accept'&&(revision?.status==='accepted'||revision?.status==='not-needed')));
-  return {...base,status:complete?'completed':'partial',execution:executed,dispatchAttempted,receipts,attempts:attempts.map(a=>({phase:a.phase,agent:a.agent,success:a.success,requestedModel:a.requestedModel,errorCode:a.errorCode,cleanup:a.externalReceipt?.cleanup})),...(review?{judge:{status:review.status,recommendation:review.recommendation}}:{}),...(skeptic?{skeptic:{status:skeptic.status}}:{}),...(revision?{revision:{status:revision.status,selectedRound:revision.selectedRound}}:{}),...(complete?{answer:result.chair.text}:{}),wallMs:Math.round(performance.now()-start)};
- }finally{options.signal?.removeEventListener('abort',cancel);rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}
+  return {...base,status:complete?'completed':'partial',execution:executed,dispatchAttempted,receipts,...(p.reuseResident?{sessions,serverLaunches:sessions.filter(s=>s.execution===true).length}:{}),attempts:attempts.map(a=>({phase:a.phase,agent:a.agent,success:a.success,requestedModel:a.requestedModel,errorCode:a.errorCode,cleanup:a.externalReceipt?.cleanup})),...(review?{judge:{status:review.status,recommendation:review.recommendation}}:{}),...(skeptic?{skeptic:{status:skeptic.status}}:{}),...(revision?{revision:{status:revision.status,selectedRound:revision.selectedRound}}:{}),...(complete?{answer:result.chair.text}:{}),wallMs:Math.round(performance.now()-start)};
+ }finally{await closeResident();options.signal?.removeEventListener('abort',cancel);rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}
 }
