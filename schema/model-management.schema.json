@@ -2487,6 +2487,398 @@
       "required": [
         "autoManagedSchedule"
       ]
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "evidenceManagedSchedule": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "variants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "launches": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/definitions/managedCouncilLaunch"
+                    },
+                    "minItems": 1,
+                    "maxItems": 4
+                  },
+                  "experts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "profileId": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "profileId"
+                      ]
+                    },
+                    "minItems": 1,
+                    "maxItems": 4
+                  },
+                  "chair": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "comparison": {
+                    "$ref": "#/definitions/repeatedProfileRanking"
+                  }
+                },
+                "required": [
+                  "id",
+                  "launches",
+                  "experts",
+                  "chair"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 4
+            },
+            "tasks": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  },
+                  "task": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 8192
+                  },
+                  "workload": {
+                    "enum": [
+                      "coding",
+                      "review",
+                      "reasoning",
+                      "translation",
+                      "writing",
+                      "general"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "task"
+                ]
+              },
+              "minItems": 1,
+              "maxItems": 16
+            },
+            "order": {
+              "enum": [
+                "fifo",
+                "group-independent"
+              ]
+            },
+            "deadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "perBatchDeadlineMs": {
+              "type": "integer",
+              "minimum": 1000,
+              "maximum": 600000
+            },
+            "allowLaunch": {
+              "const": true
+            },
+            "qualifications": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 6,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "workload": {
+                    "enum": [
+                      "coding",
+                      "review",
+                      "reasoning",
+                      "translation",
+                      "writing",
+                      "general"
+                    ]
+                  },
+                  "cases": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "task": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192
+                        },
+                        "expected": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 512
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "task",
+                        "expected"
+                      ]
+                    },
+                    "minItems": 3,
+                    "maxItems": 8
+                  },
+                  "repetitions": {
+                    "type": "integer",
+                    "minimum": 2,
+                    "maximum": 3
+                  },
+                  "minCorrectPerTrial": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 8
+                  },
+                  "deadlineMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000
+                  },
+                  "perRunDeadlineMs": {
+                    "type": "integer",
+                    "minimum": 1000,
+                    "maximum": 600000
+                  },
+                  "evidence": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "properties": {
+                      "schemaVersion": {
+                        "const": 1
+                      },
+                      "scoring": {
+                        "const": "chair-exact-match-v1"
+                      },
+                      "caseIds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "minItems": 3,
+                        "maxItems": 8
+                      },
+                      "caseHash": {
+                        "type": "string",
+                        "pattern": "^[a-f0-9]{64}$"
+                      },
+                      "variants": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "additionalProperties": false,
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                            },
+                            "configurationHash": {
+                              "type": "string",
+                              "pattern": "^[a-f0-9]{64}$"
+                            },
+                            "attempts": {
+                              "type": "integer",
+                              "minimum": 2,
+                              "maximum": 5
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "configurationHash",
+                            "attempts"
+                          ]
+                        },
+                        "minItems": 2,
+                        "maxItems": 4
+                      },
+                      "repetitions": {
+                        "type": "integer",
+                        "minimum": 2,
+                        "maximum": 3
+                      },
+                      "minCorrectPerTrial": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 8
+                      },
+                      "runs": {
+                        "type": "array",
+                        "items": {
+                          "oneOf": [
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "trial": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 3
+                                },
+                                "variantId": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                                },
+                                "status": {
+                                  "const": "completed"
+                                },
+                                "runId": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9-]{36}$"
+                                },
+                                "caseHash": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
+                                "configurationHash": {
+                                  "type": "string",
+                                  "pattern": "^[a-f0-9]{64}$"
+                                },
+                                "rows": {
+                                  "type": "array",
+                                  "items": {
+                                    "type": "object",
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "caseId": {
+                                        "type": "string",
+                                        "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                                      },
+                                      "correct": {
+                                        "type": "boolean"
+                                      },
+                                      "wallMs": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 600000
+                                      }
+                                    },
+                                    "required": [
+                                      "caseId",
+                                      "correct",
+                                      "wallMs"
+                                    ]
+                                  },
+                                  "minItems": 3,
+                                  "maxItems": 8
+                                }
+                              },
+                              "required": [
+                                "trial",
+                                "variantId",
+                                "status",
+                                "runId",
+                                "caseHash",
+                                "configurationHash",
+                                "rows"
+                              ]
+                            },
+                            {
+                              "type": "object",
+                              "additionalProperties": false,
+                              "properties": {
+                                "trial": {
+                                  "type": "integer",
+                                  "minimum": 1,
+                                  "maximum": 3
+                                },
+                                "variantId": {
+                                  "type": "string",
+                                  "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "skipped",
+                                    "unconfirmed"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "trial",
+                                "variantId",
+                                "status"
+                              ]
+                            }
+                          ]
+                        },
+                        "minItems": 4,
+                        "maxItems": 12
+                      }
+                    },
+                    "required": [
+                      "schemaVersion",
+                      "scoring",
+                      "caseIds",
+                      "caseHash",
+                      "variants",
+                      "repetitions",
+                      "minCorrectPerTrial",
+                      "runs"
+                    ]
+                  }
+                },
+                "required": [
+                  "workload",
+                  "cases",
+                  "repetitions",
+                  "minCorrectPerTrial",
+                  "deadlineMs",
+                  "perRunDeadlineMs",
+                  "evidence"
+                ]
+              }
+            }
+          },
+          "required": [
+            "variants",
+            "tasks",
+            "order",
+            "deadlineMs",
+            "perBatchDeadlineMs",
+            "allowLaunch",
+            "qualifications"
+          ]
+        }
+      },
+      "required": [
+        "evidenceManagedSchedule"
+      ]
     }
   ],
   "definitions": {

@@ -2139,3 +2139,44 @@ This does not validate the suitability of the map on unseen tasks.
 No cloud inference or downloads. Physical second-node qualification,
 fine-grained expert placement tuning, broad quality benchmarks and
 automatic crash reclamation remain open.
+
+## W21: evidence-qualified workload routing
+
+`evidenceManagedSchedule` builds the workload-to-council mapping from
+explicit matched historical series, not an operator-selected winner.
+It takes the approved variants, new tasks, and 1..6 workload-labeled
+qualifications. Each contains cases, repetition count, per-trial
+threshold, series deadlines and projected comparison evidence. All
+approved topologies and tasks are validated before dispatch. The
+case-set hash, configuration hashes, ordered case IDs, trial settings
+and number of calls must match the series preview. Duplicate workload
+labels, repeated case-set hashes and reused completed run IDs across
+workloads are rejected. Only a complete qualifying matrix supplies a
+route. An absent, partial or nonqualifying category refuses the entire
+schedule; no cross-category or cloud fallback. The selected route
+uses W20 classification (or explicit workload override) and W19 fresh
+admission and grouping. Evidence remains operator-supplied, unsigned
+and unverified; workload labels are operator-defined, exact short
+answers are not general task quality, and repeated cases are not
+independent. No automatic discovery of training or benchmark tasks.
+The example evidence-managed-schedule.synthetic.json has placeholder
+paths and explicitly synthetic receipts: use for dry-run only.
+Real execution requires matching approved variants and actual evidence.
+
+### Live validation on Home, W21
+
+Two homogeneous local council configurations, both 4096 context and
+Q8_0 KV: Qwen3.6-35B-A3B UD-Q2_K_XL (CPU-MoE, stock v1.1.1) and
+Ternary-Bonsai-2.5-27B PTQ1_0 (PrismML CUDA). Three JavaScript
+expression-evaluation cases, two rotated trials, four council
+launches, 24 confirmed role calls. Both configurations scored 6/6
+exact answers; median case wall times 7624.5 and 1189 ms,
+respectively. Evidence recommends Ternary for this specific coding
+case set. No general coding quality or significance claim.
+Job remains online but system:exec is denied. No cloud requests
+or downloads.
+
+The evidence-selected Ternary topology then completed a held-out
+JavaScript filter-length task through evidenceManagedSchedule; one
+server launch, terminal receipt and cleanup confirmed, answer
+contained the expected integer 2 (substring check, not exact scoring).

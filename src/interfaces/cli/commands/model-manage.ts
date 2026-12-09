@@ -27,6 +27,7 @@ import {submitServiceTask} from '../../../infrastructure/managed-service-queue.j
 import {runManagedTaskSchedule} from '../../../application/managed-task-schedule.js';
 import {runPhaseCouncil} from '../../../application/managed-phase-council.js';
 import {runAutoManagedSchedule} from '../../../application/auto-managed-schedule.js';
+import {runEvidenceManagedSchedule} from '../../../application/evidence-managed-schedule.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
 function read(path:string):unknown{
   const fd=openSync(path,'r');
@@ -51,6 +52,7 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     else if(manifest.ggufScan!==undefined)result=scanGguf(manifest.ggufScan,opts);
     else if(manifest.managedCouncilHistory!==undefined)result=options.dryRun?{status:'planned',execution:false,query:parseManagedCouncilHistory(manifest.managedCouncilHistory)}:inspectManagedCouncilHistory(manifest.managedCouncilHistory);
     else if(manifest.managedPhaseCouncil!==undefined)result=await runPhaseCouncil(manifest.managedPhaseCouncil,opts);
+    else if(manifest.evidenceManagedSchedule!==undefined)result=await runEvidenceManagedSchedule(manifest.evidenceManagedSchedule,opts);
     else if(manifest.autoManagedSchedule!==undefined)result=await runAutoManagedSchedule(manifest.autoManagedSchedule,opts);
     else if(manifest.managedTaskSchedule!==undefined)result=await runManagedTaskSchedule(manifest.managedTaskSchedule,opts);
     else if(manifest.managedServiceSubmit!==undefined)result=await submitServiceTask(manifest.managedServiceSubmit,opts);

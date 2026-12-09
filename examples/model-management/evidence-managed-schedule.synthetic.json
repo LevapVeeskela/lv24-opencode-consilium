@@ -1,0 +1,240 @@
+{
+  "evidenceManagedSchedule": {
+    "variants": [
+      {
+        "id": "qwen",
+        "launches": [
+          {
+            "gpuIndex": 0,
+            "contextTokens": 4096,
+            "kv": "f16",
+            "cpuMoe": false,
+            "leaseDir": "C:/absolute/private/device-leases",
+            "deviceId": "operator-device",
+            "reserve": {
+              "ramMiB": 4096,
+              "vramMiB": 2048
+            },
+            "startupMs": 45000,
+            "requestTimeoutMs": 45000,
+            "allowLaunch": true,
+            "profileId": "qwen",
+            "port": 18083,
+            "executable": "C:/absolute/runtime/llama-server.exe",
+            "modelFile": "C:/absolute/models/Qwen3-1.7B-Q4_K_M.gguf",
+            "gpuLayers": 0,
+            "need": {
+              "ramMiB": 4096,
+              "vramMiB": 0
+            }
+          }
+        ],
+        "experts": [
+          {
+            "name": "review",
+            "profileId": "qwen"
+          }
+        ],
+        "chair": "qwen"
+      },
+      {
+        "id": "ternary27",
+        "launches": [
+          {
+            "gpuIndex": 0,
+            "contextTokens": 4096,
+            "kv": "f16",
+            "cpuMoe": false,
+            "leaseDir": "C:/absolute/private/device-leases",
+            "deviceId": "operator-device",
+            "reserve": {
+              "ramMiB": 4096,
+              "vramMiB": 2048
+            },
+            "startupMs": 45000,
+            "requestTimeoutMs": 45000,
+            "allowLaunch": true,
+            "profileId": "ternary27",
+            "port": 18084,
+            "executable": "C:/absolute/prism/llama-server.exe",
+            "modelFile": "C:/absolute/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+            "gpuLayers": 99,
+            "need": {
+              "ramMiB": 16000,
+              "vramMiB": 11000
+            }
+          }
+        ],
+        "experts": [
+          {
+            "name": "review",
+            "profileId": "ternary27"
+          }
+        ],
+        "chair": "ternary27"
+      }
+    ],
+    "tasks": [
+      {
+        "id": "code",
+        "task": "JavaScript: evaluate 8 + 9."
+      }
+    ],
+    "qualifications": [
+      {
+        "workload": "coding",
+        "cases": [
+          {
+            "id": "one",
+            "task": "JavaScript: evaluate 2 + 3.",
+            "expected": "5"
+          },
+          {
+            "id": "two",
+            "task": "JavaScript: evaluate 7 - 3.",
+            "expected": "4"
+          },
+          {
+            "id": "three",
+            "task": "JavaScript: evaluate 2 * 4.",
+            "expected": "8"
+          }
+        ],
+        "repetitions": 2,
+        "minCorrectPerTrial": 3,
+        "deadlineMs": 240000,
+        "perRunDeadlineMs": 100000,
+        "evidence": {
+          "schemaVersion": 1,
+          "scoring": "chair-exact-match-v1",
+          "caseIds": [
+            "one",
+            "two",
+            "three"
+          ],
+          "caseHash": "1ddb99a42dfd26f99b35d9edcd0e0f1a99453f0bb0aa1f5512be69e14603ea25",
+          "variants": [
+            {
+              "id": "qwen",
+              "configurationHash": "1e8df9f55a384d5d7a9cbd5a8669cbbfb9e490570b57f0729d0ac2d80da8cab5",
+              "attempts": 2
+            },
+            {
+              "id": "ternary27",
+              "configurationHash": "24c69a91f2d0a5ed5a852ff245e2b3fa8d1a5e767cb27a3b11cf7c0431773dbf",
+              "attempts": 2
+            }
+          ],
+          "repetitions": 2,
+          "minCorrectPerTrial": 3,
+          "runs": [
+            {
+              "trial": 1,
+              "variantId": "qwen",
+              "status": "completed",
+              "runId": "cf19f5e4-1dc8-4c17-85df-a6bda6b4c66d",
+              "caseHash": "1ddb99a42dfd26f99b35d9edcd0e0f1a99453f0bb0aa1f5512be69e14603ea25",
+              "configurationHash": "1e8df9f55a384d5d7a9cbd5a8669cbbfb9e490570b57f0729d0ac2d80da8cab5",
+              "rows": [
+                {
+                  "caseId": "one",
+                  "correct": true,
+                  "wallMs": 20
+                },
+                {
+                  "caseId": "two",
+                  "correct": true,
+                  "wallMs": 20
+                },
+                {
+                  "caseId": "three",
+                  "correct": true,
+                  "wallMs": 20
+                }
+              ]
+            },
+            {
+              "trial": 1,
+              "variantId": "ternary27",
+              "status": "completed",
+              "runId": "49f5efe1-7f87-4509-85ce-33b8186f0a8c",
+              "caseHash": "1ddb99a42dfd26f99b35d9edcd0e0f1a99453f0bb0aa1f5512be69e14603ea25",
+              "configurationHash": "24c69a91f2d0a5ed5a852ff245e2b3fa8d1a5e767cb27a3b11cf7c0431773dbf",
+              "rows": [
+                {
+                  "caseId": "one",
+                  "correct": true,
+                  "wallMs": 10
+                },
+                {
+                  "caseId": "two",
+                  "correct": true,
+                  "wallMs": 10
+                },
+                {
+                  "caseId": "three",
+                  "correct": true,
+                  "wallMs": 10
+                }
+              ]
+            },
+            {
+              "trial": 2,
+              "variantId": "ternary27",
+              "status": "completed",
+              "runId": "3d786003-8352-4ff5-adfd-4c28a218532d",
+              "caseHash": "1ddb99a42dfd26f99b35d9edcd0e0f1a99453f0bb0aa1f5512be69e14603ea25",
+              "configurationHash": "24c69a91f2d0a5ed5a852ff245e2b3fa8d1a5e767cb27a3b11cf7c0431773dbf",
+              "rows": [
+                {
+                  "caseId": "one",
+                  "correct": true,
+                  "wallMs": 10
+                },
+                {
+                  "caseId": "two",
+                  "correct": true,
+                  "wallMs": 10
+                },
+                {
+                  "caseId": "three",
+                  "correct": true,
+                  "wallMs": 10
+                }
+              ]
+            },
+            {
+              "trial": 2,
+              "variantId": "qwen",
+              "status": "completed",
+              "runId": "1e59ae69-c37b-43dd-9723-6f0bd5e83f65",
+              "caseHash": "1ddb99a42dfd26f99b35d9edcd0e0f1a99453f0bb0aa1f5512be69e14603ea25",
+              "configurationHash": "1e8df9f55a384d5d7a9cbd5a8669cbbfb9e490570b57f0729d0ac2d80da8cab5",
+              "rows": [
+                {
+                  "caseId": "one",
+                  "correct": true,
+                  "wallMs": 20
+                },
+                {
+                  "caseId": "two",
+                  "correct": true,
+                  "wallMs": 20
+                },
+                {
+                  "caseId": "three",
+                  "correct": true,
+                  "wallMs": 20
+                }
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "order": "fifo",
+    "deadlineMs": 240000,
+    "perBatchDeadlineMs": 100000,
+    "allowLaunch": true
+  }
+}
