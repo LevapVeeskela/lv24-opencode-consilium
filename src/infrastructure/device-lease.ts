@@ -1,12 +1,13 @@
 /** Conservative device-wide leases across cooperating coordinator processes.
  * No expiration: after an ambiguous dispatch an operator must verify the device
  * is idle before removing its lease. This is not a distributed lock service. */
-import {lstatSync,realpathSync,writeFileSync,readFileSync,unlinkSync,openSync,fsyncSync,closeSync} from 'node:fs';
+import {lstatSync,realpathSync,writeFileSync,fstatSync,unlinkSync,openSync,fsyncSync,closeSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {isRecord} from '../shared/record.js';
+import {readBoundedRegularFile,type FileIdentity} from './bounded-regular-file.js';
 export function tryDeviceLease(dir:string,deviceId:string){
-  if(!isAbsolute(dir)||!lstatSync(dir).isDirectory())throw new Error('Cluster lease directory must already exist');
+  if(!/^[A-Za-z0-9._:-]{1,128}$/.test(deviceId)||!isAbsolute(dir)||!lstatSync(dir).isDirectory())throw new Error('Cluster lease directory must already exist');
   const root=realpathSync(dir);
   const filename=join(root,'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
   const leaseId=randomUUID();
@@ -15,13 +16,13 @@ export function tryDeviceLease(dir:string,deviceId:string){
   try{fd=openSync(filename,'wx',0o600);}
   catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')return undefined;throw e;}
   // If writing or syncing fails, retain the ambiguous lease; no launch follows.
-  try{writeFileSync(fd,owner,{encoding:'utf8'});fsyncSync(fd);}finally{closeSync(fd);}
+  let identity:FileIdentity;
+  try{writeFileSync(fd,owner,{encoding:'utf8'});fsyncSync(fd);const st=fstatSync(fd,{bigint:true});identity={dev:st.dev,ino:st.ino};}finally{closeSync(fd);}
   let released=false;
   return {leaseId,release():boolean{
     if(released)return true;
     try{
-      const stat=lstatSync(filename);
-      if(!stat.isFile()||stat.size>4096||readFileSync(filename,'utf8')!==owner)return false;
+      if(readBoundedRegularFile(filename,4096,identity).text!==owner)return false;
       unlinkSync(filename);released=true;return true;
     }catch{return false;}
   }};
@@ -41,8 +42,7 @@ export function inspectDeviceLease(dir:string,deviceId:string){
  if(!isAbsolute(dir)||!lstatSync(dir).isDirectory()||!/^[A-Za-z0-9._:-]{1,128}$/.test(deviceId))throw Error('Invalid lease query');
  const filename=join(realpathSync(dir),'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
  try{
-  const stat=lstatSync(filename);if(!stat.isFile()||stat.size>4096)throw Error('Invalid lease file');
-  const v:unknown=JSON.parse(readFileSync(filename,'utf8'));
+  const v:unknown=JSON.parse(readBoundedRegularFile(filename,4096).text);
   if(!isRecord(v)||Object.keys(v).length!==4||v.schemaVersion!==1||v.deviceId!==deviceId||typeof v.leaseId!=='string'||!/^[a-f0-9-]{36}$/.test(v.leaseId)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('Invalid lease identity');
   return {status:'present' as const,leaseId:v.leaseId,createdAt:v.createdAt};
  }catch(e){return {status:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing' as const:'invalid' as const};}

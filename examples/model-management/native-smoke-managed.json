@@ -1,0 +1,46 @@
+{
+  "managedDeliberation": {
+    "launches": [
+      {
+        "executable": "C:/absolute/prism/llama-server.exe",
+        "modelFile": "C:/absolute/models/Ternary-Bonsai-2.5-27B-PTQ1_0.gguf",
+        "profileId": "f16",
+        "port": 18084,
+        "gpuIndex": 0,
+        "gpuLayers": 99,
+        "contextTokens": 4096,
+        "kv": "f16",
+        "cpuMoe": false,
+        "leaseDir": "C:/absolute/private/device-leases",
+        "deviceId": "operator-device",
+        "need": {
+          "ramMiB": 12000,
+          "vramMiB": 11000
+        },
+        "reserve": {
+          "ramMiB": 4000,
+          "vramMiB": 1200
+        },
+        "startupMs": 45000,
+        "requestTimeoutMs": 40000,
+        "allowLaunch": true
+      }
+    ],
+    "experts": [
+      {
+        "name": "review",
+        "profileId": "f16"
+      }
+    ],
+    "chair": "f16",
+    "rounds": 1,
+    "findings": false,
+    "revisionRounds": 0,
+    "task": "Template",
+    "deadlineMs": 110000,
+    "perPhaseDeadlineMs": 60000,
+    "maxOutputTokens": 512,
+    "reuseResident": true,
+    "allowLaunch": true
+  }
+}

@@ -46,3 +46,17 @@ This is **static configuration validation, not network isolation**. Missing endp
 - `doctor` warns about missing keys and risky configuration.
 
 
+
+### Managed runtime evidence and lease trust boundary (W28)
+
+Stable bounded file reads check regular-file type, identity and metadata;
+POSIX opens use no-follow/nonblocking flags. Lease release checks original
+identity and content, journal appends check original identity, and API
+reservation receipts correlate the synced descriptor with its named file.
+These checks do not provide atomic conditional unlink or prevent hostile
+changes to parent directories, rollback of evidence, hardlink aliases, or
+malicious trusted binaries. Keep lease, ledger and manifest directories
+private to the operator and use one stable device namespace across cooperating
+processes. Native managed execution rejects concurrent execution within a
+single host; it is not a distributed lock. Never automatically reclaim
+ambiguous leases or replay unknown jobs.

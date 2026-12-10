@@ -1,0 +1,44 @@
+{
+  "executable": "C:/absolute/runtime/llama-server.exe",
+  "modelFile": "C:/absolute/models/Qwen3-1.7B-Q4_K_M.gguf",
+  "profileId": "qwen3-router",
+  "port": 18083,
+  "gpuIndex": 0,
+  "gpuLayers": 99,
+  "contextTokens": 8192,
+  "kv": "f16",
+  "cpuMoe": false,
+  "leaseDir": "C:/absolute/private/device-leases",
+  "deviceId": "operator-device",
+  "need": {
+    "ramMiB": 4000,
+    "vramMiB": 3500
+  },
+  "reserve": {
+    "ramMiB": 4000,
+    "vramMiB": 3000
+  },
+  "startupMs": 45000,
+  "requestTimeoutMs": 60000,
+  "allowLaunch": true,
+  "deadlineMs": 120000,
+  "maxOutputTokens": 64,
+  "repetitions": 1,
+  "cases": [
+    {
+      "id": "a",
+      "task": "a",
+      "expected": "a"
+    },
+    {
+      "id": "b",
+      "task": "b",
+      "expected": "b"
+    },
+    {
+      "id": "c",
+      "task": "c",
+      "expected": "c"
+    }
+  ]
+}

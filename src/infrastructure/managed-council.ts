@@ -1,6 +1,6 @@
 /** Bounded multi-server council: approved launches only, one cooperating device lease. */
 import {spawn} from 'node:child_process';
-import {lstatSync,realpathSync,mkdtempSync,writeFileSync,rmSync,openSync,readSync,closeSync,fsyncSync,opendirSync,readFileSync} from 'node:fs';
+import {lstatSync,realpathSync,mkdtempSync,writeFileSync,rmSync,openSync,readSync,closeSync,fsyncSync,opendirSync,fstatSync,constants} from 'node:fs';
 import {basename,dirname,join,isAbsolute} from 'node:path';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
@@ -9,6 +9,7 @@ import {parseManagedBenchmark} from './managed-benchmark.js';
 import {parseGgufHeader} from './gguf-discovery.js';
 import {sampleResourceFree} from './hardware.js';
 import {tryDeviceLease} from './device-lease.js';
+import {openCheckedFile,readBoundedRegularFile,type FileIdentity} from './bounded-regular-file.js';
 import {confirmLoopbackClosed} from './managed-port-cleanup.js';
 import {launchManagedServer,awaitManagedServerCleanup} from './managed-server-owner.js';
 import {inspectProvider,providerRequest} from './provider-api.js';
@@ -80,7 +81,12 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  let dir:string|undefined,worker:Owned|undefined,journalCreated=false,serviceAttempted=false;
  const launchedPorts:number[]=[];
  const journal=join(realpathSync(first.leaseDir),'managed-council-'+base.runId+'.json');
- const event=(kind:string,pid:number|undefined,profileId?:string)=>{const fd=openSync(journal+'.events','a',0o600);try{writeFileSync(fd,JSON.stringify({kind,pid:pid??null,profileId,at:new Date().toISOString()})+'\n');fsyncSync(fd);}finally{closeSync(fd);}};
+ let eventIdentity:FileIdentity|undefined;
+ const event=(kind:string,pid:number|undefined,profileId?:string)=>{
+  const path=journal+'.events',line=JSON.stringify({kind,pid:pid??null,profileId,at:new Date().toISOString()})+'\n';
+  const fd=eventIdentity?openCheckedFile(path,constants.O_WRONLY|constants.O_APPEND,8192-Buffer.byteLength(line),eventIdentity).fd:openSync(path,'wx',0o600);
+  try{writeFileSync(fd,line);fsyncSync(fd);const st=fstatSync(fd,{bigint:true});eventIdentity={dev:st.dev,ino:st.ino};}finally{closeSync(fd);}
+ };
  try{
   const fits=async(need:typeof p.need)=>{const f=await sampleResourceFree(need.vramMiB+p.reserve.vramMiB>0?first.gpuIndex:undefined);return !!f&&f.ramMiB>=need.ramMiB+p.reserve.ramMiB&&f.vramMiB>=need.vramMiB+p.reserve.vramMiB;};
   if(!await fits(p.need)){result.status='resource-denied';return result;}
@@ -159,7 +165,7 @@ export function inspectManagedCouncilHistory(value:unknown){
  const root=realpathSync(input.leaseDir);
  if(!lstatSync(input.leaseDir).isDirectory())throw new Error('Invalid history directory');
  const d=opendirSync(root),rows:Record<string,unknown>[]=[];let visited=0,invalid=0,truncated=false;
- const read=(path:string,max:number)=>{const s=lstatSync(path);if(!s.isFile()||s.size>max)throw new Error('Invalid evidence file');return JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(readFileSync(path)));};
+ const read=(path:string,max:number)=>JSON.parse(readBoundedRegularFile(path,max).text);
  const hex=(x:unknown)=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
  try{for(;;){
   if(visited>=5000||rows.length>=input.limit){truncated=true;break;}
@@ -177,7 +183,7 @@ export function inspectManagedCouncilHistory(value:unknown){
     terminal={status:r.status,scoring:r.scoring==='chair-exact-match-v1'?'chair-exact-match-v1':r.scoring==='not-scored'?'not-scored':'legacy-unverified',...(report&&int(report.completed,0,8)?{completed:report.completed,...(r.scoring==='chair-exact-match-v1'&&int(report.correct,0,report.completed)?{correct:report.correct}:{})}:{})};
    }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
    let processHints:Record<string,unknown>[]=[];
-   try{const eventPath=path+'.events',stat=lstatSync(eventPath);if(!stat.isFile()||stat.size>8192)throw Error('Invalid process hints');const lines=new TextDecoder('utf8',{fatal:true}).decode(readFileSync(eventPath)).trim().split('\n');if(lines.length>20)throw Error('Too many process hints');processHints=lines.map(line=>{const x:unknown=JSON.parse(line);if(!isRecord(x)||(x.kind!=='server-start'&&x.kind!=='worker-start')||(x.pid!==null&&!int(x.pid,1,2147483647))||typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at))||(x.kind==='server-start'&&!(j.profiles as unknown[]).includes(x.profileId)))throw Error('Invalid process hint');return {kind:x.kind,pid:x.pid,at:x.at,...(x.kind==='server-start'?{profileId:x.profileId}:{})};});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
+   try{const eventPath=path+'.events';const lines=readBoundedRegularFile(eventPath,8192).text.trim().split('\n');if(lines.length>20)throw Error('Too many process hints');processHints=lines.map(line=>{const x:unknown=JSON.parse(line);if(!isRecord(x)||(x.kind!=='server-start'&&x.kind!=='worker-start')||(x.pid!==null&&!int(x.pid,1,2147483647))||typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at))||(x.kind==='server-start'&&!(j.profiles as unknown[]).includes(x.profileId)))throw Error('Invalid process hint');return {kind:x.kind,pid:x.pid,at:x.at,...(x.kind==='server-start'?{profileId:x.profileId}:{})};});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
    rows.push({runId:j.runId,caseHash:j.caseHash,configurationHash:j.configurationHash,profiles:j.profiles,deviceId:j.deviceId,leaseId:typeof j.leaseId==='string'&&/^[a-f0-9-]{36}$/.test(j.leaseId)?j.leaseId:null,ports:j.ports,...(j.servicePort===undefined?{}:{servicePort:j.servicePort}),coordinatorPid:j.coordinatorPid,createdAt:j.createdAt,processHints,recovery:terminal?'terminal-evidence':'manual-verification-required',...(terminal?{terminal}:{})});
   }catch{invalid++;}
  }}finally{d.closeSync();}

@@ -2426,3 +2426,18 @@ scripts/smoke-native-opencode.mjs defaults to dry-run and takes explicit
 absolute executable and managed-manifest paths; --execute is required for
 real inference. No provider credentials are inherited. Static provider
 policy is not OS-level network isolation.
+
+## W28: file identity and real autonomous native smoke
+
+Managed lease and evidence files use bounded regular-file identity checks.
+Native/MCP explicit managed execution is single-flight per host process;
+separate processes still require the same operator-owned device lease.
+The private directory remains a trust boundary; these checks do not defend
+against a hostile administrator or guarantee atomic conditional unlink.
+
+The native smoke harness now accepts --router-manifest (exclusive of
+--execute), running an approved real local routing model while the managed
+council remains dry-run. Use the paired native-smoke-managed.json and
+native-smoke-router.json examples with approved paths, the same private
+lease namespace and distinct ports. A Qwen3-1.7B tool choice was verified
+through the real OpenCode host. See the W28 acceptance report.
