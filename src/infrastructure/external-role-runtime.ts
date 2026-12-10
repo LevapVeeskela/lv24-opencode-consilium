@@ -80,9 +80,19 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
       if(!['exited','thread-closed','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup))queue.uncertain.add(device);
       // A relay thread closure is not evidence that a timed-out/cancelled remote execution stopped.
       if(agent.transport==='relay'&&r.status!=='completed'&&r.status!=='declined')queue.uncertain.add(device);
-      const success=successfulExternalReceipt(r)&&!options.controller.isCancelled();
       releaseAllowed=['exited','remote-terminal','remote-stop-confirmed','not-started'].includes(r.cleanup);
-      receipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true,...(r.providerUsage?{providerUsage:r.providerUsage}:{}),...(r.apiAdmission?{apiAdmission:r.apiAdmission}:{}),...(r.quota?{quota:r.quota}:{})};
+      // A remote terminal reply is not sufficient when the local coordinator
+      // cannot prove release of its own cluster admission. Decide success and
+      // history only after that final receipt. Never retry a retained lease.
+      let leaseStatus:ExternalRoleReceipt['leaseStatus'];
+      if(lease){
+        const released=releaseAllowed&&lease.release();
+        lease=undefined;
+        leaseStatus=released?'released':releaseAllowed?'release-unconfirmed':'retained';
+        if(!released)queue.uncertain.add(device);
+      }
+      const success=successfulExternalReceipt(r)&&!options.controller.isCancelled()&&(leaseStatus===undefined||leaseStatus==='released');
+      receipt={agentId:agent.id,routeKey:externalRouteKey(agent),phase:options.phase,status:leaseStatus==='release-unconfirmed'&&r.status==='completed'?'failed':r.status,cleanup:r.cleanup,durationMs:r.durationMs,requestId:r.requestId,packetId:r.packetId,remoteRunId:r.remoteRunId,identity:r.identity,advisory:true,...(leaseStatus?{leaseStatus}:{}),...(r.providerUsage?{providerUsage:r.providerUsage}:{}),...(r.apiAdmission?{apiAdmission:r.apiAdmission}:{}),...(r.quota?{quota:r.quota}:{})};
       if(policy.historyDir&&r.cleanup!=='not-started'&&r.status!=='cancelled')receipt.historyRecorded=recordExternalRoleReceipt(policy.historyDir,receipt,success);
       return {...base,queueMs,...(admission?{resourceAdmission:admission}:{}),externalReceipt:receipt,...(r.providerUsage?{usage:{...(r.providerUsage.inputTokens===null?{}:{inputTokens:r.providerUsage.inputTokens}),...(r.providerUsage.outputTokens===null?{}:{outputTokens:r.providerUsage.outputTokens})}}:{}),text:success?r.text??'':'',success,...(success?{}:{errorCode:options.controller.isCancelled()?'CANCELLED' as const:r.apiAdmission&&!r.apiAdmission.admitted?'COST_LIMIT' as const:'EXTERNAL_FAILED' as const,errorMessage:'External role did not complete with confirmed transport receipt'})};
     }catch{

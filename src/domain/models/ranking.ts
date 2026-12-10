@@ -8,7 +8,7 @@ import {
   reliabilityBonus,
   type ReliabilityStore
 } from './reliability.js';
-import type { FreeModel, FreeModelSource } from './catalog.js';
+import type { FreeModel, FreeModelSource } from './catalog-types.js';
 
 const ALPHA_PATTERN = /alpha|preview|stealth|experimental/i;
 const CHAIR_PROMPT = 'Ты председатель консилиума. Синтезируй мнения экспертов и дай итоговый план.';

@@ -20,7 +20,7 @@ import {
   type CouncilPreset,
   type CustomPresetConfig
 } from '../../domain/council/presets.js';
-import { MAX_DEADLINE_MS, sanitizeDeadlineMs } from '../../application/run.js';
+import { MAX_DEADLINE_MS, sanitizeDeadlineMs } from '../../domain/council/deadline.js';
 import {
   DEFAULT_CONFIG,
   DEFAULT_EXPERT_PROMPTS,

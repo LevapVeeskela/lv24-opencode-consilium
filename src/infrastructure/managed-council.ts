@@ -12,7 +12,7 @@ import {openCheckedFile,readBoundedRegularFile,type FileIdentity} from './bounde
 import {confirmLoopbackClosed} from './managed-port-cleanup.js';
 import {launchManagedServer,awaitManagedServerCleanup} from './managed-server-owner.js';
 import {inspectProvider,providerRequest} from './provider-api.js';
-import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.js';
+import {rankRepeatedLocalProfiles} from '../domain/models/repeated-local-profiles.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 import {createServer} from 'node:net';
 import {openWorkerChannel} from './managed-worker-channel.js';
@@ -208,7 +208,7 @@ export async function runQualifiedManagedCouncil(input:unknown,options:{dryRun?:
  if(!isRecord(input.reserve)||Object.keys(input.reserve).length!==2||input.reserve.ramMiB!==first.reserve.ramMiB||input.reserve.vramMiB!==first.reserve.vramMiB)throw new Error('Reserve differs from launch policy');
  const roles=input.roles.map(r=>{if(!isRecord(r)||!label(r.id))throw new Error('Invalid role');return r;});
  if(roles.filter(r=>r.id==='chair').length!==1)throw new Error('Exactly one chair required');
- const {planResidentProfiles}=await import('../application/repeated-local-profiles.js');
+ const {planResidentProfiles}=await import('../domain/models/repeated-local-profiles.js');
  const plan=planResidentProfiles({comparison,roles,allocations:launches.map(l=>({profileId:l.profileId,need:l.need})),free:input.free,reserve:input.reserve,budget:input.budget});
  if(plan.status!=='planned'||!plan.assignments)return {schemaVersion:1,status:plan.status,execution:false,plan};
  const selected=plan.assignments.map(a=>({role:a.role,profileId:a.profile!.id}));

@@ -39,8 +39,8 @@ async function portAvailable(port:number){
 }
 const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
 type SessionInference=(prompt:string,timeoutMs:number,signal:AbortSignal)=>Promise<{answer:string;metrics:{inputTokens:number|null;outputTokens:number|null;ttftMs:number|null;wallMs:number}}>;
-async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal},phasePrompt?:string,phaseOutputTokens=256,serve?:(invoke:SessionInference,signal:AbortSignal)=>Promise<void>){
-  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,...(p.cpuMoeLayers===undefined?[]:['partial-moe',p.cpuMoeLayers]),p.maxOutputTokens,p.repetitions,p.warmup??null,...(serve?['resident-session-v1',phaseOutputTokens,p.profileId,p.port,p.deviceId,p.leaseDir,p.need,p.reserve,p.startupMs,p.requestTimeoutMs,p.deadlineMs]:[]),...(phasePrompt===undefined?[]:['text-phase-v2',hash(phasePrompt),phaseOutputTokens,p.profileId,p.port,p.deviceId,p.leaseDir,p.need,p.reserve,p.startupMs,p.requestTimeoutMs,p.deadlineMs])]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe,...(p.cpuMoeLayers===undefined?{}:{cpuMoeLayers:p.cpuMoeLayers})};
+async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal},phasePrompt?:string,phaseOutputTokens=256,serve?:(invoke:SessionInference,signal:AbortSignal)=>Promise<void>,sessionCallLimit=16){
+  const p=parseManagedBenchmark(input),hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex'),base={schemaVersion:1,profileId:p.profileId,caseHash:hash(p.cases),configurationHash:hash([p.executable,p.modelFile,p.gpuIndex,p.gpuLayers,p.contextTokens,p.kv,p.cpuMoe,...(p.cpuMoeLayers===undefined?[]:['partial-moe',p.cpuMoeLayers]),p.maxOutputTokens,p.repetitions,p.warmup??null,...(serve?['resident-session-v1',phaseOutputTokens,...(sessionCallLimit===16?[]:['call-limit',sessionCallLimit]),p.profileId,p.port,p.deviceId,p.leaseDir,p.need,p.reserve,p.startupMs,p.requestTimeoutMs,p.deadlineMs]:[]),...(phasePrompt===undefined?[]:['text-phase-v2',hash(phasePrompt),phaseOutputTokens,p.profileId,p.port,p.deviceId,p.leaseDir,p.need,p.reserve,p.startupMs,p.requestTimeoutMs,p.deadlineMs])]),contextTokens:p.contextTokens,gpuLayers:p.gpuLayers,kv:p.kv,cpuMoe:p.cpuMoe,...(p.cpuMoeLayers===undefined?{}:{cpuMoeLayers:p.cpuMoeLayers})};
   if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
   if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
   const exe=realpathSync(p.executable),model=realpathSync(p.modelFile);
@@ -81,7 +81,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
       let calls=0;
       await serve(async(prompt,ms,signal)=>{
         result.failureStage='resident-admission';
-        if(++calls>16||signal.aborted||ctl.signal.aborted||exited||remaining()<1000)throw Error('Resident inference unavailable');
+        if(++calls>sessionCallLimit||signal.aborted||ctl.signal.aborted||exited||remaining()<1000)throw Error('Resident inference unavailable');
         const clean=parseLocalBenchmarkCase({task:prompt,expected:'_'}).task;
         const free=await sampleResourceFree(p.reserve.vramMiB>0?p.gpuIndex:undefined);
         if(!free||free.ramMiB<p.reserve.ramMiB||free.vramMiB<p.reserve.vramMiB||signal.aborted||ctl.signal.aborted)throw Error('Resident reserve unavailable');
@@ -120,15 +120,15 @@ export async function runManagedTextPhase(input:unknown,prompt:string,options:{d
 }
 
 /** Private resident session; caller must await terminal cleanup before accepting final results. */
-export async function runManagedTextSession(input:unknown,serve:(invoke:SessionInference,signal:AbortSignal)=>Promise<void>,options:{signal?:AbortSignal;maxOutputTokens:number}){
- if(!int(options.maxOutputTokens,1,2048))throw Error('Invalid phase output limit');
- return executeManaged(input,options,undefined,options.maxOutputTokens,serve);
+export async function runManagedTextSession(input:unknown,serve:(invoke:SessionInference,signal:AbortSignal)=>Promise<void>,options:{signal?:AbortSignal;maxOutputTokens:number;maxCalls?:number}){
+ if(!int(options.maxOutputTokens,1,2048)||!int(options.maxCalls??16,1,128))throw Error('Invalid resident session limits');
+ return executeManaged(input,options,undefined,options.maxOutputTokens,serve,options.maxCalls??16);
 }
 
 /** Apply an explicitly approved qualified profile to one new bounded local benchmark. */
 export async function runQualifiedManagedBenchmark(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
   if(!isRecord(input)||Object.keys(input).length!==2||!Array.isArray(input.launches)||!input.launches.length||input.launches.length>16)throw new Error('Invalid qualified launch manifest');
-  const {rankRepeatedLocalProfiles}=await import('../application/repeated-local-profiles.js');
+  const {rankRepeatedLocalProfiles}=await import('../domain/models/repeated-local-profiles.js');
   const comparison=rankRepeatedLocalProfiles(input.comparison),seen=new Set<string>();
   const launches=input.launches.map(v=>{
     const p=parseManagedBenchmark(v),profile=comparison.results.find(r=>r.id===p.profileId);

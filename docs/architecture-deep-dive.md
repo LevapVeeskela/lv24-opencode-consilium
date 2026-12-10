@@ -123,3 +123,9 @@ npm run build      # tsc -> dist/ (required by the .mjs tests)
 npm test           # build, then node --test "test/*.test.mjs"
 npm run typecheck  # tsc --noEmit (same check as npm run lint)
 ```
+
+## W35 static dependency regression
+
+Run node scripts/architecture-audit.mjs from the repository. The AST-based scan covers relative static imports/exports, import types and literal dynamic imports. It distinguishes explicit type-only edges from runtime edges and reports unresolved/computed imports. The current scan covers 260 TS source modules, 1,120 unique typed edges (913 runtime edges), zero runtime strongly-connected components and one type-inclusive component around domain/types.ts. The catalog type cycle was removed. Pure deadline, ranking, model catalog, API admission and relay port definitions now live in domain, with compatibility exports maintained.
+
+Two composition-boundary debts remain: infrastructure/external-role-runtime.ts -> application/external-dispatch.ts and infrastructure/managed-council-worker.ts -> application/consilium.ts. The second is the private worker composition entrypoint; the first needs dependency inversion. They are explicitly enumerated by the regression test, not represented as compliant. No new violations or runtime cycles are accepted by the test. This is a static local graph check, not an independent architecture certification.

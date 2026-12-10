@@ -27,3 +27,6 @@ export function reservedApiMicrousd(card:ApiBudgetCard,input:number,output:numbe
   if(sum>BigInt(Number.MAX_SAFE_INTEGER))throw new Error('API reservation overflow');
   return Number(sum);
 }
+
+/** Durable admission contract; a declined request grants no dispatch authority. */
+export type ApiAdmission={admitted:false;reason:string}|{admitted:true;budgetId:string;reservedMicrousd:number;reservedTokens:number;remainingRequests:number;remainingReservedTokens:number;remainingMicrousd:number;inputTokenCeiling:number;outputTokenCeiling:number};

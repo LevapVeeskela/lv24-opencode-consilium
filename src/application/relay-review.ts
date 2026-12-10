@@ -1,8 +1,8 @@
 import { redactSecrets, redactHighConfidenceSecrets } from '../shared/redact.js';
 import { isRecord } from '../shared/record.js';
 
-export type RelayTool = 'relay_create_thread' | 'relay_post' | 'relay_read' | 'relay_set_status' | 'relay_list_threads';
-export type RelayTransport = (tool: RelayTool, args: Record<string, unknown>, timeoutMs: number, signal?:AbortSignal) => Promise<unknown>;
+import type {RelayTool,RelayTransport} from '../domain/council/relay-transport.js';
+export type {RelayTool,RelayTransport} from '../domain/council/relay-transport.js';
 
 export interface RelayReviewOptions {
   body: string;

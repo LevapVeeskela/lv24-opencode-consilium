@@ -4,7 +4,7 @@
 import {createHash} from 'node:crypto';
 import {openSync,closeSync,readSync,writeSync,fsyncSync,lstatSync,realpathSync,fstatSync,constants} from 'node:fs';
 import {join} from 'node:path';
-import {parseApiBudget,reservedApiMicrousd,type ApiBudget} from '../domain/models/api-budget.js';
+import {parseApiBudget,reservedApiMicrousd,type ApiBudget,type ApiAdmission} from '../domain/models/api-budget.js';
 import {parseProviderRoute,type ProviderRoute} from '../domain/models/providers.js';
 import {isRecord} from '../shared/record.js';
 import {tryDeviceLease} from './device-lease.js';
@@ -39,7 +39,7 @@ function load(fd:number,p:ApiBudget){
 function totals(rows:Row[]){
   return {requests:rows.length,reservedTokens:rows.reduce((s,r)=>s+r.tokens,0),reservedMicrousd:rows.reduce((s,r)=>s+BigInt(r.microusd),0n)};
 }
-export function reserveApiRequest(input:unknown,routeInput:unknown,requestId:string,promptBytes:number){
+export function reserveApiRequest(input:unknown,routeInput:unknown,requestId:string,promptBytes:number):ApiAdmission{
   const p=parseApiBudget(input),route=parseProviderRoute(routeInput);
   const card=p.cards.find(c=>c.provider===route.provider&&c.model===route.model);
   if(!uuid(requestId)||!Number.isSafeInteger(promptBytes)||promptBytes<1||!card||promptBytes+256>card.inputTokenCeiling)return {admitted:false as const,reason:'missing-card-or-input-envelope'};
@@ -66,7 +66,7 @@ export function reserveApiRequest(input:unknown,routeInput:unknown,requestId:str
     return {admitted:true as const,budgetId:p.budgetId,reservedMicrousd:row.microusd,reservedTokens:row.tokens,remainingRequests:p.maxRequests-t.requests-1,remainingReservedTokens:p.maxReservedTokens-t.reservedTokens-row.tokens,remainingMicrousd:Number(BigInt(p.maxMicrousd)-t.reservedMicrousd-BigInt(row.microusd)),inputTokenCeiling:card.inputTokenCeiling,outputTokenCeiling:route.maxOutputTokens};
   }finally{if(fd!==undefined)closeSync(fd);if(!lease.release())throw new Error('Ledger lease release unconfirmed');}
 }
-export type ApiAdmission=ReturnType<typeof reserveApiRequest>;
+export type {ApiAdmission} from '../domain/models/api-budget.js';
 /** Persist a stop marker before the next admission after a reported envelope violation. */
 export function blockApiBudget(input:unknown):void{
   const p=parseApiBudget(input);

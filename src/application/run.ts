@@ -76,24 +76,10 @@ export function selectChairAgent(config: ConsiliumConfig, requested: string | un
   return chairAgent;
 }
 
-/** Верхняя граница дедлайна экспертной фазы — 24 часа */
-export const MAX_DEADLINE_MS = 24 * 60 * 60 * 1000;
+export {MAX_DEADLINE_MS,sanitizeDeadlineMs} from '../domain/council/deadline.js';
 
 /** Размер текста эксперта по умолчанию для промпта председателя */
 const DEFAULT_DEADLINE_CHAIR_TEXT = 3000;
-
-/**
- * Нормализует дедлайн экспертной фазы: положительное целое не больше 24 часов.
- * Ноль, отрицательные, NaN и Infinity игнорируются.
- */
-export function sanitizeDeadlineMs(value: number | undefined): number | undefined {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    return undefined;
-  }
-  const ms = Math.floor(value);
-  if (ms <= 0) return undefined;
-  return Math.min(ms, MAX_DEADLINE_MS);
-}
 
 /** Итог экспертной фазы для метаданных и заметки председателю */
 export interface DeadlineSummary {

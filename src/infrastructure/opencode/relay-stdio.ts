@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { isRecord } from '../../shared/record.js';
-import type { RelayTransport,RelayTool } from '../../application/relay-review.js';
+import type { RelayTransport,RelayTool } from '../../domain/council/relay-transport.js';
 export type RdcTool='start_agent_run'|'read_agent_stream'|'stop_agent_run';
 export type RdcTransport=(tool:RdcTool,args:Record<string,unknown>,timeoutMs:number,signal?:AbortSignal)=>Promise<unknown>;
 export type ClusterTool='list_devices'|'execute_command';

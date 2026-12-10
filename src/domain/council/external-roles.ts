@@ -22,7 +22,7 @@ export interface ExternalRoleReceipt {
   identity:string;advisory:true;historyRecorded?:boolean;
   leaseStatus?:'released'|'retained'|'release-unconfirmed';
   providerUsage?:import('../models/provider-telemetry.js').ProviderUsageReceipt;
-  apiAdmission?:import('../../infrastructure/api-budget-ledger.js').ApiAdmission;
+  apiAdmission?:import('../models/api-budget.js').ApiAdmission;
   quota?:import('../models/provider-telemetry.js').ProviderQuota;
 }
 export const isExternalModel=(v:unknown):v is string=>typeof v==='string'&&/^external\/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v);
