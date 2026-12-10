@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** Explicit operator-owned external reviewer registry and wire contract. */
 import {isAbsolute,basename} from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
@@ -57,7 +58,7 @@ export function buildExternalPacket(agent:ExternalAgent,task:string,timeoutMs:nu
 }
 export function parseExternalResult(raw:string,packet:ExternalPacket){
   if(typeof raw!=='string'||Buffer.byteLength(raw)>32768)throw new Error('Invalid external result size');
-  let v:unknown;try{v=JSON.parse(raw);}catch{throw new Error('Invalid external result JSON');}
+  let v:unknown;try{v=parseStrictJson(raw);}catch{throw new Error('Invalid external result JSON');}
   if(!isRecord(v)||!keys(v,['schemaVersion','kind','requestId','packetId','agentId','status','text'])||v.schemaVersion!==1||v.kind!=='consilium.external-result'||v.requestId!==packet.requestId||v.packetId!==packet.packetId||v.agentId!==packet.agentId||(v.status!=='completed'&&v.status!=='declined')||typeof v.text!=='string'||!v.text.trim()||v.text.length>16000)throw new Error('Invalid or uncorrelated external result');
   const text=stripControlSequences(redactSecrets(v.text)).trim();
   if(!text)throw new Error('Empty external result after sanitization');
@@ -67,7 +68,7 @@ export function parseExternalResult(raw:string,packet:ExternalPacket){
 /** Verify an inbound packet before an explicitly authorized relay worker acts. */
 export function parseExternalPacket(raw:string):ExternalPacket{
   if(typeof raw!=='string'||Buffer.byteLength(raw)>32768)throw new Error('Invalid external packet size');
-  let v:unknown;try{v=JSON.parse(raw);}catch{throw new Error('Invalid external packet JSON');}
+  let v:unknown;try{v=parseStrictJson(raw);}catch{throw new Error('Invalid external packet JSON');}
   if(!isRecord(v)||!keys(v,['schemaVersion','kind','requestId','agentId','timeoutMs','task','contract','packetId'])||v.schemaVersion!==1||v.kind!=='consilium.external-review'||typeof v.requestId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v.requestId)||!label(v.agentId)||typeof v.timeoutMs!=='number'||!Number.isSafeInteger(v.timeoutMs)||v.timeoutMs<1000||v.timeoutMs>600000||typeof v.task!=='string'||!v.task.trim()||stripControlSequences(redactSecrets(v.task)).trim()!==v.task||v.contract!==EXTERNAL_CONTRACT||typeof v.packetId!=='string'||!/^[a-f0-9]{64}$/.test(v.packetId))throw new Error('Invalid external packet fields');
   const payload={schemaVersion:1 as const,kind:'consilium.external-review' as const,requestId:v.requestId,agentId:v.agentId,timeoutMs:v.timeoutMs,task:v.task,contract:EXTERNAL_CONTRACT};
   if(createHash('sha256').update(JSON.stringify(payload)).digest('hex')!==v.packetId)throw new Error('External packet hash mismatch');

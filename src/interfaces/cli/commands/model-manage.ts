@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../../../shared/strict-json.js';
 import type {CLIOptions} from '../../../domain/types.js';
 import {readBoundedRegularFile} from '../../../infrastructure/bounded-regular-file.js';
 import {runSupervisedManagedService} from '../../../application/supervised-managed-service.js';
@@ -34,13 +35,13 @@ import {runIdempotentManagedDeliberation} from '../../../application/idempotent-
 import {runManagedDeliberation} from '../../../application/managed-deliberation.js';
 import {runManagedPlacementStudy} from '../../../application/managed-placement-study.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
-function read(path:string):unknown{return JSON.parse(readBoundedRegularFile(path,128*1024).text);}
+function read(path:string):unknown{return parseStrictJson(readBoundedRegularFile(path,128*1024).text);}
 export async function commandModelManage(options:CLIOptions):Promise<number>{
   if(Object.keys(options).some(k=>!['task','command','failOn','config','modelSpec','dryRun','json','format'].includes(k))||(options.format!==undefined&&(options.format!=='json'||options.json!==true))||options.task||Boolean(options.config)===Boolean(options.modelSpec)||options.failOn!=='none')throw new UsageError('model-manage requires exactly one explicit manifest (-c or --model-spec), optional --dry-run or --json');
   const controller=new AbortController(),cancel=()=>controller.abort();
   process.once('SIGINT',cancel);process.once('SIGTERM',cancel);
   try{
-    const manifest:unknown=options.modelSpec!==undefined?{operation:JSON.parse(options.modelSpec)}:read(options.config!);
+    const manifest:unknown=options.modelSpec!==undefined?{operation:parseStrictJson(options.modelSpec)}:read(options.config!);
     if(!isRecord(manifest)||Object.keys(manifest).length!==1)throw new Error('Specify exactly one model management action');
     const opts={dryRun:options.dryRun,signal:controller.signal};
     let result:unknown;

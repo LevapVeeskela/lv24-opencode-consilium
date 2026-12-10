@@ -79,16 +79,21 @@ test('inventory CLI reads trusted custom ports and reports JSON without calling 
   const conf=join(cwd,'inventory.json');
   writeFileSync(conf,JSON.stringify({autoDiscoverAgents:false,ollamaPort:oll.port,lmstudioPort:lm.port}));
   const cli=fileURLToPath(new URL('../dist/interfaces/cli/main.js',import.meta.url));
-  const r=await new Promise((resolve,reject)=>{
+  const run=()=>new Promise((resolve,reject)=>{
     const child=spawn(process.execPath,[cli,'inventory','-c',conf,'--json'],{cwd,stdio:['ignore','pipe','pipe']});
     let stdout='',stderr='';child.stdout.on('data',d=>stdout+=d);child.stderr.on('data',d=>stderr+=d);
     child.once('error',reject);child.once('close',code=>resolve({code,stdout,stderr}));
   });
+  const r=await run();
   assert.equal(r.code,0,r.stderr);
   const out=JSON.parse(r.stdout);
   assert.equal(out.providers.ollama.installed.count,0);
   assert.equal(out.providers.lmstudio.advertised.models[0].id,'lmstudio/local-model');
   assert.ok([...oll.calls,...lm.calls].every(c=>c.method==='GET'));
+  const before=oll.calls.length+lm.calls.length;
+  writeFileSync(conf,'{"ollamaPort":1,"ollamaPort":'+oll.port+',"lmstudioPort":'+lm.port+'}');
+  assert.equal((await run()).code,2);
+  assert.equal(oll.calls.length+lm.calls.length,before);
 });
 test('MCP inventory advertises closed input schema and rejects arbitrary endpoint parameters',async()=>{
   const tool=getMcpTools().find(t=>t.name==='consilium_inventory');

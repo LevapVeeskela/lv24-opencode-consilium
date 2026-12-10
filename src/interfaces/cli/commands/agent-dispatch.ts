@@ -1,4 +1,5 @@
-import {readFileSync,statSync} from 'node:fs';
+import {readBoundedRegularFile} from '../../../infrastructure/bounded-regular-file.js';
+import {parseStrictJson} from '../../../shared/strict-json.js';
 import {resolve} from 'node:path';
 import type {CLIOptions} from '../../../domain/types.js';
 import {parseExternalRegistry} from '../../../domain/external-agent.js';
@@ -9,16 +10,13 @@ import {loadConfig} from '../../../infrastructure/config/load.js';
 import {UsageError,EXIT_CODES} from '../args.js';
 
 function readBounded(path:string,limit:number):string{
-  const file=resolve(path),stat=statSync(file);
-  if(!stat.isFile()||stat.size>limit)throw new UsageError('Expected bounded regular input file');
-  const bytes=readFileSync(file);
-  if(bytes.length!==stat.size||bytes.length>limit)throw new UsageError('Input changed while reading');
-  return new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+  try{return readBoundedRegularFile(resolve(path),limit).text;}
+  catch{throw new UsageError('Expected stable bounded regular input file');}
 }
 export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
   if(!options.externalRegistry||options.task)throw new UsageError('agent-dispatch requires an explicit --external-registry and no positional task');
   let registry;
-  try{registry=parseExternalRegistry(JSON.parse(readBounded(options.externalRegistry,128*1024)));}catch{throw new UsageError('Invalid external agent registry');}
+  try{registry=parseExternalRegistry(parseStrictJson(readBounded(options.externalRegistry,128*1024)));}catch{throw new UsageError('Invalid external agent registry');}
   const agents=options.externalAgents??(options.externalAgent?[options.externalAgent]:[]);
   const worker=options.externalWorkerThread!==undefined||options.externalPacket!==undefined||options.externalRelayAgent!==undefined;
   const benchmark=options.externalBenchmark!==undefined;
@@ -40,7 +38,7 @@ export async function commandAgentDispatch(options:CLIOptions):Promise<number>{
   const cancel=()=>controller.abort();
   try{
     if(benchmark){
-      const manifest:unknown=JSON.parse(readBounded(options.externalBenchmark!,256*1024));
+      const manifest:unknown=parseStrictJson(readBounded(options.externalBenchmark!,256*1024));
       const plan=prepareExternalBenchmark(registry,manifest,{agentIds:agents,timeoutMs});
       if(options.dryRun){console.log(JSON.stringify({execution:false,network:false,manifestHash:plan.manifestHash,agentIds:plan.agentIds,attempts:plan.attempts,timeoutMs:plan.timeoutMs},null,2));return EXIT_CODES.success;}
       process.once('SIGINT',cancel);process.once('SIGTERM',cancel);

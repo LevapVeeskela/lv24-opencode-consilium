@@ -105,5 +105,9 @@ test('model-manage CLI preview rejects ambiguous flags and performs no local mut
   const json=await run(['model-manage','-c',manifest,'--dry-run','--json']);assert.equal(json.code,0,json.stderr);assert.equal(JSON.parse(json.stdout).execution,false);
   assert.equal((await run(['model-manage','-c',manifest,'--local-only'])).code,2);
   assert.equal((await run(['model-manage','--model-spec',JSON.stringify(op),'--dry-run'])).code,0);
+  const duplicate=JSON.stringify(op).replace('"allowMutation":true','"allowMutation":false,"allowMutation":true');
+  assert.notEqual((await run(['model-manage','--model-spec',duplicate,'--dry-run'])).code,0);
+  writeFileSync(manifest,'{"operation":'+duplicate+'}');
+  assert.notEqual((await run(['model-manage','-c',manifest,'--dry-run'])).code,0);
   assert.equal(state.posts.length,0);
 });

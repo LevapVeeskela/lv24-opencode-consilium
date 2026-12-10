@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {parseExternalRegistry,buildExternalPacket,parseExternalResult,listExternalAgents,prepareExternalDispatch,dispatchExternalAgent} from '../dist/index.js';
+import {parseExternalRegistry,buildExternalPacket,parseExternalPacket,parseExternalResult,listExternalAgents,prepareExternalDispatch,dispatchExternalAgent} from '../dist/index.js';
 import {requestRelayReview} from '../dist/application/relay-review.js';
 import {parseArgs} from '../dist/interfaces/cli/args.js';
 
@@ -155,4 +155,32 @@ test('relay cleanup failure is distinguishable from a correlated result',async t
   const f=relayFixture();
   const r=await dispatchExternalAgent(registry,opts(),{relay:(tool,args,ms,signal)=>tool==='relay_set_status'?Promise.reject(new Error('offline')):f.relay(tool,args,ms,signal)});
   assert.equal(r.status,'completed');assert.equal(r.cleanup,'unconfirmed');assert.equal(r.text,'advisory');
+});
+
+test('external CLI refuses ambiguous registry consent and benchmark data before dispatch',async t=>{
+ const {dir,registry}=fixture(t,'');
+ const marker=join(dir,'started'),script=registry.agents[0].args[0];
+ writeFileSync(script,prefix+"(await import('node:fs')).writeFileSync("+JSON.stringify(marker)+",'');console.log(JSON.stringify(result));");
+ const file=join(dir,'registry.json'),task=join(dir,'task.txt'),bench=join(dir,'bench.json');
+ writeFileSync(task,'synthetic task');
+ const cli=fileURLToPath(new URL('../dist/interfaces/cli/main.js',import.meta.url));
+ const run=args=>new Promise((resolve,reject)=>{
+  const c=spawn(process.execPath,[cli,'agent-dispatch','--external-registry',file,'--external-agent','reviewer',...args],{cwd:dir,stdio:'ignore'});
+  c.once('error',reject);c.once('close',resolve);
+ });
+ const valid=JSON.stringify(registry);
+ for(const raw of [valid.replace('"allowExport":true','"allowExport":false,"allowExport":true'),valid.replace('"allowExport":true','"allowExport":false,"allow\\u0045xport":true')]){
+  writeFileSync(file,raw);assert.notEqual(await run(['--task-file',task]),0);assert.equal(existsSync(marker),false);
+ }
+ writeFileSync(file,valid);
+ writeFileSync(bench,'{"schemaVersion":1,"caseTimeoutMs":1000,"cases":[{"id":"fixture","task":"first","task":"second","expected":"ok"}]}');
+ assert.notEqual(await run(['--external-benchmark',bench]),0);assert.equal(existsSync(marker),false);
+});
+test('external packets and receipts reject duplicate decoded correlation keys',t=>{
+ const {agent}=fixture(t,'');
+ const packet=buildExternalPacket(agent,'synthetic',1000);
+ const raw=JSON.stringify(packet).replace('"task":"synthetic"','"task":"other","ta\\u0073k":"synthetic"');
+ assert.throws(()=>parseExternalPacket(raw),/Invalid external packet JSON/);
+ const receipt=JSON.stringify({schemaVersion:1,kind:'consilium.external-result',requestId:packet.requestId,packetId:packet.packetId,agentId:packet.agentId,status:'completed',text:'ok'});
+ assert.throws(()=>parseExternalResult(receipt.replace('"status":"completed"','"status":"declined","status":"completed"'),packet),/Invalid external result JSON/);
 });
