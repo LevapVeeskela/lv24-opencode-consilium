@@ -2441,3 +2441,16 @@ council remains dry-run. Use the paired native-smoke-managed.json and
 native-smoke-router.json examples with approved paths, the same private
 lease namespace and distinct ports. A Qwen3-1.7B tool choice was verified
 through the real OpenCode host. See the W28 acceptance report.
+
+## W29: bounded local service supervision
+
+An explicit supervisedManagedService manifest wraps a local managed council
+service in a foreground supervisor. The previous run must have confirmed
+process cleanup, released lease, closed ports, matching durable intent and
+terminal receipt including lease ID, and zero accepted jobs before a
+listener/owned-server failure can trigger another admission. Restart count,
+backoff and deadline are bounded. Clean idle/job-limit/operator stop is
+terminal; no accepted or ambiguous job is automatically replayed. A new
+lease or occupied port blocks restart without mutation. Startup failures
+without a verified service receipt do not qualify. See the example
+supervised-managed-service.json and W29 acceptance report.

@@ -1,5 +1,6 @@
 import type {CLIOptions} from '../../../domain/types.js';
-import {openSync,fstatSync,readSync,closeSync} from 'node:fs';
+import {readBoundedRegularFile} from '../../../infrastructure/bounded-regular-file.js';
+import {runSupervisedManagedService} from '../../../application/supervised-managed-service.js';
 import {isRecord} from '../../../shared/record.js';
 import {executeModelOperation} from '../../../infrastructure/model-lifecycle.js';
 import {executeLocalProviderOperation} from '../../../infrastructure/local-provider-management.js';
@@ -32,18 +33,9 @@ import {runEvidenceManagedSchedule} from '../../../application/evidence-managed-
 import {runManagedDeliberation} from '../../../application/managed-deliberation.js';
 import {runManagedPlacementStudy} from '../../../application/managed-placement-study.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
-function read(path:string):unknown{
-  const fd=openSync(path,'r');
-  try{
-    const stat=fstatSync(fd);if(!stat.isFile()||stat.size>128*1024)throw new Error('Invalid model manifest');
-    const buf=Buffer.alloc(stat.size+1);let offset=0;
-    while(offset<buf.length){const n=readSync(fd,buf,offset,buf.length-offset,null);if(!n)break;offset+=n;}
-    if(offset!==stat.size)throw new Error('Model manifest changed');
-    return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,offset)));
-  }finally{closeSync(fd);}
-}
+function read(path:string):unknown{return JSON.parse(readBoundedRegularFile(path,128*1024).text);}
 export async function commandModelManage(options:CLIOptions):Promise<number>{
-  if(Object.keys(options).some(k=>!['task','command','failOn','config','modelSpec','dryRun','json'].includes(k))||options.task||Boolean(options.config)===Boolean(options.modelSpec)||options.failOn!=='none')throw new UsageError('model-manage requires exactly one explicit manifest (-c or --model-spec), optional --dry-run or --json');
+  if(Object.keys(options).some(k=>!['task','command','failOn','config','modelSpec','dryRun','json','format'].includes(k))||(options.format!==undefined&&(options.format!=='json'||options.json!==true))||options.task||Boolean(options.config)===Boolean(options.modelSpec)||options.failOn!=='none')throw new UsageError('model-manage requires exactly one explicit manifest (-c or --model-spec), optional --dry-run or --json');
   const controller=new AbortController(),cancel=()=>controller.abort();
   process.once('SIGINT',cancel);process.once('SIGTERM',cancel);
   try{
@@ -60,6 +52,7 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     else if(manifest.evidenceManagedSchedule!==undefined)result=await runEvidenceManagedSchedule(manifest.evidenceManagedSchedule,opts);
     else if(manifest.autoManagedSchedule!==undefined)result=await runAutoManagedSchedule(manifest.autoManagedSchedule,opts);
     else if(manifest.managedTaskSchedule!==undefined)result=await runManagedTaskSchedule(manifest.managedTaskSchedule,opts);
+    else if(manifest.supervisedManagedService!==undefined)result=await runSupervisedManagedService(manifest.supervisedManagedService,opts);
     else if(manifest.managedServiceControl!==undefined)result=await controlManagedService(manifest.managedServiceControl,opts);
     else if(manifest.managedServiceSubmit!==undefined)result=await submitServiceTask(manifest.managedServiceSubmit,opts);
     else if(manifest.managedLaunchRecovery!==undefined)result=inspectLaunchRecovery(manifest.managedLaunchRecovery,opts);

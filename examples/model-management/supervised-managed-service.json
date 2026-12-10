@@ -1,0 +1,52 @@
+{
+  "supervisedManagedService": {
+    "council": {
+      "launches": [
+        {
+          "executable": "C:/absolute/runtime/llama-server.exe",
+          "modelFile": "C:/absolute/models/Qwen3-1.7B-Q4_K_M.gguf",
+          "profileId": "qwen3-router",
+          "port": 18083,
+          "gpuIndex": 0,
+          "gpuLayers": 99,
+          "contextTokens": 8192,
+          "kv": "f16",
+          "cpuMoe": false,
+          "leaseDir": "C:/absolute/private/device-leases",
+          "deviceId": "operator-device",
+          "need": {
+            "ramMiB": 4000,
+            "vramMiB": 3500
+          },
+          "reserve": {
+            "ramMiB": 4000,
+            "vramMiB": 3000
+          },
+          "startupMs": 45000,
+          "requestTimeoutMs": 60000,
+          "allowLaunch": true
+        }
+      ],
+      "experts": [
+        {
+          "name": "review",
+          "profileId": "qwen3-router"
+        }
+      ],
+      "chair": "qwen3-router",
+      "service": {
+        "port": 18085,
+        "idleMs": 15000,
+        "maxJobs": 1,
+        "queueLimit": 1,
+        "jobTimeoutMs": 45000
+      },
+      "deadlineMs": 90000,
+      "allowLaunch": true
+    },
+    "maxStarts": 2,
+    "backoffMs": 500,
+    "deadlineMs": 120000,
+    "allowRestart": true
+  }
+}

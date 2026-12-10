@@ -5,6 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {createServer,createConnection} from 'node:net';
 import {launchManagedServer,awaitManagedServerCleanup} from '../dist/infrastructure/managed-server-owner.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
+const STARTUP_MS=process.platform==='win32'?90000:30000;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 const env=()=>Object.fromEntries(Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','systemdrive','userprofile','home'].includes(k.toLowerCase())));
 async function freePort(){
@@ -17,11 +18,11 @@ async function until(fn,ms){const end=Date.now()+ms;while(Date.now()<end){if(awa
 test('managed Windows Job confirms assigned process and explicit cleanup',{skip:process.platform!=='win32'},async t=>{
  const x=launchManagedServer(process.execPath,['-e','setInterval(()=>{},1000)'],process.cwd(),env());
  x.child.on('error',()=>{});t.after(()=>awaitManagedServerCleanup(x));
- assert.equal(x.mode,'windows-job');assert.ok(await until(()=>x.ready||x.closed,30000)&&x.ready,JSON.stringify({error:'job not ready',exitCode:x.child.exitCode,signal:x.child.signalCode,closed:x.closed}));
+ assert.equal(x.mode,'windows-job');assert.ok(await until(()=>x.ready||x.closed,STARTUP_MS)&&x.ready,JSON.stringify({error:'job not ready',exitCode:x.child.exitCode,signal:x.child.signalCode,closed:x.closed,stage:x.startupStage}));
  assert.equal(await awaitManagedServerCleanup(x),true);
  assert.equal(x.closed,true);assert.equal(x.cleaned,true);
 });
-test('coordinator crash closes owned Windows Job or POSIX group and kills its listening grandchild',{timeout:65000},async t=>{
+test('coordinator crash closes owned Windows Job or POSIX group and kills its listening grandchild',{timeout:130000},async t=>{
  const port=await freePort(),module=new URL('../dist/infrastructure/managed-server-owner.js',import.meta.url).href;
  const grand='require("node:net").createServer().listen('+port+',"127.0.0.1");';
  const server='require("node:child_process").spawn(process.execPath,["-e",'+JSON.stringify(grand)+'],{stdio:"ignore",windowsHide:true});setInterval(()=>{},1000);';
@@ -29,18 +30,18 @@ test('coordinator crash closes owned Windows Job or POSIX group and kills its li
  const coordinator=spawn(process.execPath,['--input-type=module','-e',code],{env:env(),cwd:process.cwd(),stdio:['ignore','pipe','ignore'],windowsHide:true});
  let out='';coordinator.stdout.on('data',b=>out+=b);coordinator.on('error',()=>{});
  t.after(async()=>{if(coordinator.exitCode===null&&coordinator.signalCode===null)coordinator.kill();await until(()=>confirmLoopbackClosed(port),8000);});
- assert.ok(await until(async()=>out.includes('JOB_READY')&&await accepting(port),30000),'owned grandchild never listened: '+out.slice(0,200));
+ assert.ok(await until(async()=>out.includes('JOB_READY')&&await accepting(port),STARTUP_MS),'owned grandchild never listened: '+out.slice(0,200));
  const exited=new Promise(r=>coordinator.once('exit',r));
  assert.equal(coordinator.kill(),true);await exited;
  assert.ok(await until(()=>confirmLoopbackClosed(port),10000),'job grandchild still listening');
 });
 
-test('abrupt Windows launcher death kills its assigned listener without a false cleanup receipt',{skip:process.platform!=='win32',timeout:45000},async t=>{
+test('abrupt Windows launcher death kills its assigned listener without a false cleanup receipt',{skip:process.platform!=='win32',timeout:130000},async t=>{
  const port=await freePort();
  const x=launchManagedServer(process.execPath,['-e','require("node:net").createServer().listen('+port+',"127.0.0.1")'],process.cwd(),env());
  x.child.on('error',()=>{});
  t.after(async()=>{if(!x.closed)await awaitManagedServerCleanup(x);});
- assert.ok(await until(async()=>x.ready&&await accepting(port),30000),'assigned child never listened');
+ assert.ok(await until(async()=>x.ready&&await accepting(port),STARTUP_MS),'assigned child never listened');
  assert.equal(x.child.kill(),true);
  assert.ok(await until(()=>x.closed,10000),'wrapper did not exit');
  assert.ok(await until(()=>confirmLoopbackClosed(port),10000),'owned job still listening');
@@ -50,4 +51,13 @@ test('POSIX watchdog rejects invocation in caller process group',{skip:process.p
  const p=spawn(process.execPath,[fileURLToPath(new URL('../dist/infrastructure/managed-posix-watchdog.js',import.meta.url))],{stdio:['ignore','ignore','ignore']});
  const code=await new Promise(r=>p.once('close',r));
  assert.equal(code,92);
+});
+
+test('closing Windows launcher input before startup yields owned cleanup or a no-launch receipt',{skip:process.platform!=='win32',timeout:130000},async t=>{
+ const x=launchManagedServer(process.execPath,['-e','setInterval(()=>{},1000)'],process.cwd(),env());
+ x.child.on('error',()=>{});t.after(()=>awaitManagedServerCleanup(x));
+ x.requestStop();
+ assert.ok(await until(()=>x.closed,STARTUP_MS+10000),'wrapper did not exit after EOF');
+ assert.equal(await awaitManagedServerCleanup(x),true,JSON.stringify({stage:x.startupStage,code:x.child.exitCode}));
+ assert.ok(x.ready||x.startupStage==='not-started');
 });

@@ -102,6 +102,7 @@ test('model-manage CLI preview rejects ambiguous flags and performs no local mut
     c.once('error',reject);c.once('close',code=>resolve({code,stdout,stderr}));
   });
   const result=await run(['model-manage','-c',manifest,'--dry-run']);assert.equal(result.code,0,result.stderr);assert.equal(JSON.parse(result.stdout).execution,false);
+  const json=await run(['model-manage','-c',manifest,'--dry-run','--json']);assert.equal(json.code,0,json.stderr);assert.equal(JSON.parse(json.stdout).execution,false);
   assert.equal((await run(['model-manage','-c',manifest,'--local-only'])).code,2);
   assert.equal((await run(['model-manage','--model-spec',JSON.stringify(op),'--dry-run'])).code,0);
   assert.equal(state.posts.length,0);

@@ -11,6 +11,7 @@ const script=[
  "$line=[Console]::ReadLine()",
  "if ([string]::IsNullOrWhiteSpace($line)) { exit 69 }",
  "$r=$line | ConvertFrom-Json",
+ "Write-Output 'CONSILIUM_JOB_COMPILING'",
  "try { Add-Type -TypeDefinition @'",
  "using System;",
  "using System.IO;",
@@ -76,7 +77,7 @@ const script=[
  "   if(!UpdateProcThreadAttribute(list,0,new UIntPtr(0x0002000d),value,new UIntPtr((uint)IntPtr.Size),IntPtr.Zero,IntPtr.Zero))return 84;",
  "   var si=new StartupEx();si.StartupInfo.cb=(uint)Marshal.SizeOf(typeof(StartupEx));si.lpAttributeList=list;",
  "   var cmd=new StringBuilder(Quote(exe));foreach(string arg in args)cmd.Append(' ').Append(Quote(arg));",
- "   if(parent.IsCompleted)return 72;",
+ "   if(parent.IsCompleted){Console.WriteLine(\"CONSILIUM_JOB_NOT_STARTED\");Console.Out.Flush();return 72;}",
  "   // Create suspended, already assigned to the private job; no orphan window.",
  "   if(!CreateProcessW(exe,cmd,IntPtr.Zero,IntPtr.Zero,false,0x08080004,IntPtr.Zero,cwd,ref si,out pi))return 73;",
  "   if(ResumeThread(pi.hThread)==0xffffffff)return 75;",
@@ -109,11 +110,12 @@ const script=[
  "}",
  "'@",
  "} catch { exit 85 }",
+ "Write-Output 'CONSILIUM_JOB_COMPILED'",
  "$code=[ConsiliumOwnedJob]::Run([string]$r.exe,[string[]]$r.args,[string]$r.cwd)",
  "exit $code",
  ""
 ].join('\n');
-export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;cleaned:boolean;closed:boolean;requestStop:()=>void};
+export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;cleaned:boolean;closed:boolean;startupStage?:'compiling'|'compiled'|'ready'|'not-started';requestStop:()=>void};
 export function launchManagedServer(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv):ManagedServerOwner{
  if(process.platform!=='win32'){
   const child=spawn(process.execPath,[fileURLToPath(new URL('./managed-posix-watchdog.js',import.meta.url))],{cwd,env,shell:false,detached:true,stdio:['pipe','pipe','ignore']});
@@ -134,8 +136,8 @@ export function launchManagedServer(exe:string,args:string[],cwd:string,env:Node
  const child=spawn(join(root,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{cwd,env:helperEnv,shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
  const owner:ManagedServerOwner={child,mode:'windows-job',ready:false,cleaned:false,closed:false,requestStop:()=>{child.stdin?.end();}};
  let pending='';let invalid=false;
- child.stdout?.setEncoding('utf8');child.stdout?.on('data',(s:string)=>{if(invalid)return;pending+=s;if(pending.length>1024){invalid=true;owner.cleaned=false;return;}let n;while((n=pending.indexOf('\n'))!==-1){const line=pending.slice(0,n).trim();pending=pending.slice(n+1);if(line==='CONSILIUM_JOB_READY'&&!owner.ready)owner.ready=true;else if(line==='CONSILIUM_JOB_CLEANED'&&owner.ready&&!owner.cleaned)owner.cleaned=true;else if(line){invalid=true;owner.cleaned=false;}}});
- child.once('close',()=>{owner.closed=true;if(invalid||pending.trim())owner.cleaned=false;});
+ child.stdout?.setEncoding('utf8');child.stdout?.on('data',(s:string)=>{if(invalid)return;pending+=s;if(pending.length>1024){invalid=true;owner.cleaned=false;return;}let n;while((n=pending.indexOf('\n'))!==-1){const line=pending.slice(0,n).trim();pending=pending.slice(n+1);if(line==='CONSILIUM_JOB_COMPILING'&&!owner.startupStage)owner.startupStage='compiling';else if(line==='CONSILIUM_JOB_COMPILED'&&owner.startupStage==='compiling')owner.startupStage='compiled';else if(line==='CONSILIUM_JOB_READY'&&owner.startupStage==='compiled'){owner.startupStage='ready';owner.ready=true;}else if(line==='CONSILIUM_JOB_NOT_STARTED'&&owner.startupStage==='compiled')owner.startupStage='not-started';else if(line==='CONSILIUM_JOB_CLEANED'&&owner.ready&&!owner.cleaned)owner.cleaned=true;else if(line){invalid=true;owner.cleaned=false;}}});
+ child.once('close',(code,signal)=>{owner.closed=true;if(invalid||pending.trim())owner.cleaned=false;else if(owner.startupStage==='not-started'&&code===72&&signal===null)owner.cleaned=true;});
  child.stdin?.on('error',()=>{});child.stdin?.write(JSON.stringify({exe,args,cwd})+'\n');return owner;
 }
 export async function awaitManagedServerCleanup(owner:ManagedServerOwner):Promise<boolean>{

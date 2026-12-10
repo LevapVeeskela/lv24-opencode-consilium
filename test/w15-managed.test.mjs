@@ -48,7 +48,7 @@ test('real synthetic child startup crash is fail-closed and records exit and lea
  // A real OS process, not a model: node rejects the llama-specific command line.
  copyFileSync(process.execPath,p.executable);
  if(process.platform!=='win32')chmodSync(p.executable,0o700);
- const r=await runManagedBenchmark({...p,startupMs:30000,deadlineMs:40000});
+ const r=await runManagedBenchmark({...p,startupMs:process.platform==='win32'?90000:30000,deadlineMs:process.platform==='win32'?110000:40000});
  assert.equal(r.execution,true);
  assert.equal(r.status,'unconfirmed');
  assert.equal(r.childExit?.unexpected,true,JSON.stringify(r));

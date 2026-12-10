@@ -74,7 +74,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  const files=p.launches.map(l=>{if(!lstatSync(l.executable).isFile()||!lstatSync(l.modelFile).isFile())throw new Error('Invalid launch files');const exe=realpathSync(l.executable),model=realpathSync(l.modelFile);if(!/^llama-server(?:\.exe)?$/i.test(basename(exe)))throw new Error('Invalid binary');const fd=openSync(model,'r');try{const b=Buffer.alloc(24);if(readSync(fd,b,0,24,0)!==24)throw new Error('Invalid header');parseGgufHeader(b);}finally{closeSync(fd);}return {exe,model};});
  const first=p.launches[0],lease=tryDeviceLease(first.leaseDir,first.deviceId);
  if(!lease)return {...base,status:'busy',execution:false};
- const result:Record<string,unknown>={...base,status:'unconfirmed',execution:false};
+ const result:Record<string,unknown>={...base,leaseId:lease.leaseId,status:'unconfirmed',execution:false};
  const children:Owned[]=[],start=performance.now(),remaining=()=>Math.floor(p.deadlineMs-(performance.now()-start));
  const ctl=new AbortController(),cancel=()=>ctl.abort();options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
  const timer=setTimeout(cancel,p.deadlineMs);

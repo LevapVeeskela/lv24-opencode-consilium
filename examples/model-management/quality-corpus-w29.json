@@ -1,0 +1,101 @@
+{
+  "schemaVersion": 1,
+  "scoring": "exact-match-v1",
+  "trials": 2,
+  "minCorrectPerTrial": 12,
+  "minCorrectHeldOut": 6,
+  "cases": [
+    {
+      "id": "code-js",
+      "task": "Evaluate JavaScript: [3,1,4,1,5].filter(n=>n>1).map(n=>n*n).reduce((a,b)=>a+b,0). Return only the integer.",
+      "expected": "50"
+    },
+    {
+      "id": "code-py",
+      "task": "Python: xs=[1,2,3]; ys=xs; xs += [4]; print(len(ys)). Return only the printed integer.",
+      "expected": "4"
+    },
+    {
+      "id": "review-go",
+      "task": "A Go function calls save(); if err != nil { return nil }; return err. Which defect is directly visible: SWALLOWED_ERROR or DATA_RACE? Return only the label.",
+      "expected": "SWALLOWED_ERROR"
+    },
+    {
+      "id": "review-sql",
+      "task": "A SQL query is assembled by concatenating an untrusted request parameter into the SQL text instead of binding a parameter. Choose SQL_INJECTION or OFF_BY_ONE. Return only the label.",
+      "expected": "SQL_INJECTION"
+    },
+    {
+      "id": "reason-deps",
+      "task": "Jobs A and B start together; A takes 3 min, B takes 5 min. C takes 4 min and must wait for both. With sufficient workers, minimum completion time in minutes? Return only the integer.",
+      "expected": "9"
+    },
+    {
+      "id": "reason-order",
+      "task": "Exactly three migrations A, B, C. C must precede A, and A must precede B. Return the only valid ordering as three uppercase letters with no spaces.",
+      "expected": "CAB"
+    },
+    {
+      "id": "write-agreement",
+      "task": "Replace only the incorrect verb in this sentence, retaining all other words and punctuation: Each of the servers have its own port.",
+      "expected": "Each of the servers has its own port."
+    },
+    {
+      "id": "write-tense",
+      "task": "Correct only the verb agreement, keeping all other words and punctuation: The logs was written yesterday.",
+      "expected": "The logs were written yesterday."
+    },
+    {
+      "id": "translate-en",
+      "task": "Which English translation matches the Russian sentence 'Сервис ещё не готов'? A: The service is already ready. B: The service is not ready yet. C: The service has stopped permanently. Return only A, B, or C.",
+      "expected": "B"
+    },
+    {
+      "id": "translate-ru",
+      "task": "Which Russian translation matches 'Do not retry an uncertain request'? A: Повторите любой запрос. B: Удалите все запросы. C: Не повторяйте запрос с неопределённым результатом. Return only A, B, or C.",
+      "expected": "C"
+    },
+    {
+      "id": "retrieve-config",
+      "task": "Config records: dev version=2.3 port=8080; staging version=2.4 port=8081; prod version=2.2 port=443. Return only staging version and port in format VERSION:PORT.",
+      "expected": "2.4:8081"
+    },
+    {
+      "id": "retrieve-incident",
+      "task": "Incident records: R51 component=cache state=closed; R72 component=worker state=open; R83 component=worker state=closed; R91 component=api state=open. Return only the ID of the open worker incident.",
+      "expected": "R72"
+    }
+  ],
+  "heldOutCases": [
+    {
+      "id": "held-code",
+      "task": "Evaluate Python: d={'a':2,'b':5}; d['a']+=d['b']; print(d['a']*2). Return only the integer.",
+      "expected": "14"
+    },
+    {
+      "id": "held-review",
+      "task": "A function obtains a mutex, then returns early on error without releasing it; choose LOCK_LEAK or SQL_INJECTION. Return only the label.",
+      "expected": "LOCK_LEAK"
+    },
+    {
+      "id": "held-reason",
+      "task": "A queue accepts 12 jobs, completes 7, and cancels 2. How many accepted jobs remain neither completed nor cancelled? Return only the integer.",
+      "expected": "3"
+    },
+    {
+      "id": "held-writing",
+      "task": "Correct only the verb agreement: Neither of the endpoints is down. If already correct, return the sentence unchanged.",
+      "expected": "Neither of the endpoints is down."
+    },
+    {
+      "id": "held-translation",
+      "task": "Translate 'Срок истёк' by choosing A: The deadline has expired. B: The queue is empty. C: The model is loaded. Return only A, B, or C.",
+      "expected": "A"
+    },
+    {
+      "id": "held-retrieval",
+      "task": "Artifact catalog: X1 hash=9A platform=linux; X2 hash=7B platform=windows; X3 hash=2C platform=macos. Return only the hash of the Windows artifact.",
+      "expected": "7B"
+    }
+  ]
+}

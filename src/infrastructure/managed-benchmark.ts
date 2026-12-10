@@ -99,7 +99,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     cleanupStarted=true;
     clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);
     const stopped=owner?await awaitManagedServerCleanup(owner):true;
-    if(owner){result.containmentConfirmed=owner.mode==='windows-job'&&owner.ready;result.cleanupConfirmed=stopped;}
+    if(owner){result.containmentConfirmed=owner.mode==='windows-job'&&owner.ready;result.cleanupConfirmed=stopped;result.ownerStartupStage=owner.startupStage;}
     result.ownedProcessExited=stopped;
     // No lease release after unknown child state; retain key file for operator cleanup.
     const portClosed=child&&child.pid!==undefined?stopped&&await confirmLoopbackClosed(p.port):true;

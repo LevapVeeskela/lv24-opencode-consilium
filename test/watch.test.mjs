@@ -43,6 +43,19 @@ function waitFor(cond, timeoutMs = 5000, stepMs = 25) {
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+// fs.watch has no ready event on macOS. Establish observed readiness using
+// actual writes, rather than assuming a write immediately after watch() is seen.
+async function writeUntilObserved(file, observed, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  let revision = 0;
+  while (!observed()) {
+    if (Date.now() >= deadline) throw new Error('watch did not observe ' + path.basename(file));
+    fs.writeFileSync(file, String(++revision));
+    await sleep(150);
+  }
+}
+
+
 function withTimeout(promise, timeoutMs, message) {
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -447,8 +460,7 @@ test('createProjectWatcher срабатывает на изменение и з�
     }
   });
   try {
-    fs.writeFileSync(path.join(dir, 'hello.txt'), 'hi');
-    await waitFor(() => received !== null);
+    await writeUntilObserved(path.join(dir, 'hello.txt'), () => received?.some(p => p.includes('hello.txt')));
     assert.ok(received.some(p => p.includes('hello.txt')), `пути: ${received}`);
   } finally {
     w.close();
@@ -463,19 +475,22 @@ test('createProjectWatcher: ошибка onTrigger логируется и не 
     errors.push(args);
   };
   let calls = 0;
+  const observed = new Set();
   const w = createProjectWatcher({
     cwd: dir,
     debounceMs: 20,
-    onTrigger: () => {
+    onTrigger: paths => {
+      for (const p of paths) observed.add(p);
       calls += 1;
       throw new Error('boom');
     }
   });
   try {
-    fs.writeFileSync(path.join(dir, 'a.txt'), 'x');
-    await waitFor(() => errors.length > 0);
-    assert.equal(calls, 1);
-    assert.match(String(errors[0][0]), /boom/);
+    await writeUntilObserved(path.join(dir, 'a.txt'), () => calls > 0);
+    assert.ok(errors.some(e => String(e[0]).includes('boom')));
+    const first = calls;
+    await writeUntilObserved(path.join(dir, 'b.txt'), () => calls > first && observed.has('b.txt'));
+    assert.ok(errors.filter(e => String(e[0]).includes('boom')).length >= 2);
   } finally {
     console.error = origError;
     w.close();

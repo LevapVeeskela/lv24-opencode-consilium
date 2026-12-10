@@ -67,3 +67,5 @@ export * from './infrastructure/external-role-history.js';
 export * from './infrastructure/external-selector.js';
 export * from './application/external-benchmark.js';
 export {createRdcStdioTransport,type RdcTransport} from './infrastructure/opencode/relay-stdio.js';
+
+export * from './application/supervised-managed-service.js';
