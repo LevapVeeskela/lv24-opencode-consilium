@@ -92,6 +92,16 @@ without the console script:
 python -m lv24_opencode_consilium.mcp
 ```
 
+## Windows launcher safety
+
+The Python launcher resolves the standard npm npx.cmd / npx.bat
+layout to node.exe and node_modules/npm/bin/npx-cli.js directly.
+If a custom script shim cannot be resolved, both CLI and MCP launchers
+fail with exit code 127 instead of forwarding arguments through
+cmd.exe. Use a standard Node.js/npm installation or a native npx
+executable on PATH. This protects the Python-to-npx argument boundary;
+the selected npm installation and packages must still be trusted.
+
 ## Version pinning
 
 By default both launchers run the npm package version matching the Python

@@ -57,8 +57,8 @@ def _node_launcher(
 
     node = os.path.join(directory, "node.exe")
     if not os.path.isfile(node):
-        node = shutil.which("node") or ""
-        if not node or node.lower().endswith((".cmd", ".bat")):
+        node = shutil.which("node.exe") or ""
+        if not node or not node.lower().endswith(".exe"):
             return None
     return [node, script]
 
@@ -70,8 +70,18 @@ def _run_npx(arguments: Sequence[str], program: str = "consilium") -> int:
         sys.stderr.write(_NPX_MISSING_MESSAGE.format(program))
         return 127
 
-    launcher = _node_launcher(npx) or [npx]
-    command = [*launcher, *arguments]
+    launcher = _node_launcher(npx)
+    # Never fall back to an unresolved Windows script. Even shell=False
+    # permits Windows to invoke a batch file through cmd.exe, where literal
+    # user arguments may be interpreted as shell syntax.
+    if launcher is None and os.name == "nt" and not npx.lower().endswith(".exe"):
+        sys.stderr.write(
+            "{0}: cannot safely resolve the npx Windows launcher. "
+            "Install standard Node.js/npm or put its node.exe and npx.cmd "
+            "on PATH; script fallback is disabled.\n".format(program)
+        )
+        return 127
+    command = [*(launcher or [npx]), *arguments]
 
     try:
         completed = subprocess.run(command, check=False)
@@ -80,7 +90,7 @@ def _run_npx(arguments: Sequence[str], program: str = "consilium") -> int:
         return 130
     except OSError as exc:
         sys.stderr.write(
-            "{0}: failed to start {1}: {2}\n".format(
+            "{0}: failed to start npx via {1}: {2}\n".format(
                 program, command[0], exc
             )
         )
