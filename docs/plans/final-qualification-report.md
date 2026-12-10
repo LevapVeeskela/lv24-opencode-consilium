@@ -84,3 +84,7 @@ No push, workflow dispatch or release is authorized by this local qualification 
 - Final npm pack: reproducible, 1,195 entries, 22 public import subpaths, offline clean installation. SHA-256 `bc7327dc7d3521d0b1df2106047436627d15e67d25029682a1c95d3cc4ed6ac9`.
 - Offline upgrade from 1.13.0 to this exact 1.14.0 archive passed, including CLI help and Node 20 version smoke. Archive and receipt: `D:/TEMP/consilium-w39-integrated-00c6ae94`.
 - Final verdict: PARTIAL. Local integration and package gates passed; production quality comparison/holdout, broader real autonomy, independent final audit, hosted final-SHA macOS/Windows/Linux matrix, two-node physical run, live authorized cloud inference and long-duration soak remain open. No release or remote mutation.
+
+### Committed archive verification
+
+Code commit `f1c534248236f2a787abfef4e5bb58bf339daf2e` includes a trailing-blank-line cleanup after the integrated test run. Rebuilt and repeated package:verify on this commit: reproducible, 1,195 entries, 22 public imports, offline install. The committed archive hash is `abfc9f64bfd6c3d61fb410cbc6dc5194b77d7f3624536eee9d5549ae626b1860` (supersedes the pre-commit hash above). A fresh isolated offline 1.13.0 -> 1.14.0 upgrade passed for this exact archive, CLI help and Node 20 CLI version confirmed. Archive and receipt: `D:/TEMP/consilium-w39-commit-a84d763a`. No release or remote mutation.
