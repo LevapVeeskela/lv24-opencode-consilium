@@ -2,7 +2,7 @@
 import { buildEvidenceGraph, type EvidenceGraph } from './evidence-graph.js';
 import { parseFindingsBlock } from './findings.js';
 import { isRecord } from '../../shared/record.js';
-import type { AgentResult, ModelAttempt } from '../types.js';
+import type { AgentResult, ModelAttempt } from '../agent-types.js';
 import type { CostReport } from './fallback.js';
 
 export interface DeliberationSignals {

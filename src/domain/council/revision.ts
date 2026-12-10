@@ -1,4 +1,4 @@
-import type { AgentResult } from '../types.js';
+import type { AgentResult } from '../agent-types.js';
 import type { EvidenceGraph } from './evidence-graph.js';
 import type { JudgeReport } from './judge.js';
 

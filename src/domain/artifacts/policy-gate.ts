@@ -10,7 +10,7 @@
  */
 
 import { stripControlSequences } from '../../shared/redact.js';
-import type { AgentResult } from '../types.js';
+import type { AgentResult } from '../agent-types.js';
 import type { FailOnLevel } from './baseline.js';
 import { FAIL_ON_LEVELS } from './baseline.js';
 

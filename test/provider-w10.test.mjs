@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {mkdtempSync,rmSync,readFileSync,appendFileSync,readdirSync} from 'node:fs';
+import {mkdtempSync,rmSync,readFileSync,appendFileSync,readdirSync,writeFileSync,unlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -119,4 +119,34 @@ test('budget observes usage on rejected answers and blocks missing correlated ac
   assert.equal(mismatch.status,'failed');assert.equal(readApiBudget(p).blocked,true);
   const deny=await dispatchExternalAgent(r,options,{provider:async()=>{throw Error('must not dispatch');}});
   assert.equal(deny.apiAdmission.reason,'budget-blocked');
+});
+
+test('initialized budget never resets after ledger deletion or truncation',async t=>{
+  const dir=temp(t),p=budget(dir),file=join(dir,'api-budget-test.jsonl'),marker=file+'.initialized';
+  assert.equal(readApiBudget(p).requests,0);
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).admitted,true);
+  const bytes=readFileSync(file),witness=readFileSync(marker);
+  unlinkSync(file);
+  assert.throws(()=>readApiBudget(p));assert.throws(()=>reserveApiRequest(p,route,randomUUID(),100));
+  assert.ok(!readdirSync(dir).includes('api-budget-test.jsonl'));
+  writeFileSync(file,'');
+  assert.throws(()=>readApiBudget(p),/Initialized budget ledger/);
+  assert.throws(()=>reserveApiRequest(p,route,randomUUID(),100),/Initialized budget ledger/);
+  assert.equal(readFileSync(file,'utf8'),'');
+  writeFileSync(file,bytes);
+  assert.equal(readApiBudget(p).requests,1);
+  assert.deepEqual(readFileSync(marker),witness);
+  writeFileSync(marker,'corrupt');
+  let calls=0;
+  const denied=await dispatchExternalAgent(registry(p),{agentId:'cloud',task:'synthetic',timeoutMs:1000},{provider:async()=>{calls++;return {status:200,value:answer(),wallMs:1};}});
+  assert.equal(denied.cleanup,'not-started');assert.equal(calls,0);
+});
+test('existing valid legacy ledger is migrated without granting a new reservation',t=>{
+  const dir=temp(t),p=budget(dir),id=randomUUID(),file=join(dir,'api-budget-test.jsonl'),marker=file+'.initialized';
+  assert.equal(reserveApiRequest(p,route,id,100).admitted,true);
+  const bytes=readFileSync(file);
+  unlinkSync(marker); // emulate old release, not an actual budget reset
+  assert.equal(reserveApiRequest(p,route,id,100).reason,'duplicate-request');
+  assert.ok(readFileSync(marker).length>0);assert.deepEqual(readFileSync(file),bytes);
+  assert.equal(readApiBudget(p).requests,1);
 });

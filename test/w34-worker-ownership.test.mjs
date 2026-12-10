@@ -58,7 +58,7 @@ async function fixture(t,mode){
  });
  cpSync(new URL('../dist/',import.meta.url),root,{recursive:true,filter:path=>!path.endsWith('.map')&&!path.endsWith('.ts')});
  writeFileSync(join(root,'package.json'),'{"type":"module"}');
- const owner=join(infra,'managed-server-owner.js'),worker=join(infra,'managed-council-worker.js');
+ const owner=join(infra,'managed-server-owner.js'),worker=join(root,'interfaces','worker','managed-council-worker.js');
  renameSync(owner,owner+'.mjs');renameSync(worker,worker+'.mjs');
  const fake=join(dir,'fake.cjs');writeFileSync(fake,'('+fakeModel+')()');
  writeFileSync(owner,[
@@ -86,7 +86,7 @@ async function fixture(t,mode){
   'const c=spawn(process.execPath,["-e",'+JSON.stringify(grand)+'],{env:{SystemRoot:process.env.SystemRoot},detached:process.platform==="win32",windowsHide:true,stdio:["ignore","ignore","ignore","ipc"]});',
   "await once(c,'message');c.disconnect();c.unref();",
   mode==='recover'?[
-   "import {writeFileSync,existsSync} from 'node:fs';import {serveWorkerChannel} from './managed-worker-channel.js';",
+   "import {writeFileSync,existsSync} from 'node:fs';import {serveWorkerChannel} from '../../infrastructure/managed-worker-channel.js';",
    "if(!existsSync('timed-out'))await serveWorkerChannel(async()=>{writeFileSync('timed-out','1');await new Promise(()=>{});});",
    "else if(!existsSync('malformed'))await serveWorkerChannel(async()=>{writeFileSync('malformed','1');return {schemaVersion:1};});",
    "else await import('./managed-council-worker.js.mjs');"

@@ -112,7 +112,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    let w:Owned|undefined,finished=false;
    try{
     if(expired())return {status:'unconfirmed'};
-    w=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key,...channel.env});
+    w=own(process.execPath,[fileURLToPath(new URL('../interfaces/worker/managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key,...channel.env});
     event('worker-start',w.c.pid);
     while(!w.owner.closed&&!w.failed&&!channel.failed&&!expired())await pause(50);
     // POSIX watchdog terminates its own private group on child exit.

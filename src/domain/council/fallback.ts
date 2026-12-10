@@ -3,7 +3,7 @@
  * @module lv24-opencode-consilium
  */
 
-import type { AgentErrorCode, AgentUsage } from '../types.js';
+import type { AgentErrorCode, AgentUsage } from '../agent-types.js';
 import type { BudgetReservations } from './budget-reservations.js';
 
 /** Сводный отчёт о расходах */

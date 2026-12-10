@@ -4,7 +4,7 @@ import type {RunController} from './opencode/controller.js';
 import type {AgentResult} from '../domain/types.js';
 import {assertExternalRoleConfig,resolveExternalRole,type ExternalRoleReceipt} from '../domain/council/external-roles.js';
 import {externalRouteKey} from '../domain/council/external-review.js';
-import {dispatchExternalAgent,prepareExternalDispatch,successfulExternalReceipt} from '../application/external-dispatch.js';
+import {dispatchExternalAgent,prepareExternalDispatch,successfulExternalReceipt} from './external-dispatch.js';
 import {recordExternalRoleReceipt} from './external-role-history.js';
 import {acquireDeviceLease} from './device-lease.js';
 import {inspectCluster} from './cluster-inventory.js';

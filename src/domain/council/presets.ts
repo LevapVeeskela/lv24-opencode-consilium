@@ -5,22 +5,8 @@
 
 import type { ConsiliumConfig, ExpertConfig } from '../types.js';
 
-/** Пресет состава и таймаутов консилиума */
-export interface CouncilPreset {
-  name: string;
-  description: string;
-  experts?: string[];
-  chair?: string;
-  retries?: number;
-  expertTimeout?: number;
-  chairTimeout?: number;
-  focus?: string;
-  /** Дополнительный промпт пользовательского пресета (передаётся как есть) */
-  prompt?: string;
-}
-
-/** Пользовательские пресеты: имя пресета — ключ, поля — частичный пресет. */
-export type CustomPresetConfig = Record<string, Partial<CouncilPreset>>;
+import type {CouncilPreset,CustomPresetConfig} from './preset-types.js';
+export type {CouncilPreset,CustomPresetConfig} from './preset-types.js';
 
 /** Результат слияния встроенных и пользовательских пресетов. */
 export interface MergedPresets {

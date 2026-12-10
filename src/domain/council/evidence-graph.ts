@@ -4,7 +4,7 @@
  */
 import { createHash } from 'node:crypto';
 import { parseFindingsBlock, type RawFinding } from './findings.js';
-import type { AgentResult } from '../types.js';
+import type { AgentResult } from '../agent-types.js';
 
 export interface EvidenceClaim {
   id: string;

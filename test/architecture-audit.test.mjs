@@ -21,14 +21,8 @@ test('graph detects actual cycles, type-only edges, and unresolved dynamic impor
  assert.equal(r.computed.length,1);assert.equal(r.unresolved.length,1);
  assert.deepEqual(stronglyConnected(['self'],[{from:'self',to:'self'}]),[['self']]);
 });
-test('repository keeps zero runtime cycles and no new layer violations',()=>{
+test('repository has zero runtime or type-only cycles and zero forbidden layer edges',()=>{
  const r=auditArchitecture(fileURLToPath(new URL('..',import.meta.url)));
  assert.deepEqual(r.runtimeCycles,[]);assert.deepEqual(r.unresolved,[]);assert.deepEqual(r.computed,[]);
- // Existing composition-boundary debt is explicitly enumerated, never silently ignored.
- const allowed=new Set([
-  'infrastructure/external-role-runtime.ts -> application/external-dispatch.ts',
-  'infrastructure/managed-council-worker.ts -> application/consilium.ts'
- ]);
- assert.deepEqual(r.violations.filter(e=>!allowed.has(e.from+' -> '+e.to)),[]);
- assert.ok(r.allCycles.length<=1);
+ assert.deepEqual(r.violations,[]);assert.deepEqual(r.allCycles,[]);
 });

@@ -24,11 +24,14 @@ try{
  for(const name of paths)assert.ok(/^(dist\/|bin\/|schema\/|docs\/(?!plans\/)|examples\/|eval\/|(?:README\.md|LICENSE|NOTICE|package\.json|llms\.txt|consilium\.config\.example\.json)$)/.test(name)&&!/(^|\/)(?:\.env(?:\.|$)|\.npmrc$|\.consilium\/|node_modules\/)/i.test(name),'Unexpected archive path: '+name);
  for(const value of Object.values(pkg.exports)){const target=typeof value==='string'?value:value.import;assert.ok(paths.has(target.slice(2)),target);}
  for(const file of Object.values(pkg.bin))assert.ok(paths.has(file),file);
+ const workerPath='dist/interfaces/worker/managed-council-worker.js';
+ assert.ok(paths.has(workerPath),'Private worker entrypoint missing');
  writeFileSync(join(consumer,'package.json'),JSON.stringify({name:'package-smoke',version:'0.0.0',private:true,type:'module'}));
  run([npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock',tar],consumer,env);
  const imports=Object.keys(pkg.exports).filter(k=>k!=='./package.json').map(k=>pkg.name+(k==='.'?'':k.slice(1)));
  run(['--input-type=module','-e',"for(const name of "+JSON.stringify(imports)+"){await import(name)}"],consumer,env);
  const installed=join(consumer,'node_modules',pkg.name);
+ run(['--check',join(installed,workerPath)],consumer,env);
  assert.ok(run([join(installed,'bin/cli.js'),'--version'],consumer,env).includes(pkg.version));
  for(const name of ['managed-deliberation','managed-placement-study','managed-launch-recovery','managed-service-control']){
   const source=JSON.parse(readFileSync(join(installed,'examples/model-management',name+'.json'),'utf8'));

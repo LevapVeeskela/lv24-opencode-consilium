@@ -1,6 +1,6 @@
 import type { EvidenceGraph } from './evidence-graph.js';
 import type { SkepticReport } from './skeptic.js';
-import type { AgentResult } from '../types.js';
+import type { AgentResult } from '../agent-types.js';
 
 export interface JudgeAssessment {
   claimId: string;

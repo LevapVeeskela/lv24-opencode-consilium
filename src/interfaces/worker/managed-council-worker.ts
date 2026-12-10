@@ -1,12 +1,12 @@
 /** Private subprocess entrypoint. Accept only a bounded loopback-only council contract. */
-import {Consilium} from '../application/consilium.js';
-import {mergeWithDefaults} from '../config.js';
-import {parseExternalRegistry} from '../domain/external-agent.js';
-import {parseLocalBenchmarkCase,scoreLocalBenchmark} from '../domain/models/local-benchmark.js';
-import type {ConsiliumConfig} from '../domain/types.js';
-import {isRecord} from '../shared/record.js';
-import {parseManagedCloud,managedCloudCredentialState} from '../domain/models/managed-cloud.js';
-import {serveWorkerChannel} from './managed-worker-channel.js';
+import {Consilium} from '../../application/consilium.js';
+import {mergeWithDefaults} from '../../infrastructure/config/config.js';
+import {parseExternalRegistry} from '../../domain/external-agent.js';
+import {parseLocalBenchmarkCase,scoreLocalBenchmark} from '../../domain/models/local-benchmark.js';
+import type {ConsiliumConfig} from '../../domain/types.js';
+import {isRecord} from '../../shared/record.js';
+import {parseManagedCloud,managedCloudCredentialState} from '../../domain/models/managed-cloud.js';
+import {serveWorkerChannel} from '../../infrastructure/managed-worker-channel.js';
 async function main(p:unknown){
  if(!isRecord(p)||(p.mode!=='task'&&p.mode!=='benchmark'&&p.mode!=='session')||!Array.isArray(p.agents)||p.agents.length<1||p.agents.length>4||!Array.isArray(p.experts)||p.experts.length<1||p.experts.length>4||!Array.isArray(p.cases)||p.cases.length<1||p.cases.length>8||typeof p.chair!=='string'||typeof p.deadlineMs!=='number'||!Number.isSafeInteger(p.deadlineMs)||p.deadlineMs<1000||p.deadlineMs>600000||typeof p.requestTimeoutMs!=='number'||!Number.isSafeInteger(p.requestTimeoutMs)||p.requestTimeoutMs<1000||p.requestTimeoutMs>120000||! /^[a-f0-9]{64}$/.test(process.env.CONSILIUM_LOCAL_API_TOKEN??''))throw Error('Invalid worker manifest');
  const local=parseExternalRegistry({schemaVersion:1,allowExport:true,agents:p.agents});
@@ -28,7 +28,7 @@ async function main(p:unknown){
   const remaining=Math.floor(p.deadlineMs-(performance.now()-start));
   if(halted||remaining<1000){rows.push({caseId:c.id,status:'skipped',correct:mode==='benchmark'?false:null});if(mode==='session')answers.push({caseId:c.id,answer:null});continue;}
   const timeout=Math.min(p.requestTimeoutMs,remaining);
-  const cfg=mergeWithDefaults({cwd:process.cwd(),runtime:'hybrid',hybridAllowCloud:true,localOnly:false,readOnly:true,autoDiscoverAgents:false,standalone:true,rounds:1,experts,chair:{agent:'general',model:'external/'+chair,timeout,promptTemplate:(task:string,answers:import('../domain/types.js').AgentResult[])=>'Answer the original task using the expert advice below. '+(mode==='benchmark'?'Return only the requested final answer, with no explanation.':'Give a concise final answer in at most 120 words. Do not reproduce the expert discussion.')+'\nTask: '+task+'\nAdvice:\n'+answers.map(a=>a.text.slice(0,2000)).join('\n')},hybridRoutes:ids.map(id=>({model:'external/'+id,runtime:'external-agent'})),externalRolePolicy:{registry,roles:ids.map(id=>({agentId:id,phases:[...(experts.some(e=>e.model==='external/'+id)?['expert' as const]:[]),...(id===chair?['chair' as const]:[])]})),allowFullPrompt:true,concurrency:1,perDeviceConcurrency:1},timeouts:{expert:timeout,chair:timeout,shutdown:1000},runDeadlineMs:remaining} as Partial<ConsiliumConfig>);
+  const cfg=mergeWithDefaults({cwd:process.cwd(),runtime:'hybrid',hybridAllowCloud:true,localOnly:false,readOnly:true,autoDiscoverAgents:false,standalone:true,rounds:1,experts,chair:{agent:'general',model:'external/'+chair,timeout,promptTemplate:(task:string,answers:import('../../domain/types.js').AgentResult[])=>'Answer the original task using the expert advice below. '+(mode==='benchmark'?'Return only the requested final answer, with no explanation.':'Give a concise final answer in at most 120 words. Do not reproduce the expert discussion.')+'\nTask: '+task+'\nAdvice:\n'+answers.map(a=>a.text.slice(0,2000)).join('\n')},hybridRoutes:ids.map(id=>({model:'external/'+id,runtime:'external-agent'})),externalRolePolicy:{registry,roles:ids.map(id=>({agentId:id,phases:[...(experts.some(e=>e.model==='external/'+id)?['expert' as const]:[]),...(id===chair?['chair' as const]:[])]})),allowFullPrompt:true,concurrency:1,perDeviceConcurrency:1},timeouts:{expert:timeout,chair:timeout,shutdown:1000},runDeadlineMs:remaining} as Partial<ConsiliumConfig>);
   const t=performance.now(),r=await new Consilium(cfg).run(c.task);
   const attempts=(r.metadata?.modelAttempts??[]).map(a=>({phase:a.phase,agent:a.agent,success:a.success,errorCode:a.errorCode,cleanup:a.externalReceipt?.cleanup,inputTokens:a.externalReceipt?.providerUsage?.inputTokens??null,outputTokens:a.externalReceipt?.providerUsage?.outputTokens??null,ttftMs:a.externalReceipt?.providerUsage?.ttftMs??null,wallMs:a.externalReceipt?.providerUsage?.wallMs??null,...(a.externalReceipt?.apiAdmission?{apiAdmission:a.externalReceipt.apiAdmission.admitted?{admitted:true,reservedMicrousd:a.externalReceipt.apiAdmission.reservedMicrousd,reservedTokens:a.externalReceipt.apiAdmission.reservedTokens}:{admitted:false,reason:a.externalReceipt.apiAdmission.reason}}:{})}));
   const completed=r.success&&attempts.length===experts.length+1&&attempts.every(a=>a.success&&a.cleanup==='remote-terminal')&&(mode!=='session'||(!!r.chair.text.trim()&&Buffer.byteLength(r.chair.text)<=8000));

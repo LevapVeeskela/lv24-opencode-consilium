@@ -1,30 +1,11 @@
 /** Explicit authority to export complete role prompts. Separate from claim review. */
 import {isAbsolute} from 'node:path';
 import {isRecord} from '../../shared/record.js';
-import {parseExternalRegistry,type ExternalRegistry,type ExternalAgent} from '../external-agent.js';
-import type {ConsiliumConfig,ModelAttempt} from '../types.js';
-import {parseClusterResources,type ClusterResourcePolicy} from '../models/cluster-resources.js';
-export const EXTERNAL_PHASES=['expert','debate','skeptic','chair','judge','revision'] as const;
-export type ExternalPhase=typeof EXTERNAL_PHASES[number];
-export interface ExternalRolePolicy {
-  registry:ExternalRegistry;
-  allowFullPrompt:true;
-  roles:{agentId:string;phases:ExternalPhase[]}[];
-  concurrency:number;
-  perDeviceConcurrency:number;
-  historyDir?:string;
-  clusterResources?:ClusterResourcePolicy;
-  adaptiveRoutes?:{primary:string;candidates:string[]}[];
-}
-export interface ExternalRoleReceipt {
-  agentId:string;routeKey:string;phase:ExternalPhase;status:string;cleanup:string;
-  durationMs:number;requestId?:string;packetId?:string;remoteRunId?:string;
-  identity:string;advisory:true;historyRecorded?:boolean;
-  leaseStatus?:'released'|'retained'|'release-unconfirmed';
-  providerUsage?:import('../models/provider-telemetry.js').ProviderUsageReceipt;
-  apiAdmission?:import('../models/api-budget.js').ApiAdmission;
-  quota?:import('../models/provider-telemetry.js').ProviderQuota;
-}
+import {parseExternalRegistry,type ExternalAgent} from '../external-agent.js';
+import type {ConsiliumConfig} from '../types.js';
+import {parseClusterResources} from '../models/cluster-resources.js';
+import {EXTERNAL_PHASES,type ExternalPhase,type ExternalRolePolicy} from './external-role-types.js';
+export {EXTERNAL_PHASES,type ExternalPhase,type ExternalRolePolicy,type ExternalRoleReceipt} from './external-role-types.js';
 export const isExternalModel=(v:unknown):v is string=>typeof v==='string'&&/^external\/[A-Za-z0-9][A-Za-z0-9:._-]{0,63}$/.test(v);
 const integer=(v:unknown,max:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=1&&v<=max;
 export function parseExternalRolePolicy(v:unknown):ExternalRolePolicy{
@@ -61,7 +42,7 @@ export function parseExternalRolePolicy(v:unknown):ExternalRolePolicy{
   }
   return {registry,allowFullPrompt:true,roles,concurrency:v.concurrency,perDeviceConcurrency:v.perDeviceConcurrency,...(v.historyDir===undefined?{}:{historyDir:v.historyDir}),...(adaptiveRoutes?{adaptiveRoutes}:{}),...(clusterResources?{clusterResources}:{})};
 }
-export function resolveExternalRole(policy:ExternalRolePolicy,model:unknown,phase:ModelAttempt['phase']):ExternalAgent{
+export function resolveExternalRole(policy:ExternalRolePolicy,model:unknown,phase:ExternalPhase):ExternalAgent{
   if(!isExternalModel(model))throw new Error('External role requires external/agent-id');
   const id=model.slice(9);
   if(!policy.roles.some(r=>r.agentId===id&&r.phases.includes(phase)))throw new Error('External agent not authorized for phase '+phase);
