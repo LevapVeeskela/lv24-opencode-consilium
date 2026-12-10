@@ -1,0 +1,162 @@
+// Read-only verifier for a bounded multi-generation live service campaign.
+// Checks recorded bytes and correlation, not live execution attestation.
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readdirSync,lstatSync,fstatSync,readSync,closeSync,constants} from 'node:fs';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {openCheckedFile} from '../dist/infrastructure/bounded-regular-file.js';
+import {parseStrictJson} from '../dist/shared/strict-json.js';
+
+const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
+const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(x);
+const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
+const num=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;
+// Preserve the exact UTF-8 bytes (including any BOM) for digest checks.
+function read(p,max=1024*1024){
+ const {fd,stat}=openCheckedFile(p,constants.O_RDONLY,max);
+ const same=x=>x.isFile()&&['dev','ino','size','mtimeNs','ctimeNs'].every(k=>x[k]===stat[k]);
+ try{
+  const bytes=Buffer.alloc(Number(stat.size)+1);let n=0;
+  while(n<bytes.length){const got=readSync(fd,bytes,n,bytes.length-n,null);if(!got)break;n+=got;}
+  assert.ok(n===Number(stat.size)&&same(fstatSync(fd,{bigint:true}))&&same(lstatSync(p,{bigint:true})),'Evidence file changed');
+  return new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(0,n));
+ }finally{closeSync(fd);}
+}
+const json=(p,max)=>parseStrictJson(read(p,max));
+const exists=p=>{try{lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
+const lines=s=>s.split(/\r?\n/).filter(x=>x.length);
+const quantile=(xs,q)=>xs.length?[...xs].sort((a,b)=>a-b)[Math.ceil(xs.length*q)-1]:null;
+function containedPath(root,p){
+ assert.ok(typeof p==='string'&&isAbsolute(p),'Absolute evidence path required');
+ const rel=relative(resolve(root),resolve(p));
+ assert.ok(rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel),'Evidence path outside campaign parent');
+ return resolve(p);
+}
+function verifyGeneration(dir,receipt,index,p,profile,service,runs,ids,latencies){
+ assert.equal(receipt.generation,index);
+ assert.ok(uuid(receipt.runId)&&!runs.has(receipt.runId),'Repeated or invalid run ID');
+ assert.equal(receipt.jobs,12);assert.equal(receipt.cleanupVerified,true);
+ assert.ok(num(receipt.elapsedSeconds,55,300),'Generation duration outside declared service bounds');
+ assert.ok(hash(receipt.evidenceSha256)&&hash(receipt.logSha256));
+ const evidencePath=containedPath(dirname(dir),receipt.evidence);
+ assert.ok(basename(evidencePath)==='result.json'&&basename(dirname(evidencePath)).startsWith('consilium-service-soak-'),'Unexpected service evidence path');
+ const evidence=read(evidencePath),log=read(join(dir,'generation-'+String(index).padStart(3,'0')+'.log'));
+ assert.equal(sha(evidence),receipt.evidenceSha256,'Service receipt digest mismatch');
+ assert.equal(sha(log),receipt.logSha256,'Generation log digest mismatch');
+ const r=parseStrictJson(evidence);
+ assert.equal(r.mode,'bounded-live-service-idle-resume');
+ assert.equal(r.qualification,'operational-smoke-not-long-duration');
+ assert.equal(r.profile,profile.profileId);assert.equal(r.jobs,12);assert.equal(r.gapMs,5000);
+ assert.equal(r.status,'completed');assert.equal(r.automaticReplay,false);
+ assert.equal(r.duplicate,'busy');assert.equal(r.unauthorized,'unauthorized');
+ assert.ok(int(r.elapsedMs,55000,300000)&&r.elapsedMs<=receipt.elapsedSeconds*1000+1,'Invalid service duration');
+ assert.ok(Array.isArray(r.rows)&&r.rows.length===12);
+ const t=r.terminal;
+ assert.equal(t.schemaVersion,1);assert.equal(t.automaticReplay,false);assert.equal(t.maxStarts,1);
+ assert.equal(t.status,'completed');assert.equal(t.reason,'job-limit');
+ assert.equal(t.execution,true);assert.equal(t.executionUnknown,false);
+ assert.equal(t.starts,1);assert.equal(t.restarts,0);
+ assert.ok(Array.isArray(t.attempts)&&t.attempts.length===1);
+ const a=t.attempts[0];
+ assert.equal(a.runId,receipt.runId);assert.equal(a.status,'completed');assert.equal(a.execution,true);
+ assert.equal(a.cleanupVerified,true);assert.equal(a.accepted,12);assert.equal(a.completed,12);assert.equal(a.reason,'job-limit');
+ for(const [i,row] of r.rows.entries()){
+  assert.equal(row.index,i+1);assert.equal(row.status,'completed');assert.equal(row.answerPresent,true);
+  assert.ok(uuid(row.requestId)&&!ids.has(row.requestId),'Repeated or invalid request ID');
+  assert.ok(int(row.wallMs,0,service.jobTimeoutMs+5000));
+  ids.add(row.requestId);latencies.push(row.wallMs);
+ }
+ const output=lines(log);
+ assert.equal(output.length,14,'Unexpected generation log shape');
+ assert.equal(resolve(output[0].slice('EVIDENCE_DIR='.length)),dirname(evidencePath));
+ assert.ok(output[0].startsWith('EVIDENCE_DIR='));
+ assert.deepEqual(output.slice(1,13).map(parseStrictJson),r.rows,'Logged requests differ from receipt');
+ const tail=parseStrictJson(output[13]);
+ assert.equal(resolve(tail.evidenceDir),dirname(evidencePath));
+ assert.equal(tail.status,'completed');assert.equal(tail.completed,12);assert.equal(tail.elapsedMs,r.elapsedMs);
+ assert.equal(tail.duplicate,r.duplicate);assert.equal(tail.unauthorized,r.unauthorized);assert.deepEqual(tail.terminal,t);
+ // Verify historical journal, never infer current lease ownership from it.
+ const journal=join(p.leaseDir,'managed-council-'+receipt.runId+'.json');
+ const j=json(journal,8192),terminal=json(journal+'.result',131072);
+ assert.equal(j.schemaVersion,1);assert.equal(terminal.schemaVersion,1);
+ assert.equal(j.runId,receipt.runId);assert.equal(terminal.runId,receipt.runId);
+ assert.ok(uuid(j.leaseId));assert.equal(terminal.leaseId,j.leaseId);
+ assert.equal(j.deviceId,p.deviceId);assert.equal(j.mode,'service');assert.equal(terminal.mode,'service');
+ assert.deepEqual(j.profiles,[profile.profileId]);assert.deepEqual(terminal.profiles,j.profiles);
+ assert.deepEqual(j.ports,[profile.port]);assert.equal(j.servicePort,service.port);
+ for(const key of ['caseHash','configurationHash']){assert.ok(hash(j[key]));assert.equal(terminal[key],j[key]);}
+ assert.equal(terminal.status,'completed');assert.equal(terminal.execution,true);
+ assert.equal(terminal.ownedProcessesExited,true);assert.equal(terminal.portsClosed,true);
+ assert.equal(terminal.leaseStatus,'released');assert.equal(terminal.serverLaunches,1);
+ assert.ok(terminal.unexpectedServerExit!==true);
+ const ts=terminal.service;
+ assert.equal(ts.reason,'job-limit');assert.equal(ts.accepted,12);assert.equal(ts.completed,12);
+ assert.ok(Array.isArray(ts.rows)&&ts.rows.length===12);
+ assert.deepEqual(ts.rows.map(x=>[x.requestId,x.status]),r.rows.map(x=>[x.requestId,x.status]),'Durable request identity mismatch');
+ const events=lines(read(journal+'.events',8192)).map(parseStrictJson);
+ assert.equal(events.length,13);assert.equal(events[0].kind,'server-start');
+ assert.equal(events[0].profileId,profile.profileId);
+ assert.ok(events.slice(1).every(e=>e.kind==='worker-start'));
+ assert.ok(events.every(e=>int(e.pid,1,2147483647)&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))));
+ runs.add(receipt.runId);
+}
+export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false}={}){
+ assert.ok(isAbsolute(dir)&&hash(expectedPlanSha256),'Absolute directory and externally retained plan digest required');
+ const planText=read(join(dir,'plan.json'),32768);
+ assert.equal(sha(planText),expectedPlanSha256,'Plan digest mismatch');
+ const p=parseStrictJson(planText);
+ assert.equal(p.schemaVersion,1);assert.ok(/^[a-f0-9]{40}$/.test(p.head));
+ assert.ok(int(p.targetSeconds,60,86400)&&int(p.maxGenerations,1,120));
+ assert.equal(p.jobsPerGeneration,12);assert.equal(p.maxJobs,p.maxGenerations*12);
+ assert.equal(p.noRetry,true);assert.equal(p.releaseAuthorized,false);
+ assert.ok(hash(p.manifestSha256)&&hash(p.runnerSha256)&&isAbsolute(p.manifest)&&isAbsolute(p.leaseDir));
+ assert.ok(typeof p.deviceId==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(p.deviceId));
+ const manifestText=read(p.manifest,128*1024);
+ assert.equal(sha(manifestText),p.manifestSha256,'Service manifest digest mismatch');
+ const m=parseStrictJson(manifestText),c=m.council,service=c.service;
+ assert.equal(m.maxStarts,1);assert.equal(c.launches.length,1);assert.equal(c.experts.length,1);
+ const profile=c.launches[0];
+ assert.equal(c.chair,profile.profileId);assert.equal(c.experts[0].profileId,profile.profileId);
+ assert.equal(profile.leaseDir,p.leaseDir);assert.equal(profile.deviceId,p.deviceId);
+ assert.equal(service.maxJobs,12);assert.ok(int(service.jobTimeoutMs,15000,120000));
+ assert.ok(int(m.deadlineMs,120000,240000)&&int(c.deadlineMs,120000,m.deadlineMs));
+ // Snapshot names first: never read the active generation's mutable log.
+ const names=readdirSync(dir);
+ const completed=names.filter(x=>/^generation-\d{3}\.json$/.test(x)).sort();
+ assert.ok(completed.length<=p.maxGenerations);
+ const terminalPresent=names.includes('result.json');
+ const runs=new Set(),ids=new Set(),latencies=[],rows=[];
+ for(const [i,name] of completed.entries()){
+  const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
+  const r=json(join(dir,name),32768);
+  verifyGeneration(dir,r,index,p,profile,service,runs,ids,latencies);rows.push(r);
+ }
+ const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
+ const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
+ if(!terminalPresent){
+  assert.ok(allowIncomplete,'Campaign has no terminal result; use --allow-incomplete for prefix inspection');
+  return report;
+ }
+ const result=json(join(dir,'result.json'));
+ assert.equal(result.schemaVersion,1);assert.equal(result.head,p.head);assert.equal(result.planSha256,expectedPlanSha256);
+ assert.equal(result.releaseAuthorized,false);assert.ok(['completed','failed'].includes(result.status));
+ assert.deepEqual(result.rows,rows,'Campaign summary rows differ from verified receipts');
+ assert.equal(result.generations,rows.length);
+ assert.ok(num(result.elapsedSeconds,Math.max(0,sumSeconds-rows.length*.001),p.targetSeconds+300),'Invalid campaign duration');
+ if(result.status==='failed'){
+  assert.ok(allowIncomplete&&typeof result.failure==='string'&&result.failure.length>0,'Campaign failed');
+  // A failed generation may contain additional attempted work, not credited.
+  return {...report,status:'verified-prefix-of-failed-campaign',elapsedSeconds:result.elapsedSeconds};
+ }
+ assert.equal(result.failure,null);assert.ok(result.elapsedSeconds>=p.targetSeconds);
+ assert.equal(result.completedJobs,ids.size);assert.equal(result.p50Ms,report.p50Ms);assert.equal(result.p95Ms,report.p95Ms);
+ assert.deepEqual(names.filter(x=>/^generation-\d{3}\.log$/.test(x)).sort(),completed.map(x=>x.replace('.json','.log')));
+ return {...report,status:'verified-completed',enduranceCompleted:true,elapsedSeconds:result.elapsedSeconds};
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ const [dir,pin,...flags]=process.argv.slice(2);
+ assert.ok(flags.length===0||flags.length===1&&flags[0]==='--allow-incomplete','Usage: verify-w39-endurance.mjs <absolute-directory> <plan-sha256> [--allow-incomplete]');
+ console.log(JSON.stringify(verifyEndurance(dir,pin,{allowIncomplete:flags.length===1}),null,2));
+}
