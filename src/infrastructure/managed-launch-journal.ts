@@ -10,7 +10,7 @@ const integer=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Nu
 function durable(path:string,value:unknown,flag:'wx'|'a'){
  const fd=openSync(path,flag,0o600);try{writeFileSync(fd,JSON.stringify(value)+'\n');fsyncSync(fd);}finally{closeSync(fd);}
 }
-export function createLaunchJournal(root:string,info:{deviceId:string;leaseId:string;profileId:string;port:number;configurationHash:string;ownershipMode?:'windows-job'|'direct-child'}){
+export function createLaunchJournal(root:string,info:{deviceId:string;leaseId:string;profileId:string;port:number;configurationHash:string;ownershipMode?:'windows-job'|'posix-watchdog'|'direct-child'}){
  const runId=randomUUID(),file=join(realpathSync(root),'managed-launch-'+runId+'.jsonl');
  durable(file,{schemaVersion:1,kind:'intent',runId,...info,coordinatorPid:process.pid,at:new Date().toISOString()},'wx');
  return {runId,started(pid:number|null){durable(file,{kind:'spawn',pid,at:new Date().toISOString()},'a');},terminal(exited:boolean,leaseStatus:string){durable(file,{kind:'terminal',exited,leaseStatus,at:new Date().toISOString()},'a');}};
@@ -37,6 +37,6 @@ export function inspectLaunchRecovery(v:unknown,options:{dryRun?:boolean}={}){
    else throw Error('Invalid event');
   }
   const lease=inspectDeviceLease(p.leaseDir,a.deviceId),correlation=lease.status==='present'?(lease.leaseId===a.leaseId?'matches':'different-owner'):lease.status;
-  return {...base,status:'completed',journalState:terminal?'terminal':'incomplete',profileId:a.profileId,deviceId:a.deviceId,port:a.port,pidHint:pid,pidHintRole:a.ownershipMode==='windows-job'?'job-wrapper':'direct-child-or-legacy',coordinatorPid:a.coordinatorPid,terminal,correlation,lease,recoveryDecision:'manual-verification-required',limitations:['pid-hints-not-process-identity','no-automatic-kill-or-reclaim']};
+  return {...base,status:'completed',journalState:terminal?'terminal':'incomplete',profileId:a.profileId,deviceId:a.deviceId,port:a.port,pidHint:pid,pidHintRole:a.ownershipMode==='windows-job'?'job-wrapper':a.ownershipMode==='posix-watchdog'?'posix-watchdog':'direct-child-or-legacy',coordinatorPid:a.coordinatorPid,terminal,correlation,lease,recoveryDecision:'manual-verification-required',limitations:['pid-hints-not-process-identity','no-automatic-kill-or-reclaim']};
  }catch{return {...base,status:'unavailable'};}
 }

@@ -87,3 +87,10 @@ test('authenticated service status and graceful stop skip queued work without cl
  const stop=await control('stop');assert.equal(stop.state,'stop-requested');assert.equal(stop.cleanupConfirmed,false);release();assert.equal((await first).status,'completed');assert.notEqual((await queued).status,'completed');
  const r=await running;assert.equal(r.reason,'operator-stop');assert.equal(r.completed,1);assert.equal(calls,1);
 });
+
+test('native managed failure summary is bounded and excludes untrusted content',async()=>{
+ const {managedFailureSummary}=await import('../dist/interfaces/plugin/managed-tool.js');
+ const summary=managedFailureSummary({status:'partial',task:'SECRET_CONTENT',answer:'SECRET_CONTENT',receipts:[{status:'completed',answer:'SECRET_CONTENT'},{status:'unconfirmed'}],sessions:[{failureStage:'resident-response-validation'},{failureStage:'SECRET_CONTENT'}]});
+ assert.match(summary,/status=partial, phases=1\/2, stages=resident-response-validation/);
+ assert.ok(!summary.includes('SECRET_CONTENT'));
+});

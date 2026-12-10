@@ -63,7 +63,7 @@ async function executeManaged(input:unknown,options:{dryRun?:boolean;signal?:Abo
     const key=randomBytes(32).toString('hex'),alias='owned-'+randomUUID(),keyPath=join(dir,'key');
     writeFileSync(keyPath,key+'\n',{mode:0o600,flag:'wx'});
     const args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(p.port),'--ctx-size',String(p.contextTokens),'--parallel','1','--gpu-layers',String(p.gpuLayers),'--device',p.gpuLayers?'CUDA'+p.gpuIndex:'none','--fit','off','--cache-type-k',p.kv,'--cache-type-v',p.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(p.cpuMoe?['--cpu-moe']:p.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(p.cpuMoeLayers)])];
-    journal=createLaunchJournal(p.leaseDir,{deviceId:p.deviceId,leaseId:lease.leaseId,profileId:p.profileId,port:p.port,configurationHash:base.configurationHash,ownershipMode:process.platform==='win32'?'windows-job':'direct-child'});result.launchRunId=journal.runId;
+    journal=createLaunchJournal(p.leaseDir,{deviceId:p.deviceId,leaseId:lease.leaseId,profileId:p.profileId,port:p.port,configurationHash:base.configurationHash,ownershipMode:process.platform==='win32'?'windows-job':'posix-watchdog'});result.launchRunId=journal.runId;
     owner=launchManagedServer(exe,args,dirname(exe),childEnv());child=owner.child;result.ownershipMode=owner.mode;
     child.once('exit',(code,signal)=>{exited=true;result.childExit={code,signal,unexpected:!cleanupStarted};if(!cleanupStarted){unexpectedExit=true;ctl.abort();}});child.once('error',()=>{launchError=true;if(!cleanupStarted)ctl.abort();});
     result.execution=true;journal.started(child.pid??null);

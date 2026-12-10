@@ -2407,3 +2407,22 @@ examples/model-management/managed-placement-study-w26.json. Both
 F16 and Q8_0 failed the strict per-trial gate; no profile was recommended
 and the holdout was not executed. This is a bounded fixture, not a broad
 quality benchmark. Local-only static configuration is not OS egress isolation.
+
+## W27: atomic ownership and native host smoke
+
+Windows starts a process already assigned to its job using the Win32
+job-list creation attribute; no post-creation assignment gap. On POSIX,
+a detached watchdog verifies its own process group and signals only that
+live group on EOF or owned server failure. A read-only group-disappearance
+observation and loopback closure are required before cleanup is accepted.
+The POSIX mechanism does not cover descendants that escape the group or
+watchdog death. See docs/plans/runtime-acceptance-w27.md for evidence and
+remaining limits.
+
+The native OpenCode V2.4.5 host successfully executed the managed tool using
+a local deterministic tool-calling fixture and real resident Ternary GPU
+expert/chair inference. The operator-only smoke harness
+scripts/smoke-native-opencode.mjs defaults to dry-run and takes explicit
+absolute executable and managed-manifest paths; --execute is required for
+real inference. No provider credentials are inherited. Static provider
+policy is not OS-level network isolation.

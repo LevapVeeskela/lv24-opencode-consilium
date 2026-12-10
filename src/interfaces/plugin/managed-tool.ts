@@ -19,3 +19,14 @@ export async function runManagedTool(input:unknown,options:{signal?:AbortSignal}
  }catch{throw Error('Managed topology must be configured by the operator');}
  return runManagedDeliberation({...manifest.managedDeliberation,task:input.task},{dryRun:input.execute!==true,signal:options.signal});
 }
+
+// Project only bounded, non-content diagnostics; never disclose task/answer or manifest paths.
+export function managedFailureSummary(result:Record<string,unknown>):string{
+ const status=typeof result.status==='string'&&['partial','cancelled','unconfirmed','busy'].includes(result.status)?result.status:'unknown';
+ const receipts=Array.isArray(result.receipts)?result.receipts:[];
+ const completed=receipts.filter(r=>isRecord(r)&&r.status==='completed').length;
+ const sessions=Array.isArray(result.sessions)?result.sessions:[];
+ const allowed=new Set(['resident-admission','resident-inference','resident-response-validation']);
+ const stages=sessions.flatMap(r=>isRecord(r)&&typeof r.failureStage==='string'&&allowed.has(r.failureStage)?[r.failureStage]:[]);
+ return 'Managed deliberation did not complete (status='+status+', phases='+completed+'/'+receipts.length+(stages.length?', stages='+[...new Set(stages)].join(','):'')+')';
+}
