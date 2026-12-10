@@ -42,6 +42,10 @@ process.stdin.on('data',(s:string)=>{
   child=spawn(req.exe,req.args,{cwd:req.cwd,env:process.env,shell:false,stdio:'ignore',detached:false});
   child.once('spawn',()=>marker('CONSILIUM_JOB_READY'));
   child.once('error',terminateGroup);
-  child.once('exit',terminateGroup);
+  child.once('exit',code=>{
+   // A group kill alone cannot distinguish a successful worker from a crash.
+   if(!stopping&&code===0)process.stdout.write('CONSILIUM_JOB_EXIT_OK\n',terminateGroup);
+   else terminateGroup();
+  });
  }catch{stop();}
 });

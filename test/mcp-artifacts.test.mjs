@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getMcpTools, handleMcpRequest } from '../dist/mcp.js';
@@ -335,4 +335,38 @@ test('схемы artifact-инструментов и неизвестный too
   const unknown = await callTool('consilium_missing_tool');
   assert.equal(unknown.error.code, -32602);
   assert.match(unknown.error.message, /Unknown tool/);
+});
+
+test('MCP artifact tools refuse an external default artifact root or ancestor junction',async t=>{
+  const project=tempProject(),outside=tempProject();
+  t.after(()=>{rmSync(project,{recursive:true,force:true});rmSync(outside,{recursive:true,force:true});});
+  const id='20260103-000000-cccc';
+  writeRun(outside,runFixture(id,'2026-01-03T00:00:00.000Z',{task:'private outside workspace'}));
+  for(const entry of ['runs','.consilium']){
+    const link=entry==='runs'?join(project,'.consilium','runs'):join(project,'.consilium');
+    rmSync(link,{recursive:true,force:true});
+    try{symlinkSync(entry==='runs'?join(outside,'.consilium','runs'):join(outside,'.consilium'),link,'junction');}
+    catch(e){if(['EPERM','EACCES','UNKNOWN'].includes(e.code)){t.skip('symlink permission unavailable');return;}throw e;}
+    await withCwd(project,async()=>{
+      for(const [name,args] of [['consilium_list_runs',{}],['consilium_get_run',{run:id}],['consilium_sarif',{run:id}],['consilium_diff_runs',{left:id,right:id}],['consilium_replay',{run:id}],['consilium_run',{task:'must not dispatch',artifacts:true}]]){
+        const r=await callTool(name,args);
+        assert.equal(r.result?.isError,true,JSON.stringify(r));
+        assert.doesNotMatch(JSON.stringify(r),/private outside workspace/);
+      }
+    });
+    rmSync(link,{recursive:true,force:true});
+  }
+});
+test('MCP artifact identity and bounded reads reject mismatched and oversized files',async t=>{
+ const project=tempProject();t.after(()=>rmSync(project,{recursive:true,force:true}));
+ const id='20260103-000000-cccc',other='20260103-000000-dddd';
+ const dir=writeRun(project,runFixture(id,'2026-01-03T00:00:00.000Z'));
+ writeFileSync(join(dir,'run.json'),JSON.stringify(runFixture(other,'2026-01-03T00:00:00.000Z')));
+ await withCwd(project,async()=>{
+  assert.equal((await callTool('consilium_get_run',{run:id})).result?.isError,true);
+  assert.deepEqual(resultJson(await callTool('consilium_list_runs')).runs,[]);
+  writeFileSync(join(dir,'run.json'),JSON.stringify(runFixture(id,'2026-01-03T00:00:00.000Z',{text:'x'.repeat(1024*1024)})));
+  assert.equal((await callTool('consilium_get_run',{run:id})).result?.isError,true);
+  assert.deepEqual(resultJson(await callTool('consilium_list_runs')).runs,[]);
+ });
 });

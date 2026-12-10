@@ -40,9 +40,12 @@ export async function inspectCluster(policyInput:unknown,options:{deviceId?:stri
     if(options.signal?.aborted){observations.push({...base,status:'cancelled'});continue;}
     if(!devices.has(target.deviceId)){observations.push({...base,status:'not-listed'});continue;}
     if(!devices.get(target.deviceId)){observations.push({...base,status:'offline'});continue;}
-    if(performance.now()-started>=timeout){observations.push({...base,status:'unavailable'});continue;}
+    if(timeout-(performance.now()-started)<1000){observations.push({...base,status:'unavailable'});continue;}
     try{
-      const response=await call(gateway,'execute_command',{deviceId:target.deviceId,command:target.nodePath,args:[target.cliPath,'inventory','--json'],shell:false,timeoutMs:Math.max(1000,Math.min(10000,remaining()))},remaining(),options.signal);
+      const commandBudget=Math.min(10000,remaining());
+      if(commandBudget<1000){observations.push({...base,status:'unavailable'});continue;}
+      const response=await call(gateway,'execute_command',{deviceId:target.deviceId,command:target.nodePath,args:[target.cliPath,'inventory','--json'],shell:false,timeoutMs:commandBudget},remaining(),options.signal);
+      if(options.signal?.aborted){observations.push({...base,status:'cancelled'});continue;}
       if(!isRecord(response)||response.exitCode!==0||response.timedOut!==false||response.truncated!==false||typeof response.stdout!=='string'||Buffer.byteLength(response.stdout)>262144){observations.push({...base,status:'invalid'});continue;}
       try{
         const snapshot=parseClusterSnapshot(JSON.parse(response.stdout));

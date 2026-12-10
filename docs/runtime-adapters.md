@@ -2466,3 +2466,11 @@ call/result identity, final model stop and natural host termination. See
 W30 report for a positive Gemma run and negative Qwen duplicate-call run.
 The diagnostic script replays four known synthetic failures with direct
 and derive/review responses; it is exploratory, not a qualification gate.
+
+### Managed autonomous execution and durable admission
+
+The operator may select `answerFormat: "task"` in managed deliberation to request the original task's output format rather than the default report. This mode is incompatible with findings and revision rounds. Tool callers cannot change the manifest's policy.
+
+Native and MCP managed execution use a durable, receipt-only operation ledger in the operator-controlled lease directory. Exact normalized task text, device and configuration are bound before dispatch; an optional operationId is an additional correlation binding, not permission to repeat the same task under a new ID. A successful duplicate returns status replayed, execution false, and previous execution metadata, not the original answer. Conflicts and incomplete receipts fail closed. CLI operators can opt into the same policy with the idempotentManagedDeliberation manifest action (deliberation plus optional operationId). The legacy managedDeliberation action is an explicit operator-directed run, not automatically deduplicated.
+
+This is cooperative at-most-one admission within the same private namespace, not exactly-once execution. It does not deduplicate paraphrases or different device/lease namespaces; no automatic removal of incomplete intents is performed.

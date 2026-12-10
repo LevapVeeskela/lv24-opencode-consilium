@@ -115,14 +115,20 @@ const script=[
  "exit $code",
  ""
 ].join('\n');
-export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;cleaned:boolean;closed:boolean;startupStage?:'compiling'|'compiled'|'ready'|'not-started';requestStop:()=>void};
+export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;childExitedOk?:boolean;cleaned:boolean;closed:boolean;startupStage?:'compiling'|'compiled'|'ready'|'not-started';requestStop:()=>void};
 export function launchManagedServer(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv):ManagedServerOwner{
  if(process.platform!=='win32'){
   const child=spawn(process.execPath,[fileURLToPath(new URL('./managed-posix-watchdog.js',import.meta.url))],{cwd,env,shell:false,detached:true,stdio:['pipe','pipe','ignore']});
   const owner:ManagedServerOwner={child,mode:'posix-watchdog',ready:false,cleaned:false,closed:false,requestStop:()=>{child.stdin?.end();}};
-  let pending='',invalid=false;
+  let pending='';
   child.stdout?.setEncoding('utf8');
-  child.stdout?.on('data',(s:string)=>{pending+=s;if(pending.length>128){invalid=true;owner.ready=false;return;}if(pending==='CONSILIUM_JOB_READY\n'&&!invalid)owner.ready=true;});
+  const ready='CONSILIUM_JOB_READY\n';
+  child.stdout?.on('data',(s:string)=>{
+   if(pending.length>128)return;
+   pending+=s;
+   owner.childExitedOk=pending===ready+'CONSILIUM_JOB_EXIT_OK\n';
+   owner.ready=pending===ready||owner.childExitedOk;
+  });
   child.once('close',()=>{owner.closed=true;});
   child.stdin?.on('error',()=>{});
   child.stdin?.write(JSON.stringify({exe,args,cwd})+'\n');

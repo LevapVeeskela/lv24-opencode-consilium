@@ -60,3 +60,11 @@ private to the operator and use one stable device namespace across cooperating
 processes. Native managed execution rejects concurrent execution within a
 single host; it is not a distributed lock. Never automatically reclaim
 ambiguous leases or replay unknown jobs.
+
+### Managed worker and artifact boundaries
+
+Managed council workers use owned Job Objects or POSIX watchdog groups, a bounded loopback channel with mutual HMAC authentication, fresh invocation keys and challenge-bound reports. Completion and queue advancement depend on verified cleanup, not only a direct child exit. Uncertain ownership is fail-closed. POSIX groups are not a security sandbox.
+
+MCP canonical workspace confinement applies to the default and effective artifact roots and configured output paths. Artifact run.json uses a 1 MiB bound, with identifier-to-directory checks and bounded metadata updates. Replayed true read-only and isolation constraints remain sticky; MCP requests may tighten but cannot turn off configured true constraints or increase the configured cost ceiling. These checks assume an operator-controlled workspace and lease directory, not arbitrary concurrent hostile filesystem modification.
+
+Durable managed operation records retain hashes and receipt metadata rather than task or answer text. Hashes are not encryption; low-entropy tasks may be guessable. Protect the ledger directory and do not reset incomplete records automatically.

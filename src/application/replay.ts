@@ -55,6 +55,7 @@ export function applyReplayPlan(
     const plan=planReplay(artifact,{chairAgent:config.chair.agent,artifacts:options.artifacts});
     const expected=config.experts.filter(e=>e.enabled!==false);
     if(!plan.task.trim()||plan.experts.length!==expected.length||plan.experts.some((e,i)=>e.name!==expected[i].name||e.model!==expected[i].model)||plan.chair.agent!==config.chair.agent||plan.chair.model!==config.chair.model||(options.chairAgent!==undefined&&options.chairAgent!==config.chair.agent)||plan.options.session!==undefined||plan.options.fallbackModels?.length)throw new Error('Hybrid replay artifact does not match configured roles');
+    if(plan.options.isolate===true)throw new Error('Hybrid replay cannot restore isolated execution');
     assertTextRuntimeConfig(config);
     // Never reconstruct routing or execution policy from artifact fields.
     if(plan.options.artifacts!==undefined)config.artifacts=plan.options.artifacts;
@@ -115,6 +116,8 @@ export function applyReplayPlan(
   if (plan.options.consensus !== undefined) config.consensus = plan.options.consensus;
   if (plan.options.smartExperts !== undefined) config.smartExperts = plan.options.smartExperts;
   if (plan.options.localOnly === true) config.localOnly = true;
+  if (plan.options.readOnly === true) config.readOnly = true;
+  if (plan.options.isolate === true) config.isolate = true;
   if (plan.options.fallbackModels !== undefined) {
     config.fallbackModels = plan.options.fallbackModels;
   }

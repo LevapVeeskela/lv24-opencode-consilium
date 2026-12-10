@@ -1,0 +1,86 @@
+# Final engineering and production qualification
+
+Status as of 2026-12-10. Production qualification is **PARTIAL**. This report tracks verified gates and open work for W31–W39.
+
+Project path `C:\0project\lv24-opencode-consilium\main`. Baseline release version `1.14.0`. The initial `master` and GitHub `master` agreed at `e6809c10842de63f6ba0ec81505e7067300285dc`, with no open PRs. [Repository](https://github.com/LevapVeeskela/lv24-opencode-consilium)
+
+## Qualification map
+
+| Wave | Status | Evidence and remaining acceptance checks |
+|---|---|---|
+| W31 Autonomous orchestration | PARTIAL | Strict real-router plan stage tested on Gemma and Qwen. The autonomous execution path needs a real correlated council receipt and final answer, followed by cancellation, error and interface-parity checks. W32 supplies protection beyond one smoke conversation. |
+| W32 Idempotency | NOT TESTED | Existing native/MCP single-flight is process-local. Durable atomic admission, terminal receipt replay, conflict rejection and restart recovery remain to be verified across all entry points. |
+| W33 Council quality | PARTIAL | Frozen [protocol](runtime-quality-w33-protocol.md), 14-case public development split and two real model families. The seven-arm matched experiment, frozen validation set and independently held corpus remain open. |
+| W34 Ownership and crash reliability | PARTIAL | A Windows CPU-only drill confirmed the direct managed worker could exit while its owned listener remained live. OS ownership, missing-receipt and crash drills need qualifiable changes and cross-platform regression. |
+| W35 Architecture | PARTIAL | Static dependency scan across 251 tracked TS files. One runtime cycle, two additional type-inclusive cycles and eight dependency-direction violations. Code and design review remains open. |
+| W36 Security | PARTIAL | Independent internal reviews identified MCP artifact confinement, request and replay identity, and smoke evidence gaps. Production npm audit reported zero advisories. Development audit findings and targeted fixes remain open. |
+| W37 Cluster | BLOCKED | RDC Home is reachable and Job is offline. The synthetic and receipt validation work can advance independently of the physical two-node run. |
+| W38 Providers | PARTIAL | Provider architecture reviewed and selected request fields checked against official contracts. Adapter error and cancellation coverage remains open. Real cloud inference requires authorization and an approved budget. |
+| W39 Operations | PARTIAL | Windows offline clean-room install, reproducibility, public subpaths and offline upgrade qualified on the baseline development build. Repeat after final integration. Soak, update compatibility beyond the tested version pair, and platform-specific runtime checks remain open. |
+
+## Baseline verification
+
+- Windows Home, Intel Core Ultra 9 185H, 95.50 GiB OS-reported RAM, NVIDIA GeForce RTX 5080 with 16,303 MiB reported VRAM, driver 617.14. Node 24.22.1 and OpenCode 2.4.5 on Windows. Ubuntu WSL native Node 24.14.1 is available.
+- Windows JavaScript, 989 passed, 4 skipped, 0 failed out of 993. Python, 16 passed. Typecheck passed. Hosted Windows, Linux and macOS matrix passed for the baseline SHA. [W30 GitHub Actions](https://github.com/LevapVeeskela/lv24-opencode-consilium/actions/runs/48499333458)
+- Baseline npm archive SHA-256 `87dab0982c9f775079cf9a8922b85c7d55f7c3912392231d24c38ac9c0ffd803`, 1,178 entries and 22 imported subpaths. Two packs matched. Install and CLI smoke used an isolated npm configuration, empty cache and offline mode. The verified development-corpus snapshot added one file and produced SHA-256 `25775d1523a7e0a24100c085e288b1ae59e16faafe20e32c828d273a3d4d14f6`. Installed the public 1.13.0 tarball offline and upgraded to that 1.14.0 snapshot in the same disposable consumer. CLI version and help were verified after upgrade.
+
+## Real local trials
+
+| Trial | Result | Receipt and cleanup |
+|---|---|---|
+| Gemma 4 E2B Q4_K_M, strict native plan flow | PASS | Model emitted status, then one managed plan. Both tool-call IDs matched the returned results. Final stop and natural native exit. Launch `a753b094-ff54-4f3e-bdfe-9b6a7987176e`. |
+| Qwen3 1.7B Q4_K_M, strict native plan flow | FAIL | Model emitted two managed calls. The old smoke mode kept both calls in dry-run and rejected the overall result. Launch `7375b40d-bdd4-4509-9348-b5076c9b27a0`. |
+
+Both trials used one stock llama-server v1.1.1 at a time under the same cooperative lease. Owner, port closure, lease release and journal recording were confirmed for both trials. The persisted result and cleanup receipts are under `D:\TEMP\consilium-native-smoke-lVkVBR` and `D:\TEMP\consilium-native-smoke-9OJfm1`.
+
+### W33 development pilot
+
+Corpus file `eval/w33-development.json`, SHA-256 `a19ba9556c80f2ecc22b67f3bf42b17bf7ea6c4be33bb8315ed965bd93f240a1`. The first Gemma attempt stopped after five replies, two exact matches, and released the lease (`78312e83-59b7-4660-926c-5a0a6dc07de6`). A second invocation retained per-case request errors and continued through independent cases. Each stage used one owned server launch and a 128-token cap per request. Review re-read the direct output and used additional inference. Timing totals sum successful request wall time, excluding server startup and teardown.
+
+| Family | Direct exact | With self-review exact | Successful replies per stage | Direct plus extra input tokens | Direct plus extra output tokens | Direct plus extra request ms |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemma 4 E2B | 8/14 | 8/14 | 13 each | 723 + 1,306 | 180 + 64 | 2,027 + 1,370 |
+| Qwen3 1.7B | 5/14 | 5/14 | 12 each | 693 + 1,329 | 300 + 241 | 1,139 + 966 |
+
+Both families returned `invalid-response` from the resident adapter on mathematics. Qwen additionally returned `invalid-response` on planning. Those cases and their skipped reviews count as misses. All four later sessions returned verified cleanup and released leases. Raw development evidence is under `D:\TEMP\consilium-w33-development-t22xVo`. The pilot measures an exact-output smoke corpus with unequal actual compute between arms. Configuration selection and a production quality verdict require the frozen validation and holdout phases.
+
+## Internal reviews
+
+- **Security:** default `.consilium/runs` symlink or junction ancestry, mismatched artifact IDs and size limits, replay's handling of prior safety constraints, and MCP request/cancellation identity need targeted tests and fixes. W30 SSE parsing accepted a finish marker without binding it to a single choice. These findings are based on source review.
+- **Reliability:** managed-worker direct exit permitted a surviving detached grandchild in a Windows drill. Ownership evidence must gate worker report acceptance, service queue advancement and lease release.
+- **Providers and cluster:** reviewed malformed HTTP 200 handling, early cancellation, contradictory GPU telemetry, remote inventory deadlines and receipt consistency. Token request fields for Groq and Cerebras were checked against provider documentation. [Groq API](https://console.groq.com/docs/api-reference) · [Cerebras API example](https://inference-docs.cerebras.ai/resources/glm-47-migration)
+- **Architecture:** import graph of 251 TS files with 1,056 resolved local edges, including literal dynamic imports. The runtime cycle is among `opencode/calls`, `opencode/runner`, `opencode/version` and `runtime`. The other cycles involve domain types and the model catalog type surface. Eight layered edges merit review, including the domain ranking import of infrastructure reliability. The scan does not resolve computed dynamic imports or establish runtime behavior.
+- **Supply chain:** baseline `npm audit --omit=dev` reported zero advisories. Full audit reported 3 critical, 2 high and 16 moderate entries, all dev-only. They trace to the development installation headed by `@opencode/plugin`. Audit results are supplemental evidence.
+
+## Integration and external gates
+
+- The baseline commit is `e6809c1`. The running commit list and final CI will be recorded after integration.
+- Hosted qualification uses the three standard public-repository runners and a manual-only workflow. Push also reaches an existing Snyk GitHub webhook. Keep the existing workflow and webhook configuration. Standard public GitHub runners have free usage. Snyk documents the public-repository exemption for test-count plans and separate terms for credit-based plans. [GitHub billing](https://docs.github.com/en/actions/concepts/billing-and-usage) · [Snyk test accounting](https://docs.snyk.io/snyk-data-and-governance/what-counts-as-a-test)
+- Physical Job qualification is blocked by its RDC offline state at this check. Cloud inference qualification is blocked pending explicit provider authorization and spend limits. The last hosted macOS baseline result is CPU-only.
+- Production readiness remains open until the critical findings, durable replay, independent quality and OS qualification, and integrated regression are resolved. No npm, PyPI, image or GitHub release has been published for this work.
+
+## Continuation: integrated W31-W38
+
+The prior W31 and W34 worktrees were inspected and integrated without deleting either worktree. The baseline dependency-removal commit is a518a5f. The original qualification map above is the starting checkpoint, not a final verdict.
+
+- **W31:** PASS for one real controlled autonomous execution. Gemma 4 E2B Q4_K_M called status and managed with strict correlated IDs, relinquished its owned runtime, Ternary-Bonsai-2.5-27B PTQ1_0 F16 completed Expert and Chair under one resident load, then Gemma restarted and emitted exactly 5. All three journal entries, port closure, natural host exit and lease cleanup verified. Evidence: `D:/TEMP/consilium-native-smoke-1wRHFW/evidence.json`. Earlier Gemma report-format and Qwen duplicate/invalid delta failures remain negative evidence; task-format Chair is an explicit operator setting, not a relaxed answer gate. General autonomy and a second independent live router remain unqualified.
+- **W32:** PASS for cooperative exact-task, same-device/private-ledger dispatch across Native and MCP, with opt-in CLI parity. The real W31 operation was retried through MCP, Native handler and a new CLI process: all returned replayed, no new execution, identical operation identity, journal count 33 -> 33. Evidence: `D:/TEMP/consilium-w31-task-format-mmCC7o/idempotency-evidence.json`. Tests include concurrent admission, changed payload, changed caller ID, corruption and process crash. Replayed is receipt-only, not a cached answer. No automatic reclamation, semantic paraphrase deduplication, cross-namespace guarantee or exactly-once claim.
+- **W33:** PARTIAL. The frozen protocol and development corpus are retained unchanged. The earlier pilot did not demonstrate a quality improvement; no holdout was opened or qualification threshold changed.
+- **W34:** PASS for targeted Windows (18 passed, one platform skip) and WSL (15 passed) fault tests. Managed council workers use owned process trees and a bounded mutually authenticated HMAC loopback protocol with a fresh invocation key, challenge and report binding. A confirmed cleaned worker failure can advance the queue; uncertain cleanup retains the lease and blocks success/advancement. POSIX process groups do not provide a sandbox. Hosted macOS final-commit verification remains open.
+- **W35:** PARTIAL. Removed the ranking-to-infrastructure scoring dependency and the OpenCode version-to-runner facade edge that closed the runtime cycle. Pure reliability types and scoring now live in domain; compatibility exports remain. Full graph re-audit and remaining layered edges are not yet qualified.
+- **W36:** PARTIAL. Artifact root and effective output paths are checked against the canonical workspace before MCP use; saved IDs must agree with their directory; run.json reads, writes and metadata updates are bounded to 1 MiB. Replay preserves recorded true readOnly/isolate and tool callers cannot relax configured true flags or raise a configured monetary ceiling. Strict W31 tool-choice/ID validation and W32 durable admission address the reviewed replay risks. Earlier internal reviews do not constitute a fresh independent security certification. Full npm audit after removing unused SDK: 0 advisories, including development dependencies.
+- **W37:** PARTIAL locally, physical test BLOCKED. Reject contradictory GPU memory accounting and require GPU telemetry for GPU demand; clamp rounding conservatively; do not dispatch remote inventory below the gateway timeout floor and discard cancelled results. Job remained offline.
+- **W38:** PARTIAL. Catalog/quota inspection honors pre-cancellation and late cancellation; malformed HTTP 200 remains invalid-result with uncertain cleanup, preserving correlated usage accounting. Provider regression tests passed 20/20. No live cloud request or charge.
+- **W39:** Baseline upgrade evidence remains valid only for its baseline archive. Final integrated regression and package verification recorded below.
+
+No push, workflow dispatch or release is authorized by this local qualification alone. The Snyk webhook's credit-based billing status is not visible from GitHub; keep the webhook unchanged and hold the new commits locally until the operator confirms the push budget.
+
+### Integrated verification
+
+- Windows Node 24.22.1: 1,039 tests, 1,035 passed, 4 platform skips, 0 failed; Python 16/16.
+- Node 20.18.0: 48/48 targeted tests (native qualification, operation ledger and replay). Installed CLI version also verified.
+- Ubuntu WSL: 52/52 final integrated targeted tests (worker ownership, supervisor, operation ledger, replay and MCP artifacts).
+- Full npm audit: 0 advisories. This does not substitute for independent security review.
+- Final npm pack: reproducible, 1,195 entries, 22 public import subpaths, offline clean installation. SHA-256 `bc7327dc7d3521d0b1df2106047436627d15e67d25029682a1c95d3cc4ed6ac9`.
+- Offline upgrade from 1.13.0 to this exact 1.14.0 archive passed, including CLI help and Node 20 version smoke. Archive and receipt: `D:/TEMP/consilium-w39-integrated-00c6ae94`.
+- Final verdict: PARTIAL. Local integration and package gates passed; production quality comparison/holdout, broader real autonomy, independent final audit, hosted final-SHA macOS/Windows/Linux matrix, two-node physical run, live authorized cloud inference and long-duration soak remain open. No release or remote mutation.

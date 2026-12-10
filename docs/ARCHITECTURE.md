@@ -10,18 +10,13 @@ Action and a library. Version 1.14.0, Apache-2.0, Node.js >= 18, zero runtime de
 **What it does**
 
 - Resolves experts, agents and models from one config, then runs them with bounded concurrency.
-- Spawns the OpenCode CLI for every call; OpenCode owns auth, providers, tools and sessions.
+- Uses the OpenCode CLI for general expert and chair calls. OpenCode owns the credentials, providers, tools and sessions for those calls.
 - Synthesizes a chair answer that resolves disagreements instead of averaging them.
 - Optionally adds consensus analysis, a second debate round, structured findings, a policy
   gate, SARIF, reports, artifacts, replay and diff.
 - Bootstraps free or local models into `opencode.json` and `consilium.config.json`.
 
-**What it is not**
-
-- Not a provider stack and not a model host: there are no API keys or HTTP model clients here.
-- Not a code executor: experts run inside OpenCode, not inside Consilium.
-- Not a daemon, database or hosted service: state is files under `.consilium/`.
-- Not a replacement for OpenCode V1/V2: it is a client of their CLI and config formats.
+- Provides opt-in text inference through direct provider adapters and can supervise operator-approved local model processes. See [runtime adapters](runtime-adapters.md).
 
 ## 2. System context
 
@@ -29,17 +24,19 @@ Action and a library. Version 1.14.0, Apache-2.0, Node.js >= 18, zero runtime de
 |---|---|
 | User, agent or CI | CLI flags, MCP tool call, plugin tool or library call |
 | OpenCode CLI | Child process per expert and chair; prompt on stdin, NDJSON on stdout |
-| Model providers | Reached by OpenCode, not by Consilium; free/paid/local depending on config |
-| Filesystem | Config, artifacts, baseline, reliability memory, managed worktrees |
+| Model providers | OpenCode-managed providers or direct text adapters under explicit routing and budget policy |
+| Managed runtime | Supervisor-owned model process, optional resident session and authenticated loopback service |
+| Filesystem | Config, artifacts, reliability memory, worktrees, managed leases, journals and budget ledgers |
 | GitHub | Optional composite Action: PR comment and SARIF upload |
 
-Trust boundaries: project config is untrusted by default; task and diff text go to the child
-via stdin, never through a shell; read-only runs write a temporary OpenCode permission layer.
-There is no inbound network port and no server-side component.
+Project config is untrusted by default. OpenCode receives task and diff text through stdin.
+Read-only runs use a temporary OpenCode permission layer. Managed local operations require an
+operator-owned manifest, perform device admission and may bind a bounded loopback listener.
+Direct provider credentials come from the applicable operator environment and are scoped by the
+adapter. Model replies and tool inputs cross a separate validation boundary.
 
-`lv24-diagram scan` finds no Docker Compose file and reports one unknown — deployment topology.
-That is expected: the product is distributed as a package/image, not deployed as a service; see
-§8 for the channels.
+Section 8 lists package and image distribution channels. An operator can run the managed service
+in the foreground with a dedicated model, lease and explicit lifetime bounds.
 
 ## 3. Runtime components
 

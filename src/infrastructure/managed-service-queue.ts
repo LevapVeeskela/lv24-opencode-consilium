@@ -18,7 +18,7 @@ function parseTask(v:unknown){
  if(Buffer.byteLength(task)>8192)throw Error('Service task too long');
  return {requestId:v.requestId,task};
 }
-type JobResult={status:string;answer?:string;report?:unknown};
+type JobResult={status:string;answer?:string;report?:unknown;cleanupConfirmed?:boolean};
 type Job={requestId:string;task:string;res:ServerResponse;queuedAt:number;disconnected:boolean};
 export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,timeoutMs:number)=>Promise<JobResult>,signal:AbortSignal){
  const p=parseServicePolicy(policy),key=Buffer.from('Bearer '+serviceKey()),queue:Job[]=[],seen=new Set<string>(),rows:Record<string,unknown>[]=[];
@@ -36,7 +36,7 @@ export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,ti
    const ok=r.status==='completed'&&typeof r.answer==='string'&&r.answer.trim().length>0&&Buffer.byteLength(r.answer)<=30000;
    rows.push({requestId:j.requestId,status:ok?'completed':'unconfirmed',queueMs:Math.round(start-j.queuedAt),wallMs:Math.round(performance.now()-start),...(r.report===undefined?{}:{report:r.report})});
    if(ok){completed++;reply(j.res,200,{requestId:j.requestId,status:'completed',answer:r.answer});}
-   else{reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});finish('job-unconfirmed');}
+   else{reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});if(r.cleanupConfirmed!==true)finish('job-unconfirmed');}
   }catch{rows.push({requestId:j.requestId,status:'unconfirmed',queueMs:Math.round(start-j.queuedAt)});reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});finish('job-unconfirmed');}
   finally{active=false;last=performance.now();if(closing)resolveDone();else if(accepted>=p.maxJobs&&!queue.length)finish('job-limit');else void drain();}
  };

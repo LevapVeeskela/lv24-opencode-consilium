@@ -52,7 +52,7 @@ export async function executeTool(
         return toolText(JSON.stringify(managedToolStatus(args),null,2));
       case 'consilium_managed_deliberation': {
         const ctl=new AbortController(),active={cancel:()=>ctl.abort()};setActiveConsilium(active,requestId);
-        try{const r=await runManagedTool(args,{signal:ctl.signal});return {...toolText(JSON.stringify(r,null,2)),...(['completed','planned'].includes(r.status)?{}:{isError:true})};}finally{clearActiveConsilium(active);}
+        try{const r=await runManagedTool(args,{signal:ctl.signal});return {...toolText(JSON.stringify(r,null,2)),...(['completed','planned','replayed'].includes(String(r.status))?{}:{isError:true})};}finally{clearActiveConsilium(active);}
       }
       case 'consilium_inventory':
         return await toolInventory(args);

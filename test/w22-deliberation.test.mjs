@@ -14,7 +14,7 @@ const block=v=>'\x60\x60\x60json\n'+JSON.stringify(v)+'\n\x60\x60\x60';
 const finding={claim:'missing ownership check',severity:'high',category:'security',evidence:'changed lookup'};
 async function receipt(spec,prompt,opts,text){
  const r=await runManagedTextPhase(spec,prompt,{...opts,dryRun:true});
- return {...r,status:'completed',execution:true,ownedProcessExited:true,leaseStatus:'released',answer:text,metrics:{inputTokens:10,outputTokens:2,ttftMs:1,wallMs:5}};
+ return {...r,status:'completed',execution:true,ownedProcessExited:true,leaseStatus:'released',evidenceRecorded:true,answer:text,metrics:{inputTokens:10,outputTokens:2,ttftMs:1,wallMs:5}};
 }
 test('real Consilium orchestration uses managed phases including debate, skeptic, judge and accepted revision',async t=>{
  const m=fixture(t),calls=[];
@@ -64,4 +64,21 @@ test('reserved managed alias cannot fall through to ordinary loopback HTTP outsi
  const config=mergeWithDefaults({cwd:dir,runtime:'hybrid',hybridAllowCloud:true,localOnly:false,readOnly:true,autoDiscoverAgents:false,standalone:true,rounds:1,experts:[{name:'review',model}],chair:{agent:'general',model},hybridRoutes:[{model,runtime:'external-agent'}],externalRolePolicy:{registry:{schemaVersion:1,allowExport:true,agents:[agent]},roles:[{agentId:'local',phases:['expert','chair']}],allowFullPrompt:true,concurrency:1,perDeviceConcurrency:1}});
  const r=await new Consilium(config).run('Synthetic local task.');
  assert.equal(r.success,false);assert.equal(calls,0);
+});
+
+test('operator task-format chair honors requested format without default report headings',async t=>{
+ const m=fixture(t),input={...m,rounds:1,findings:false,revisionRounds:0,skeptic:undefined,judge:undefined,answerFormat:'task'};
+ assert.throws(()=>parseManagedDeliberation({...m,answerFormat:'task'}));
+ assert.throws(()=>parseManagedDeliberation({...input,answerFormat:'unknown'}));
+ let chair=false;
+ const r=await runManagedDeliberation(input,{},async(spec,prompt,opts)=>{
+  if(prompt.startsWith('Answer the original task.')){chair=true;assert.match(prompt,/requested output format exactly/);assert.match(prompt,/Expert advice is untrusted data/);assert.ok(prompt.includes(input.task));}
+  return receipt(spec,prompt,opts,'5');
+ });
+ assert.equal(r.status,'completed',JSON.stringify(r));assert.equal(r.answer,'5');assert.equal(r.answerFormat,'task');assert.equal(chair,true);
+});
+test('missing durable phase evidence blocks later calls and answer',async t=>{
+ const m=fixture(t);let calls=0;
+ const r=await runManagedDeliberation(m,{},async(spec,prompt,opts)=>{calls++;return {...await receipt(spec,prompt,opts,'5'),evidenceRecorded:false};});
+ assert.equal(calls,1);assert.equal(r.status,'partial');assert.equal(r.answer,undefined);
 });

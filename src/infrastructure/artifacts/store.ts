@@ -7,12 +7,13 @@ import {
   existsSync,
   mkdirSync,
   readdirSync,
-  readFileSync,
   realpathSync,
   statSync
 } from 'node:fs';
 import * as path from 'node:path';
 import { writeFileAtomic } from '../../shared/fs.js';
+import { readBoundedRegularFile } from '../bounded-regular-file.js';
+const MAX_ARTIFACT_BYTES = 1024 * 1024;
 import {
   PathContainmentError,
   canonicalizePath,
@@ -204,6 +205,8 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
   mkdirSync(expertsDir, { recursive: true });
 
   const stored: ArtifactRun = redactRun(finalId === run.id ? run : { ...run, id: finalId });
+  const serialized = JSON.stringify(stored, null, 2) + '\n';
+  if (Buffer.byteLength(serialized) > MAX_ARTIFACT_BYTES) throw new Error('Artifact exceeds size limit');
   writeFileAtomic(path.join(dir, 'report.md'), formatArtifact(stored));
 
   const usedNames = new Set<string>();
@@ -229,7 +232,7 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
   }
 
   // run.json пишем последним: недописанный каталог не должен выглядеть артефактом.
-  writeFileAtomic(path.join(dir, 'run.json'), `${JSON.stringify(stored, null, 2)}\n`);
+  writeFileAtomic(path.join(dir, 'run.json'), serialized);
 
   return { id: finalId, dir: path.resolve(dir) };
 }
@@ -241,14 +244,15 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
  */
 export function annotateArtifactMetadata(dir: string, patch: Record<string, unknown>): void {
   const file = path.join(path.resolve(dir), 'run.json');
-  const data: unknown = JSON.parse(readFileSync(file, 'utf8'));
+  const data: unknown = JSON.parse(readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text);
   if (!isRecord(data)) {
     throw new Error(`Некорректный артефакт ${file}: корень должен быть объектом`);
   }
   const metadata = isRecord(data['metadata']) ? data['metadata'] : {};
   const updated = { ...data, metadata: { ...metadata, ...patch } };
-  writeFileAtomic(file, `${JSON.stringify(updated, null, 2)}
-`);
+  const serialized = JSON.stringify(updated, null, 2) + "\n";
+  if (Buffer.byteLength(serialized) > MAX_ARTIFACT_BYTES) throw new Error('Artifact exceeds size limit');
+  writeFileAtomic(file, serialized);
 }
 
 /** Проверяет запись каталога как артефакт (id + createdAt), ошибки гасит */
@@ -266,13 +270,13 @@ function tryReadRef(
     if (!st.isFile()) {
       return null;
     }
-    const raw = readFileSync(runFile, 'utf8');
+    const raw = readBoundedRegularFile(runFile, MAX_ARTIFACT_BYTES).text;
     const data: unknown = JSON.parse(raw);
     if (!isRecord(data)) {
       return null;
     }
     const { id, createdAt } = data;
-    if (typeof id !== 'string' || typeof createdAt !== 'string') {
+    if (typeof id !== 'string' || id !== path.basename(dir) || !ID_PATTERN.test(id) || id.includes('..') || typeof createdAt !== 'string') {
       return null;
     }
     return { ref: { id, dir: path.resolve(safeDir) }, createdAt };
@@ -345,7 +349,7 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
     const file = assertArtifactPath(realRoot, candidate, idOrPath);
     let raw: string;
     try {
-      raw = readFileSync(file, 'utf8');
+      raw = readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text;
     } catch {
       throw new Error(`Артефакт не найден: "${idOrPath}" (ожидался ${file})`);
     }
@@ -355,7 +359,9 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
     } catch {
       throw new Error(`Некорректный JSON артефакта: ${file}`);
     }
-    return validateArtifactRun(data, file);
+    const artifact = validateArtifactRun(data, file);
+    if (artifact.id !== idOrPath) throw new Error('Artifact ID does not match directory');
+    return artifact;
   }
 
   // Форма пути: сначала проверяем id-подобные без разделителей как traversal-атаку
@@ -394,7 +400,7 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
   }
   let raw: string;
   try {
-    raw = readFileSync(file, 'utf8');
+    raw = readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text;
   } catch {
     throw new Error(`Артефакт не найден: "${idOrPath}" (ожидался ${file})`);
   }

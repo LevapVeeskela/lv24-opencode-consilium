@@ -6,10 +6,8 @@ import {parseLocalBenchmarkCase,scoreLocalBenchmark} from '../domain/models/loca
 import type {ConsiliumConfig} from '../domain/types.js';
 import {isRecord} from '../shared/record.js';
 import {parseManagedCloud,managedCloudCredentialState} from '../domain/models/managed-cloud.js';
-async function main(){
- const chunks:Buffer[]=[];let bytes=0;
- for await(const b of process.stdin){bytes+=b.length;if(bytes>512*1024)throw Error('Input limit');chunks.push(b);}
- const p:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));
+import {serveWorkerChannel} from './managed-worker-channel.js';
+async function main(p:unknown){
  if(!isRecord(p)||(p.mode!=='task'&&p.mode!=='benchmark'&&p.mode!=='session')||!Array.isArray(p.agents)||p.agents.length<1||p.agents.length>4||!Array.isArray(p.experts)||p.experts.length<1||p.experts.length>4||!Array.isArray(p.cases)||p.cases.length<1||p.cases.length>8||typeof p.chair!=='string'||typeof p.deadlineMs!=='number'||!Number.isSafeInteger(p.deadlineMs)||p.deadlineMs<1000||p.deadlineMs>600000||typeof p.requestTimeoutMs!=='number'||!Number.isSafeInteger(p.requestTimeoutMs)||p.requestTimeoutMs<1000||p.requestTimeoutMs>120000||! /^[a-f0-9]{64}$/.test(process.env.CONSILIUM_LOCAL_API_TOKEN??''))throw Error('Invalid worker manifest');
  const local=parseExternalRegistry({schemaVersion:1,allowExport:true,agents:p.agents});
  if(local.agents.some(a=>a.transport!=='api'||a.api?.provider!=='local-compatible'||!a.api.model.startsWith('owned-')||a.api.maxOutputTokens!==512||a.api.stream!==true))throw Error('Only owned loopback routes allowed');
@@ -40,6 +38,6 @@ async function main(){
   if(!completed)halted=true;
  }
  const completed=rows.filter(r=>r.status==='completed').length;
- process.stdout.write(JSON.stringify({schemaVersion:1,status:completed===cases.length?'completed':'partial',completed,correct:mode!=='benchmark'?null:rows.filter(r=>r.correct===true).length,rows,...(answer===undefined?{}:{answer}),...(mode==='session'?{answers}:{})}));
+ return {schemaVersion:1,status:completed===cases.length?'completed':'partial',completed,correct:mode!=='benchmark'?null:rows.filter(r=>r.correct===true).length,rows,...(answer===undefined?{}:{answer}),...(mode==='session'?{answers}:{})};
 }
-main().catch(()=>{process.exitCode=1;});
+serveWorkerChannel(main).catch(()=>{process.exitCode=1;});

@@ -89,8 +89,10 @@ export async function inspectProvider(routeInput:unknown,options:{dryRun?:boolea
   const route=parseProviderRoute(routeInput),p=PROVIDERS[route.provider];
   const base={schemaVersion:1,provider:route.provider,model:route.model,inference:'unverified',authentication:'unverified',weightManagement:route.provider==='lmstudio'||route.provider==='llamacpp'};
   if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
+  if(options.signal?.aborted)return {...base,status:'cancelled'};
   try{
     const reply=await transport({provider:route.provider,port:route.port,path:p.prefix+'/models'},10000,options.signal);
+    if(options.signal?.aborted)return {...base,status:'cancelled'};
     if(reply.status!==200)return {...base,status:reply.status===401||reply.status===403?'auth-or-access-denied':reply.status===429?'rate-limited':'unavailable',httpStatus:reply.status,retryAfterSeconds:reply.retryAfterSeconds,quotaHeaders:reply.quota};
     const v=reply.value,rows=isRecord(v)?(p.protocol==='gemini'?v.models:v.data):undefined;
     if(!Array.isArray(rows)||rows.length>10000)throw new Error('invalid-catalog');
@@ -109,8 +111,10 @@ export async function inspectProviderQuota(input:unknown,options:{dryRun?:boolea
   if(!isRecord(input)||Object.keys(input).length!==1||input.provider!=='openrouter')throw new Error('Authenticated key quota endpoint is supported only for OpenRouter');
   const base={schemaVersion:1,provider:'openrouter',source:'current-key-endpoint',inference:'unverified'};
   if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
+  if(options.signal?.aborted)return {...base,status:'cancelled'};
   try{
     const r=await transport({provider:'openrouter',path:'/api/v1/key'},10000,options.signal);
+    if(options.signal?.aborted)return {...base,status:'cancelled'};
     if(r.status!==200)return {...base,status:r.status===401||r.status===403?'auth-or-access-denied':'unavailable',httpStatus:r.status};
     if(!isRecord(r.value)||!isRecord(r.value.data))throw new Error('Invalid quota response');
     const data=r.value.data;
@@ -147,7 +151,7 @@ export async function invokeProviderPacket(route:ProviderRoute,packet:ExternalPa
     try{
       const answer=parseProviderInference(route,r.value);
       return {status:'completed' as const,cleanup:'remote-terminal' as const,raw:JSON.stringify({schemaVersion:1,kind:'consilium.external-result',requestId:packet.requestId,packetId:packet.packetId,agentId:packet.agentId,status:'completed',text:answer.text}),providerUsage,quota:r.quota};
-    }catch{return {status:'completed' as const,cleanup:'unconfirmed' as const,providerUsage,quota:r.quota,httpStatus:r.status};}
+    }catch{return {status:'invalid-result' as const,cleanup:'unconfirmed' as const,providerUsage,quota:r.quota,httpStatus:r.status};}
   }catch(e){
     const reason=e instanceof Error?e.message:'';
     return {status:signal.aborted?'cancelled' as const:reason==='timeout'||performance.now()-started>=timeoutMs?'timeout' as const:'failed' as const,cleanup:reason==='credential-missing'||reason==='credential-invalid'?'not-started' as const:'unconfirmed' as const};

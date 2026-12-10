@@ -30,6 +30,7 @@ import {runManagedTaskSchedule} from '../../../application/managed-task-schedule
 import {runPhaseCouncil} from '../../../application/managed-phase-council.js';
 import {runAutoManagedSchedule} from '../../../application/auto-managed-schedule.js';
 import {runEvidenceManagedSchedule} from '../../../application/evidence-managed-schedule.js';
+import {runIdempotentManagedDeliberation} from '../../../application/idempotent-managed-deliberation.js';
 import {runManagedDeliberation} from '../../../application/managed-deliberation.js';
 import {runManagedPlacementStudy} from '../../../application/managed-placement-study.js';
 import {scanGguf} from '../../../infrastructure/gguf-discovery.js';
@@ -48,6 +49,11 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     else if(manifest.managedCouncilHistory!==undefined)result=options.dryRun?{status:'planned',execution:false,query:parseManagedCouncilHistory(manifest.managedCouncilHistory)}:inspectManagedCouncilHistory(manifest.managedCouncilHistory);
     else if(manifest.managedPhaseCouncil!==undefined)result=await runPhaseCouncil(manifest.managedPhaseCouncil,opts);
     else if(manifest.managedPlacementStudy!==undefined)result=await runManagedPlacementStudy(manifest.managedPlacementStudy,opts);
+    else if(manifest.idempotentManagedDeliberation!==undefined){
+      const v=manifest.idempotentManagedDeliberation;
+      if(!isRecord(v)||Object.keys(v).some(k=>!['deliberation','operationId'].includes(k))||!isRecord(v.deliberation)||(v.operationId!==undefined&&(typeof v.operationId!=='string'||!/^[A-Za-z0-9._:-]{1,128}$/.test(v.operationId))))throw Error('Invalid idempotent managed action');
+      result=await runIdempotentManagedDeliberation(v.deliberation,{...opts,operationId:v.operationId as string|undefined});
+    }
     else if(manifest.managedDeliberation!==undefined)result=await runManagedDeliberation(manifest.managedDeliberation,opts);
     else if(manifest.evidenceManagedSchedule!==undefined)result=await runEvidenceManagedSchedule(manifest.evidenceManagedSchedule,opts);
     else if(manifest.autoManagedSchedule!==undefined)result=await runAutoManagedSchedule(manifest.autoManagedSchedule,opts);
@@ -83,7 +89,7 @@ export async function commandModelManage(options:CLIOptions):Promise<number>{
     else if(manifest.discovery!==undefined){const query=parseHubQuery(manifest.discovery);result=options.dryRun?{status:'planned',execution:false,network:false,query}:await discoverHubModels(query,controller.signal);}
     else throw new Error('Unknown model management action');
     console.log(JSON.stringify(result,null,2));
-    return isRecord(result)&&typeof result.status==='string'&&!['planned','completed','already-installed','already-loaded','already-unloaded'].includes(result.status)?1:0;
+    return isRecord(result)&&typeof result.status==='string'&&!['planned','completed','replayed','already-installed','already-loaded','already-unloaded'].includes(result.status)?1:0;
   }catch{throw new UsageError('Model management manifest or operation failed');}
   finally{process.removeListener('SIGINT',cancel);process.removeListener('SIGTERM',cancel);}
 }

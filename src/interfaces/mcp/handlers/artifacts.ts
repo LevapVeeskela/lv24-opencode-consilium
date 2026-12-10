@@ -11,6 +11,7 @@ import {
   resolveArtifactRoot
 } from '../../../infrastructure/artifacts/store.js';
 import { writeFileAtomic } from '../../../shared/fs.js';
+import { canonicalizePath, resolveInside } from '../../../shared/paths.js';
 import { DEFAULT_VERSION } from '../protocol.js';
 import {
   ToolInputError,
@@ -38,7 +39,15 @@ interface RunSummary {
 
 /** Стандартный корень артефактов текущего проекта: `.consilium/runs`. */
 export function artifactRoot(): string {
-  return resolveArtifactRoot({ cwd: process.cwd() });
+  return confinedArtifactRoot(true);
+}
+
+/** MCP never trusts the configured artifact root as its own boundary. */
+export function confinedArtifactRoot(setting: string | boolean | undefined): string {
+  const workspace = canonicalizePath(process.cwd());
+  const root = resolveInside(workspace, resolveArtifactRoot({ cwd: workspace, artifacts: setting }), 'Artifact root');
+  if (root === workspace) throw new ToolInputError('Artifact root must be a directory inside the workspace');
+  return root;
 }
 
 function normalizeRunSelector(value: string | undefined): string {

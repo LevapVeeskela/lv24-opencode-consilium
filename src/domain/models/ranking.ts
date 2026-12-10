@@ -7,7 +7,7 @@ import { DEFAULT_EXPERT_PROMPTS } from '../defaults.js';
 import {
   reliabilityBonus,
   type ReliabilityStore
-} from '../../infrastructure/models/reliability.js';
+} from './reliability.js';
 import type { FreeModel, FreeModelSource } from './catalog.js';
 
 const ALPHA_PATTERN = /alpha|preview|stealth|experimental/i;

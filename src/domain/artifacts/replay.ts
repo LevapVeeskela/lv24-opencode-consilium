@@ -22,6 +22,8 @@ export interface ReplayPlan {
     smartExperts?: boolean;
     /** Local-only is sticky: replay may tighten but never relax the current policy. */
     localOnly?: boolean;
+    readOnly?: boolean;
+    isolate?: boolean;
     fallbackModels?: string[];
     session?: string;
     artifacts?: boolean | string;
@@ -119,6 +121,11 @@ export function planReplay(
     if (metadata['consensus'] !== undefined) options.consensus = true;
     if (metadata['smartExperts'] !== undefined) options.smartExperts = true;
     if (metadata['localOnly'] === true) options.localOnly = true;
+    const safety = metadata['safety'];
+    if (isRecord(safety)) {
+      if (safety.readOnly === true) options.readOnly = true;
+      if (safety.isolate === true) options.isolate = true;
+    }
   }
   if (fallbackModels !== undefined) {
     options.fallbackModels = fallbackModels;

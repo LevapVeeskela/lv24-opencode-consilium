@@ -98,3 +98,19 @@ test('cluster inventory CLI calls explicit gateway and projects remote catalog w
   assert.deepEqual(JSON.parse(planned.stdout).plan.recommended,['a']);
   assert.ok(!readdirSync(dir).some(f=>f.endsWith('.lease')));
 });
+
+test('cluster refuses contradictory GPU accounting and clamps one-MiB rounding conservatively',()=>{
+ const x=inv();x.hardware.nvidia.gpus[0].usedMiB+=100;
+ assert.throws(()=>parseClusterSnapshot(x),/GPU/);
+ const rounded=inv();rounded.hardware.nvidia.gpus[0].usedMiB+=1;
+ const snapshot=parseClusterSnapshot(rounded);
+ assert.equal(snapshot.hardware.nvidia.gpus[0].freeMiB,11999);
+ const noGpu=inv();noGpu.hardware.nvidia={status:'unavailable',gpus:[]};
+ const cpu={...device('d1'),budget:{ramMiB:30000,vramMiB:0},reserve:{ramMiB:2000,vramMiB:0}};
+ assert.equal(clusterAdmission(cpu,{vramMiB:1,ramMiB:1},parseClusterSnapshot(noGpu)).decision,'telemetry-unavailable');
+});
+test('cluster never dispatches remote command below gateway minimum deadline',async()=>{
+ const calls=[];const gateway=async(tool)=>{calls.push(tool);return {devices:[{deviceId:'d1',online:true}]};};
+ const r=await inspectCluster(inventory,{timeoutMs:500},gateway);
+ assert.deepEqual(calls,['list_devices']);assert.equal(r.observations[0].status,'unavailable');
+});

@@ -28,8 +28,8 @@ export function parseClusterSnapshot(v:unknown):ClusterSnapshot{
   if(typeof h.platform!=='string'||!/^[a-z0-9_-]{1,32}$/.test(h.platform)||typeof h.arch!=='string'||!/^[a-z0-9_-]{1,32}$/.test(h.arch)||!int(h.logicalCpus,4096)||!h.logicalCpus||!int(h.availableParallelism,4096)||!h.availableParallelism||!int(h.ramTotalBytes,Number.MAX_SAFE_INTEGER)||!h.ramTotalBytes||!int(h.ramFreeBytes,h.ramTotalBytes)||!['ok','not-detected','unavailable'].includes(String(n.status))||!Array.isArray(n.gpus)||n.gpus.length>64||(n.status==='ok')!==Boolean(n.gpus.length))throw new Error('Invalid remote hardware');
   const seen=new Set<number>();
   const gpus=n.gpus.map(g=>{
-    if(!isRecord(g)||!int(g.index,63)||seen.has(g.index)||typeof g.name!=='string'||!g.name||g.name.length>200||/[\x00-\x1f\x7f]/.test(g.name)||!int(g.totalMiB)||!g.totalMiB||!int(g.freeMiB,g.totalMiB)||!int(g.usedMiB,g.totalMiB)||(g.utilizationPercent!==null&&!int(g.utilizationPercent,100)))throw new Error('Invalid remote GPU');
-    seen.add(g.index);return {index:g.index,name:g.name,totalMiB:g.totalMiB,freeMiB:g.freeMiB,usedMiB:g.usedMiB,utilizationPercent:g.utilizationPercent as number|null};
+    if(!isRecord(g)||!int(g.index,63)||seen.has(g.index)||typeof g.name!=='string'||!g.name||g.name.length>200||/[\x00-\x1f\x7f]/.test(g.name)||!int(g.totalMiB)||!g.totalMiB||!int(g.freeMiB,g.totalMiB)||!int(g.usedMiB,g.totalMiB)||g.freeMiB+g.usedMiB>g.totalMiB+2||(g.utilizationPercent!==null&&!int(g.utilizationPercent,100)))throw new Error('Invalid remote GPU');
+    seen.add(g.index);return {index:g.index,name:g.name,totalMiB:g.totalMiB,freeMiB:Math.min(g.freeMiB,g.totalMiB-g.usedMiB),usedMiB:g.usedMiB,utilizationPercent:g.utilizationPercent as number|null};
   });
   const catalog=(entry:unknown,guard:(v:unknown)=>boolean)=>{
     if(!isRecord(entry)||entry.status!=='ok'||entry.truncated!==false||entry.rejected!==0||!Array.isArray(entry.models)||entry.models.length>200||entry.count!==entry.models.length)return undefined;
@@ -68,8 +68,8 @@ export function parseClusterResources(v:unknown):ClusterResourcePolicy{
 }
 export function clusterAdmission(device:ClusterResourcePolicy['devices'][number],need:ResourceEnvelope,snapshot:ClusterSnapshot|undefined):ResourceAdmission{
   const base={requested:{vramMiB:need.vramMiB,ramMiB:need.ramMiB},active:{vramMiB:0,ramMiB:0}};
-  const gpu=snapshot?.hardware.nvidia.gpus.find(g=>g.index===device.gpuIndex);
-  if(!snapshot||((device.budget.vramMiB>0||device.reserve.vramMiB>0)&&!gpu))return {...base,decision:'telemetry-unavailable'};
+  const gpu=snapshot?.hardware.nvidia.status==='ok'?snapshot.hardware.nvidia.gpus.find(g=>g.index===device.gpuIndex):undefined;
+  if(!snapshot||((need.vramMiB>0||device.budget.vramMiB>0||device.reserve.vramMiB>0)&&!gpu))return {...base,decision:'telemetry-unavailable'};
   const available={vramMiB:Math.min(device.budget.vramMiB,Math.max(0,(gpu?.freeMiB??0)-device.reserve.vramMiB)),ramMiB:Math.min(device.budget.ramMiB,Math.max(0,Math.floor(snapshot.hardware.host.ramFreeBytes/1048576)-device.reserve.ramMiB))};
   return {...base,available,decision:need.vramMiB<=available.vramMiB&&need.ramMiB<=available.ramMiB?'admitted':'insufficient-live-memory'};
 }

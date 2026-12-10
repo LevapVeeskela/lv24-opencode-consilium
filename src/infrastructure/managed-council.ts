@@ -1,5 +1,4 @@
 /** Bounded multi-server council: approved launches only, one cooperating device lease. */
-import {spawn} from 'node:child_process';
 import {lstatSync,realpathSync,mkdtempSync,writeFileSync,rmSync,openSync,readSync,closeSync,fsyncSync,opendirSync,fstatSync,constants} from 'node:fs';
 import {basename,dirname,join,isAbsolute} from 'node:path';
 import {randomUUID,randomBytes,createHash} from 'node:crypto';
@@ -16,7 +15,7 @@ import {inspectProvider,providerRequest} from './provider-api.js';
 import {rankRepeatedLocalProfiles} from '../application/repeated-local-profiles.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 import {createServer} from 'node:net';
-import {StringDecoder} from 'node:string_decoder';
+import {openWorkerChannel} from './managed-worker-channel.js';
 import {projectCouncilWorkerReport} from './managed-worker-report.js';
 import {parseManagedCloud,managedCloudCredentialState,managedCloudBudgetPreflight} from '../domain/models/managed-cloud.js';
 import {readApiBudget} from './api-budget-ledger.js';
@@ -48,21 +47,12 @@ export function parseManagedCouncil(v:unknown){
 }
 function childEnv(){const allowed=new Set(['path','systemroot','windir','systemdrive','temp','tmp','home','userprofile','localappdata','appdata','ld_library_path','lang','lc_all']);return Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));}
 async function available(port:number){const s=createServer();return new Promise<boolean>(r=>{s.once('error',()=>r(false));s.listen({host:'127.0.0.1',port,exclusive:true},()=>s.close(e=>r(!e)));});}
-function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv,stdio:'ignore'|'pipe'){
- const owner=stdio==='ignore'?launchManagedServer(exe,args,cwd,env):undefined;
- const c=owner?.child??spawn(exe,args,{cwd,env,shell:false,windowsHide:true,stdio});
- const state={c,owner,exited:false,closed:false,failed:false};
- c.once('exit',()=>state.exited=true);c.once('close',()=>state.closed=true);c.once('error',()=>state.failed=true);return state;
+function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv){
+ const owner=launchManagedServer(exe,args,cwd,env),c=owner.child;
+ const state={c,owner,exited:false,failed:false};
+ c.once('exit',()=>state.exited=true);c.once('error',()=>state.failed=true);return state;
 }
 type Owned=ReturnType<typeof own>;
-async function stop(o:Owned){
- if(o.owner)return awaitManagedServerCleanup(o.owner);
- if(o.exited||o.failed&&!o.c.pid)return true;
- try{o.c.kill('SIGTERM');}catch{}
- for(let i=0;i<20&&!o.exited;i++)await pause(100);
- if(!o.exited){try{o.c.kill('SIGKILL');}catch{}for(let i=0;i<30&&!o.exited;i++)await pause(100);}
- return o.exited||o.failed&&!o.c.pid;
-}
 export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
  const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',caseHash:hash(p.cases),configurationHash:hash([p.launches.map(l=>[l.profileId,l.executable,l.modelFile,l.port,l.gpuIndex,l.gpuLayers,l.contextTokens,l.kv,l.cpuMoe,...(l.cpuMoeLayers===undefined?[]:['partial-moe',l.cpuMoeLayers]),l.need,l.reserve,l.startupMs,l.requestTimeoutMs]),p.deadlineMs,p.experts,p.chair,p.mode,p.mode==='session'?'w18-session-concise-v1':p.mode==='task'?'w16-chair-concise-v2':'w16-chair-exact-v1',...(p.cloud?[p.cloud]:[]),...(p.service?[p.service]:[])]),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
@@ -78,7 +68,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  const children:Owned[]=[],start=performance.now(),remaining=()=>Math.floor(p.deadlineMs-(performance.now()-start));
  const ctl=new AbortController(),cancel=()=>ctl.abort();options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
  const timer=setTimeout(cancel,p.deadlineMs);
- let dir:string|undefined,worker:Owned|undefined,journalCreated=false,serviceAttempted=false;
+ let dir:string|undefined,workersCleaned=true,journalCreated=false,serviceAttempted=false;
  const launchedPorts:number[]=[];
  const journal=join(realpathSync(first.leaseDir),'managed-council-'+base.runId+'.json');
  let eventIdentity:FileIdentity|undefined;
@@ -104,9 +94,9 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    if(!await fits(pending)){result.status='resource-denied';return result;}
    if(!await available(l.port)){result.status='port-busy';return result;}
    const alias='owned-'+randomUUID(),args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(l.port),'--ctx-size',String(l.contextTokens),'--parallel','1','--gpu-layers',String(l.gpuLayers),'--device',l.gpuLayers?'CUDA'+l.gpuIndex:'none','--fit','off','--cache-type-k',l.kv,'--cache-type-v',l.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(l.cpuMoe?['--cpu-moe']:l.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(l.cpuMoeLayers)])];
-   const o=own(exe,args,dirname(exe),childEnv(),'ignore');children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);
+   const o=own(exe,args,dirname(exe),childEnv());children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);
    const until=performance.now()+l.startupMs,route={provider:'local-compatible',model:alias,port:l.port,maxOutputTokens:512,stream:true};
-   let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if(o.owner?.ready&&'modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
+   let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if(o.owner.ready&&'modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
    if(!ready){result.status='startup-unconfirmed';return result;}
    agents.push({id:l.profileId,kind:'custom',transport:'api',api:route});
   }
@@ -116,19 +106,33 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    const deadline=Math.min(remaining(),timeoutMs);
    if(deadline<1000||ctl.signal.aborted||children.some(c=>c.exited||c.failed))return {status:'unconfirmed'};
    const started=performance.now();
-   worker=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key},'pipe');
-   const w=worker;event('worker-start',w.c.pid);let out='',overflow=false,received=0;
-   const decoder=new StringDecoder('utf8');
-   w.c.stdout!.on('data',(b:Buffer)=>{received+=b.length;if(received>65536){overflow=true;ctl.abort();}else out+=decoder.write(b);});
-   w.c.stdout!.once('end',()=>{if(!overflow)out+=decoder.end();});
-   w.c.stderr!.resume();w.c.stdin!.on('error',()=>ctl.abort());
-   w.c.stdin!.end(JSON.stringify({mode:p.mode,agents,...(p.cloud?{cloud:p.cloud}:{}),experts:p.experts,chair:p.chair,cases,deadlineMs:deadline,requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))}));
-   while(!w.closed&&!w.failed&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed)&&performance.now()-started<deadline)await pause(50);
-   if(w.closed&&w.c.exitCode===0&&!overflow&&!ctl.signal.aborted&&!children.some(c=>c.exited||c.failed)){
-    const projected=projectCouncilWorkerReport(JSON.parse(out),{mode:p.mode,caseIds:cases.map(c=>c.id),expertNames:p.experts.map(e=>e.name)});
-    worker=undefined;return {...projected,status:projected.report.status};
+   const stopping=()=>ctl.signal.aborted||remaining()<=0||children.some(c=>c.exited||c.failed);
+   const expired=()=>stopping()||performance.now()-started>=deadline;
+   const channel=await openWorkerChannel({mode:p.mode,agents,...(p.cloud?{cloud:p.cloud}:{}),experts:p.experts,chair:p.chair,cases,deadlineMs:deadline,requestTimeoutMs:Math.min(...p.launches.map(l=>l.requestTimeoutMs))});
+   let w:Owned|undefined,finished=false;
+   try{
+    if(expired())return {status:'unconfirmed'};
+    w=own(process.execPath,[fileURLToPath(new URL('./managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key,...channel.env});
+    event('worker-start',w.c.pid);
+    while(!w.owner.closed&&!w.failed&&!channel.failed&&!expired())await pause(50);
+    // POSIX watchdog terminates its own private group on child exit.
+    finished=w.owner.closed&&w.owner.ready&&!w.failed&&!expired()&&(w.owner.mode==='posix-watchdog'?w.owner.childExitedOk===true&&w.c.signalCode==='SIGKILL':w.c.exitCode===0);
+   }finally{
+    if(w)workersCleaned=false;
+    try{await channel.close();}finally{
+     if(w)workersCleaned=await awaitManagedServerCleanup(w.owner);
+     if(!workersCleaned)ctl.abort();
+    }
    }
-   ctl.abort();return {status:'unconfirmed'};
+   if(!workersCleaned||stopping())return {status:'unconfirmed'};
+   // A per-job timeout or unusable report may fail this job alone, only after
+   // independent cleanup proof and while the service itself remains healthy.
+   const confirmed=p.service?{cleanupConfirmed:true}:{};
+   if(!finished||expired()||channel.report===undefined)return {status:'unconfirmed',...confirmed};
+   try{
+    const projected=projectCouncilWorkerReport(channel.report,{mode:p.mode,caseIds:cases.map(c=>c.id),expertNames:p.experts.map(e=>e.name)});
+    return {...projected,status:projected.report.status,...confirmed};
+   }catch{return {status:'unconfirmed',...confirmed};}
   };
   if(p.service){
    let serverLost=false;
@@ -141,9 +145,9 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   clearTimeout(timer);options.signal?.removeEventListener('abort',cancel);
   const unexpectedServerExit=children.some(c=>c.exited||c.failed);
   if(unexpectedServerExit){result.unexpectedServerExit=true;result.status='unconfirmed';delete result.answer;delete result.answers;}
-  const states=[];if(worker)states.push(await stop(worker));for(const c of children.reverse())states.push(await stop(c));
+  const states=[workersCleaned];for(const c of children.reverse())states.push(await awaitManagedServerCleanup(c.owner));
   const stopped=states.every(Boolean);result.ownedProcessesExited=stopped;
-  if(children.length)result.serverOwnership=children.map(c=>({mode:c.owner?.mode??'direct-child',containmentConfirmed:c.owner?.mode==='windows-job'&&c.owner.ready,cleanupConfirmed:c.owner?.cleaned===true&&c.owner.closed}));
+  if(children.length)result.serverOwnership=children.map(c=>({mode:c.owner.mode,containmentConfirmed:c.owner.mode==='windows-job'&&c.owner.ready,cleanupConfirmed:c.owner.cleaned===true&&c.owner.closed}));
   const ports=[...launchedPorts,...(serviceAttempted&&p.service?[p.service.port]:[])];
   const portsClosed=stopped&&(await Promise.all(ports.map(confirmLoopbackClosed))).every(Boolean);
   if(ports.length)result.portsClosed=portsClosed;

@@ -4,7 +4,7 @@
  */
 
 import type { ConsiliumConfig } from '../../domain/types.js';
-import { executeOpenCode, resolveCwd, resolveOpenCodePath } from './runner.js';
+import { executeOpenCode, resolveCwd, resolveOpenCodePath } from './spawn.js';
 import type { RunController } from './controller.js';
 
 /** Таймаут проверки доступности CLI (мс) */

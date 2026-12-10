@@ -9,6 +9,7 @@ import type { ProgressToken, RequestId } from '../protocol.js';
 import { OUTPUT_FORMATS } from '../tools.js';
 import type { OutputFormat } from '../tools.js';
 import { runConsiliumWithProgress } from './execution.js';
+import { confinedArtifactRoot } from './artifacts.js';
 import {
   ToolInputError,
   optionalBoolean,
@@ -101,7 +102,7 @@ export async function toolConsiliumRun(
     try { config.budgetPolicy = parseReservationPolicy(args.budget_policy); }
     catch { throw new ToolInputError('Invalid budget_policy'); }
   }
-  if (maxCost !== undefined) config.maxCost = maxCost;
+  if (maxCost !== undefined) config.maxCost = Math.min(config.maxCost ?? maxCost, maxCost);
   if (fallbackModels !== undefined) config.fallbackModels = fallbackModels;
   if (session !== undefined) config.session = session;
   if (artifacts !== undefined) config.artifacts = artifacts;
@@ -110,8 +111,8 @@ export async function toolConsiliumRun(
   if (rounds !== undefined) config.rounds = rounds;
   // A tool caller can tighten, but cannot downgrade the configured privacy policy.
   if (localOnly === true) config.localOnly = true;
-  if (readOnly !== undefined) config.readOnly = readOnly;
-  if (isolate !== undefined) config.isolate = isolate;
+  if (readOnly === true) config.readOnly = true;
+  if (isolate === true) config.isolate = true;
   if (outputPath.value !== undefined) {
     config.output.file = outputPath.value;
   }
@@ -141,6 +142,14 @@ export async function toolConsiliumRun(
     }
   }
 
+  if (config.artifacts !== undefined && config.artifacts !== false) {
+    config.artifacts = confinedArtifactRoot(config.artifacts);
+  }
+  if (typeof config.output.file === 'string') {
+    const safeOutput = resolveWorkspaceOutput(config.output.file, 'output_file');
+    if (safeOutput.error !== undefined) return toolError(safeOutput.error);
+    if (safeOutput.value !== undefined) config.output.file = safeOutput.value;
+  }
   const runOptions: RunOptions = {};
   if (experts !== undefined) runOptions.experts = experts;
   if (chair !== undefined) runOptions.chair = chair;

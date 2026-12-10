@@ -125,3 +125,22 @@ test('provider price-card arithmetic is explicit, rounded and not reported cost'
   assert.throws(()=>estimateProviderPrice({...input,priceAsOf:'2026-02-31'}));
   assert.throws(()=>estimateProviderPrice({...input,inputTokens:null}));
 });
+
+test('provider inspection and quota never dispatch pre-cancelled work or accept late metadata',async()=>{
+ const {inspectProviderQuota}=await import('../dist/index.js');
+ for(const invoke of [
+  (signal,transport)=>inspectProvider(cloud('openai'),{signal},transport),
+  (signal,transport)=>inspectProviderQuota({provider:'openrouter'},{signal},transport)
+ ]){
+  let calls=0;const cancelled=new AbortController();cancelled.abort();
+  assert.equal((await invoke(cancelled.signal,async()=>{calls++;return reply({data:[]});})).status,'cancelled');assert.equal(calls,0);
+  const late=new AbortController();const r=await invoke(late.signal,async()=>{calls++;late.abort();return reply({data:[]});});
+  assert.equal(r.status,'cancelled');assert.equal(calls,1);
+ }
+});
+test('malformed provider HTTP 200 is an invalid uncertain dispatch, never a completed answer',async()=>{
+ const {invokeProviderPacket}=await import('../dist/infrastructure/provider-api.js');
+ const p={requestId:'request',packetId:'packet',agentId:'agent',task:'synthetic'};
+ const r=await invokeProviderPacket(cloud('openai'),p,new AbortController().signal,1000,async()=>reply({model:'test-model',choices:[],usage:{prompt_tokens:7,completion_tokens:2}}));
+ assert.equal(r.status,'invalid-result');assert.equal(r.cleanup,'unconfirmed');assert.equal(r.providerUsage.inputTokens,7);assert.equal(r.raw,undefined);
+});

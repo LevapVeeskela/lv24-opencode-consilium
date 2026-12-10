@@ -258,7 +258,7 @@ export async function registerConsilium(
       description: 'Council of expert AI agents (Consilium)'
     });
     if(managedToolConfigured())editor.add({name:'managed_status',description:'Read the configured local council status and advisory device lease state; no inference or launch.',input:MANAGED_STATUS_SCHEMA,options:{codemode:false},execute:async(input)=>({content:[{type:'text' as const,text:JSON.stringify(managedToolStatus(input),null,2)}]})});
-    if(managedToolConfigured())editor.add({name:'managed',description:'Plan or execute operator-approved local managed deliberation; defaults to dry-run.',input:MANAGED_TOOL_SCHEMA,options:{codemode:false},execute:async(input,context)=>{const r=await runManagedTool(input,{signal:context.signal});if(!['planned','completed'].includes(r.status))throw Error(managedFailureSummary(r));return {content:[{type:'text' as const,text:JSON.stringify(r,null,2)}]};}});
+    if(managedToolConfigured())editor.add({name:'managed',description:'Plan or execute operator-approved local managed deliberation; defaults to dry-run.',input:MANAGED_TOOL_SCHEMA,options:{codemode:false},execute:async(input,context)=>{const r=await runManagedTool(input,{signal:context.signal});if(!['planned','completed','replayed'].includes(String(r.status)))throw Error(managedFailureSummary(r));return {content:[{type:'text' as const,text:JSON.stringify(r,null,2)}]};}});
     editor.add({
       name: TOOL_NAME,
       description: TOOL_DESCRIPTION,

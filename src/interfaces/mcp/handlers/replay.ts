@@ -4,7 +4,7 @@ import { loadConfig } from '../../../application/consilium.js';
 import { applyReplayPlan } from '../../../application/replay.js';
 import type { RunOptions } from '../../../domain/types.js';
 import type { ProgressToken, RequestId } from '../protocol.js';
-import { artifactRoot, loadRun } from './artifacts.js';
+import { artifactRoot, loadRun, confinedArtifactRoot } from './artifacts.js';
 import { runConsiliumWithProgress } from './execution.js';
 import {
   ToolInputError,
@@ -104,10 +104,10 @@ export async function toolConsiliumReplay(
     );
   }
 
-  if (readOnly !== undefined) config.readOnly = readOnly;
-  if (isolate !== undefined) config.isolate = isolate;
+  if (readOnly === true) config.readOnly = true;
+  if (isolate === true) config.isolate = true;
   if (findings !== undefined) config.findings = findings;
-  if (maxCost !== undefined) config.maxCost = maxCost;
+  if (maxCost !== undefined) config.maxCost = Math.min(config.maxCost ?? maxCost, maxCost);
   if (deadlineMs !== undefined) config.deadlineMs = deadlineMs;
   if (runDeadlineMs !== undefined) config.runDeadlineMs = runDeadlineMs;
   if (rounds !== undefined) config.rounds = rounds;
@@ -116,6 +116,14 @@ export async function toolConsiliumReplay(
     config.output.file = outputPath.value;
   }
 
+  if (config.artifacts !== undefined && config.artifacts !== false) {
+    config.artifacts = confinedArtifactRoot(config.artifacts);
+  }
+  if (typeof config.output.file === 'string') {
+    const safeOutput = resolveWorkspaceOutput(config.output.file, 'output_file');
+    if (safeOutput.error !== undefined) return toolError(safeOutput.error);
+    if (safeOutput.value !== undefined) config.output.file = safeOutput.value;
+  }
   const runOptions: RunOptions = { metadata: { replayOf: artifact.id } };
   if (timeoutMs !== undefined) runOptions.timeout = timeoutMs;
   if (outputPath.value !== undefined) runOptions.outputFile = outputPath.value;

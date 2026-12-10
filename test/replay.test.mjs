@@ -227,3 +227,18 @@ test('mixed-text replay cannot authorize new role, backend, fallback or session 
   assert.throws(()=>applyReplayPlan(cfg(),{...artifact,metadata:{...artifact.metadata,session:'unsafe'}}),/cannot restore sessions/);
   assert.throws(()=>applyReplayPlan({...cfg(),runtime:'opencode'},artifact),/Replay runtime mismatch/);
 });
+
+test('replay safety is sticky and malformed metadata cannot relax it', () => {
+  const config = mergeWithDefaults({readOnly:false,isolate:false});
+  const result = applyReplayPlan(config, makeRun({metadata:{safety:{readOnly:true,isolate:true}}}));
+  assert.equal(config.readOnly,true);
+  assert.equal(config.isolate,true);
+  assert.equal(result.plan.options.readOnly,true);
+  assert.equal(result.plan.options.isolate,true);
+  applyReplayPlan(config, makeRun({metadata:{safety:{readOnly:false,isolate:false}}}));
+  assert.equal(config.readOnly,true);
+  assert.equal(config.isolate,true);
+  const malformed=planReplay(makeRun({metadata:{safety:{readOnly:'true',isolate:1}}}));
+  assert.equal(malformed.options.readOnly,undefined);
+  assert.equal(malformed.options.isolate,undefined);
+});
