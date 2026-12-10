@@ -1,9 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,aggregate,effectiveSteps,stageJobs,makeCells,route,summarize} from '../scripts/w33-development.mjs';
 import {runManagedTextSession} from '../dist/infrastructure/managed-benchmark.js';
-const cases=JSON.parse(readFileSync(new URL('../eval/w33-development.json',import.meta.url))).cases;
+const corpusBytes=readFileSync(new URL('../eval/w33-development.json',import.meta.url));
+const cases=JSON.parse(corpusBytes).cases;
+test('frozen development corpus has the original exact SHA-256 on every checkout',()=>{
+ assert.equal(createHash('sha256').update(corpusBytes).digest('hex'),'a19ba9556c80f2ecc22b67f3bf42b17bf7ea6c4be33bb8315ed965bd93f240a1');
+});
 test('all seven development arms have frozen balanced cell counts and rotated order',()=>{
  const rows=makeCells(cases);
  assert.equal(rows.length,196);assert.equal(new Set(rows.map(r=>[r.rep,r.id,r.arm].join(':'))).size,196);
