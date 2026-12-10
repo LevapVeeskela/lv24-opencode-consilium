@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {parseTapSummary,localReadinessSummary,EXTERNAL_GATES,expectedPlatformSkips} from '../scripts/release-readiness.mjs';
+import {parseTapSummary,parsePythonSummary,localReadinessSummary,EXTERNAL_GATES,expectedPlatformSkips} from '../scripts/release-readiness.mjs';
 const tapFor=(platform='win32',tests=1102)=>{
  const rows=expectedPlatformSkips(platform);
  return rows.map(([name,reason],i)=>'ok '+(i+1)+' - '+name+' # SKIP'+(reason?' '+reason:'')).join('\n')+
@@ -28,4 +28,21 @@ test('local gate success never grants release authority or upgrades external gat
  assert.equal(r.localGates,'passed');assert.equal(r.releaseReady,false);assert.equal(r.releaseAuthorized,false);assert.equal(r.externalGates.length,EXTERNAL_GATES.length);assert.ok(r.externalGates.every(g=>g.status==='unverified'));
  assert.equal(localReadinessSummary('fixture',{...stages,package:{status:'failed'}}).localGates,'failed');
  assert.equal(localReadinessSummary('fixture',stages,'source changed').localGates,'failed');
+});
+
+test('Python gate checks actual named outcomes and the exact POSIX-only skip allowance',()=>{
+ const name='test_windows_shim_preserves_cmd_metacharacters',prefix='test_cli.MainTests.';
+ const base=Array.from({length:15},(_,i)=>'test_'+i+' ('+prefix+'test_'+i+') ... ok').join('\n')+'\n';
+ const last=name+' ('+prefix+name+') ... ';
+ const result=(row,skip)=>base+row+'\n\n----------------------------------------------------------------------\nRan 16 tests in 0.1s\n\nOK'+(skip?' (skipped=1)':'')+'\n';
+ const win=result(last+'ok',false),linux=result(last+"skipped 'Windows .cmd shims only'",true);
+ assert.deepEqual(parsePythonSummary(win,'win32'),{tests:16,pass:16,failures:0,skipped:0});
+ assert.deepEqual(parsePythonSummary(linux,'linux'),{tests:16,pass:15,failures:0,skipped:1});
+ assert.deepEqual(parsePythonSummary(linux,'darwin'),{tests:16,pass:15,failures:0,skipped:1});
+ for(const bad of [linux.replaceAll(name,'test_safety'),linux.replace('Windows .cmd shims only','missing Node.js'),linux.replace('skipped=1','skipped=2'),linux.replace('test_1 ('+prefix+'test_1)','test_0 ('+prefix+'test_0)')])assert.throws(()=>parsePythonSummary(bad,'linux'));
+ assert.throws(()=>parsePythonSummary(linux,'win32'));assert.throws(()=>parsePythonSummary(win,'linux'));
+ const compact='................\n----------------------------------------------------------------------\nRan 16 tests in 0.1s\n\nOK\n';
+ assert.throws(()=>parsePythonSummary(compact,'win32'));
+ assert.deepEqual(parsePythonSummary(compact,'win32',true),{tests:16,failures:0});
+ assert.throws(()=>parsePythonSummary(compact,'linux',true));
 });

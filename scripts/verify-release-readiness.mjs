@@ -7,7 +7,7 @@ import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {openCheckedFile,sameFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
-import {parseTapSummary,EXTERNAL_GATES} from './release-readiness.mjs';
+import {parseTapSummary,parsePythonSummary,EXTERNAL_GATES} from './release-readiness.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
@@ -69,8 +69,7 @@ export function verifyReadiness(dir,expectedHead){
  const m=n=>r.stages[n].metrics;
  assert.deepEqual(m('build'),{compiled:true});
  assert.deepEqual(m('javascript'),parseTapSummary(logs.javascript.stdout,r.platform));
- const py=logs.python.stdout+'\n'+logs.python.stderr,pm=py.match(/Ran (\d+) tests? in/);
- assert.ok(pm&&Number(pm[1])>=16&&/\bOK\s*$/.test(py));assert.deepEqual(m('python'),{tests:Number(pm[1]),failures:0});
+ assert.deepEqual(m('python'),parsePythonSummary(logs.python.stdout+'\n'+logs.python.stderr,r.platform,true));
  const a=parseStrictJson(logs.architecture.stdout);
  for(const k of ['runtimeCycles','allCycles','violations','unresolved','computed'])assert.deepEqual(a[k],[]);
  assert.ok(int(a.files,1,100000)&&int(a.edges,0,1000000));

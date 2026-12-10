@@ -117,6 +117,27 @@ export function parseTapSummary(text,platform=process.platform){
  assert.deepEqual(sorted(skipped),sorted(expected),'Unexpected or missing platform skip');
  return r;
 }
+export function parsePythonSummary(text,platform=process.platform,allowLegacyWindows=false){
+ expectedPlatformSkips(platform);
+ const summaries=[...text.matchAll(/^Ran (\d+) tests? in [^\r\n]+\r?\n\r?\nOK(?: \(skipped=(\d+)\))?\s*$/gm)];
+ assert.equal(summaries.length,1,'Invalid unittest summary');
+ const tests=Number(summaries[0][1]),skipped=Number(summaries[0][2]??0);
+ assert.ok(Number.isSafeInteger(tests)&&tests>=16);
+ const rows=[...text.matchAll(/^(\S+) \(([^()\r\n]+)\) \.\.\. (ok|skipped '[^'\r\n]*')\r?$/gm)];
+ if(allowLegacyWindows&&platform==='win32'&&!rows.length&&!skipped){
+  const compact=[...text.matchAll(/^\.+\r?$/gm)];
+  assert.equal(compact.length,1);assert.equal(compact[0][0].trim().length,tests);
+  return {tests,failures:0};
+ }
+ assert.equal(rows.length,tests,'Missing or unexpected unittest outcomes');
+ assert.equal(new Set(rows.map(r=>r[2])).size,tests,'Duplicate unittest identity');
+ assert.ok(rows.every(r=>r[2].endsWith('.'+r[1])));
+ const skipRows=rows.filter(r=>r[3]!=='ok').map(r=>[r[2],r[3]]);
+ const expected=platform==='win32'?[]:[['test_cli.MainTests.test_windows_shim_preserves_cmd_metacharacters',"skipped 'Windows .cmd shims only'"]];
+ assert.equal(skipped,skipRows.length);
+ assert.deepEqual(skipRows,expected,'Unexpected or missing unittest platform skip');
+ return {tests,pass:tests-skipped,failures:0,skipped};
+}
 export function localReadinessSummary(head,stages,failure){
  const required=['build','javascript','python','architecture','package','mcp-stdio'];
  const ok=!failure&&required.every(n=>stages[n]?.status==='passed');
@@ -159,7 +180,7 @@ async function main(){
   const tests=readdirSync(join(root,'test')).filter(n=>n.endsWith('.test.mjs')).sort().map(n=>join('test',n));
   assert.ok(tests.length);
   stage('javascript',process.execPath,['--test','--test-concurrency=2','--test-reporter=tap',...tests],s=>parseTapSummary(s),300000);
-  stage('python','python',['-m','unittest','discover','-s','python/tests'],(s,e)=>{const text=s+'\n'+e;const m=text.match(/Ran (\d+) tests? in/);assert.ok(m&&Number(m[1])>=16&&/\bOK\s*$/.test(text));return {tests:Number(m[1]),failures:0};},60000);
+  stage('python','python',['-m','unittest','discover','-s','python/tests','-v'],(s,e)=>parsePythonSummary(s+'\n'+e),60000);
   stage('architecture',process.execPath,['scripts/architecture-audit.mjs'],s=>{
    const a=JSON.parse(s);for(const k of ['runtimeCycles','allCycles','violations','unresolved','computed'])assert.deepEqual(a[k],[]);return {modules:a.files,edges:a.edges,cycles:0,violations:0};
   },30000);
