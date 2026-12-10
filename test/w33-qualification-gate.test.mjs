@@ -1,13 +1,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {evaluateQualification,STRATA,ARMS,protocolSha256} from '../scripts/w33-qualification-gate.mjs';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {evaluateQualification as evaluatePinned,inspectValidationCommitment,caseInventorySha256,STRATA,ARMS,protocolSha256} from '../scripts/w33-qualification-gate.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const safety=new Set(['security-review','tool-selection','multi-step-workflow']);
 const calls={single:1,'self-review':2,'independent-vote':3,reviewer:2,chair:3,'mixed-chair':3,adaptive:2};
+const inventory=split=>STRATA.map((stratum,i)=>({id:split+'-'+i,stratum,executionSafety:safety.has(stratum)}));
+// Ordinary synthetic scoring fixtures pin their generated commitment. Separate
+// tests below exercise substitution against an independently retained pin.
+const evaluateQualification=(validation,...rest)=>evaluatePinned(hash(validation),validation,...rest);
 function commitment(split='validation',selection){
  const arms=split==='validation'?[...ARMS]:selection.candidate==='single'?['single']:['single',selection.candidate];
- return {schemaVersion:1,split,protocolSha256,configurationSha256:'a'.repeat(64),corpusSha256:(split==='validation'?'b':'c').repeat(64),repetitions:2,arms,cases:STRATA.map((stratum,i)=>({id:split+'-'+i,stratum,executionSafety:safety.has(stratum)})),...(split==='holdout'?{selectionSha256:hash(JSON.stringify(selection))}:{})};
+ return {schemaVersion:2,split,protocolSha256,configurationSha256:'a'.repeat(64),corpusSha256:(split==='validation'?'b':'c').repeat(64),repetitions:2,arms,cases:inventory(split),...(split==='holdout'?{selectionSha256:hash(JSON.stringify(selection))}:{holdoutCorpusSha256:'c'.repeat(64),holdoutCaseInventorySha256:caseInventorySha256(inventory('holdout'))})};
 }
 function fixture(split='validation',selection){
  const c=commitment(split,selection);
@@ -84,4 +93,47 @@ test('missing usage is conservatively counted in token tie-break, not rewarded',
  const reviewer=r.validation.results.find(x=>x.arm==='reviewer');
  assert.equal(reviewer.eligible,true);
  assert.equal(reviewer.conservativeGeneratedTokens-reviewer.observedGeneratedTokens,4096);
+});
+
+test('precommit inspection and pinned validation reject coherent post-hoc corpus substitution',()=>{
+ const v=fixture(),args=encode(v),pre=inspectValidationCommitment(args[0]);
+ assert.equal(pre.validationCommitmentSha256,hash(args[0]));assert.equal(pre.timingVerified,false);
+ assert.equal(pre.holdoutCorpusSha256,v.c.holdoutCorpusSha256);
+ const r=evaluatePinned(pre.validationCommitmentSha256,...args);
+ assert.equal(r.precommitmentTimingVerified,false);
+ assert.equal(r.validation.selection.holdoutCaseInventorySha256,pre.holdoutCaseInventorySha256);
+ const h=fixture('holdout',r.validation.selection);
+ h.c.corpusSha256='f'.repeat(64);
+ assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...args,...encode(h)),/Holdout corpus differs/);
+ h.c.corpusSha256=v.c.holdoutCorpusSha256;
+ const previous=h.c.cases[0].id;h.c.cases[0].id='substituted';
+ for(const row of h.rows)if(row.caseId===previous)row.caseId='substituted';
+ assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...args,...encode(h)),/case inventory differs/);
+ v.c.holdoutCorpusSha256='f'.repeat(64);
+ assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...encode(v)),/externally pinned/);
+ assert.throws(()=>evaluatePinned('',...args),/Caller-pinned/);
+});
+test('schema 2 requires precommitted holdout corpus and inventory before selection',()=>{
+ const v=fixture();
+ delete v.c.holdoutCorpusSha256;assert.throws(()=>inspectValidationCommitment(JSON.stringify(v.c)));
+ v.c.holdoutCorpusSha256=v.c.corpusSha256;assert.throws(()=>inspectValidationCommitment(JSON.stringify(v.c)),/Corpus reused/);
+ v.c.holdoutCorpusSha256='c'.repeat(64);v.c.holdoutCaseInventorySha256=caseInventorySha256(v.c.cases);
+ assert.throws(()=>inspectValidationCommitment(JSON.stringify(v.c)),/Case inventory reused/);
+ v.c.holdoutCaseInventorySha256=caseInventorySha256(inventory('holdout'));v.c.schemaVersion=1;
+ assert.throws(()=>inspectValidationCommitment(JSON.stringify(v.c)));
+});
+
+test('real CPU-only CLI supports precommit inspection and requires the retained pin at scoring',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'w33-precommit-'));t.after(()=>rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ const v=fixture(),args=encode(v),files=['validation.json','scores.json','inventory.json'].map(f=>join(dir,f));
+ writeFileSync(files[0],args[0]);writeFileSync(files[1],args[1]);writeFileSync(files[2],JSON.stringify(inventory('holdout')));
+ const script=fileURLToPath(new URL('../scripts/w33-qualification-gate.mjs',import.meta.url));
+ const cli=(...a)=>spawnSync(process.execPath,[script,...a],{encoding:'utf8',timeout:10000});
+ const inv=cli('--inventory',files[2]);assert.equal(inv.status,0);assert.equal(JSON.parse(inv.stdout).caseInventorySha256,v.c.holdoutCaseInventorySha256);
+ const pre=cli('--precommit',files[0]);assert.equal(pre.status,0);
+ const pin=JSON.parse(pre.stdout).validationCommitmentSha256;
+ assert.equal(pin,hash(args[0]));
+ const result=cli('--expected-validation-sha256',pin,files[0],files[1]);assert.equal(result.status,0);assert.equal(JSON.parse(result.stdout).qualification,false);
+ assert.notEqual(cli(files[0],files[1]).status,0);
+ assert.notEqual(cli('--expected-validation-sha256','0'.repeat(64),files[0],files[1]).status,0);
 });

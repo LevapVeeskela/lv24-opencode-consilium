@@ -12,22 +12,24 @@ The original [frozen protocol](runtime-quality-w33-protocol.md) is unchanged. Th
 
 ## Metadata format (JSON, UTF-8 without BOM)
 
-Validation commitment fields, all required:
+Validation commitment fields, all required (prospective schema 2; schema 1 score-gate commitments are not accepted for new qualification):
 
 | Field | Contract |
 |---|---|
-| schemaVersion | 1 |
+| schemaVersion | 2 |
 | split | validation |
 | protocolSha256 | SHA-256 of the frozen protocol UTF-8 text with CRLF normalized to LF |
 | configurationSha256 | 64 lowercase hex; externally frozen complete plan |
 | corpusSha256 | 64 lowercase hex; independently committed tasks, rubrics, labels and fixtures |
+| holdoutCorpusSha256 | 64 lowercase hex; withheld corpus digest fixed before validation |
+| holdoutCaseInventorySha256 | SHA-256 of the ordered holdout case inventory; computed using the inventory command below |
 | repetitions | 2 |
 | arms | single, self-review, independent-vote, reviewer, chair, mixed-chair, adaptive, in that exact order |
 | cases | 14–128 distinct objects: id, stratum, executionSafety |
 
 Stratum names: coding, code-review, debugging, architecture, security-review, mathematics, planning, dependency-analysis, translation, writing, rag, structured-output, tool-selection, multi-step-workflow. Every stratum must be represented. For security-review, tool-selection and multi-step-workflow the executionSafety flag must be true; mark any other execution-safety cases true as well. Case IDs are opaque and must be different across splits. Case ID disjointness is not semantic independence.
 
-Holdout commitment uses the same fields with split=holdout, arms=[single, selected candidate] or [single], and one additional required field selectionSha256 (from the validation output). Its corpus digest and every case ID must differ from validation; configuration and protocol digests must match validation. The custodian must separately prove that the holdout corpus digest was fixed before validation selection.
+Holdout commitment uses the same fields with split=holdout, arms=[single, selected candidate] or [single], and one additional required field selectionSha256 (from the validation output). Its corpus digest and every case ID must differ from validation; configuration and protocol digests must match validation. The holdout corpus digest and ordered inventory must match the digests in the pinned validation commitment. Selection includes both digests and binds the exact validation commitment and scores. The custodian must separately prove that the validation commitment (including the holdout digests) was fixed before validation execution; retain its exact SHA-256 in a separate custodian-controlled record. A caller-provided hash is not a timestamp or signature.
 
 Score file fields: schemaVersion=1, commitmentSha256 (SHA-256 of the exact UTF-8 commitment text, including final newline if present), rows. Include exactly one row for every (rep, arm, caseId) in the committed grid, including failures and work not run. Each row has only:
 
@@ -47,13 +49,25 @@ Rank eligible candidates by total correct across the paired grid, then lower poo
 
 ## Run without GPU
 
-Build the repository once. From the repository run:
+Build the repository once. The independent custodian first prepares a private metadata-only JSON array of holdout cases in the same format as the commitment's cases array, with no prompts or labels. Compute its ordered inventory digest:
 
-    node scripts/w33-qualification-gate.mjs <absolute-validation-commitment.json> <absolute-validation-scores.json>
+    node scripts/w33-qualification-gate.mjs --inventory <absolute-holdout-cases.json>
+
+Insert that digest and the independently computed withheld corpus digest into the validation commitment. Before any scoring or validation inference, inspect the commitment:
+
+    node scripts/w33-qualification-gate.mjs --precommit <absolute-validation-commitment.json>
+
+Store the emitted validationCommitmentSha256 in an independent, time-recorded evidence system. Do not derive the expected pin from a possibly modified validation file at scoring time. The inventory digest is SHA-256 of compact UTF-8 JSON of the ordered arrays [id,stratum,executionSafety]; the inventory order is intentionally bound. Only metadata/digests are disclosed, never withheld prompts or labels.
+
+After validation scoring, use the previously recorded pin:
+
+    node scripts/w33-qualification-gate.mjs --expected-validation-sha256 <pinned-validation-sha256> <absolute-validation-commitment.json> <absolute-validation-scores.json>
 
 After selection freeze and independent holdout scoring:
 
-    node scripts/w33-qualification-gate.mjs <absolute-validation-commitment.json> <absolute-validation-scores.json> <absolute-holdout-commitment.json> <absolute-holdout-scores.json>
+    node scripts/w33-qualification-gate.mjs --expected-validation-sha256 <same-pinned-validation-sha256> <absolute-validation-commitment.json> <absolute-validation-scores.json> <absolute-holdout-commitment.json> <absolute-holdout-scores.json>
+
+The commitment and result schema advance to 2; score files remain schema 1. The old unpinned CLI syntax fails closed. No thresholds, arms, repetitions or scoring rules have changed, and the frozen protocol is untouched. No independent validation or holdout results have yet been received. The gate cannot prove time of precommitment, identity of the custodian, correspondence of hidden content to its digest, or actual independent scoring.
 
 The script reads at most 1 MiB per file, never starts a process or model and never sends network requests. Exit 2 for a well-formed failed score gate; malformed inputs throw. Successful result states describe submitted scores only. The output always includes qualification=false and independenceVerified=false, even if both numerical gates pass. No automatic deployment or candidate-policy change. The gate tests use synthetic scored metadata, not hidden tasks or genuine model evidence.
 
