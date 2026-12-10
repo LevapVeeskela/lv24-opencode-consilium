@@ -218,10 +218,13 @@ test('HTTP 200 with a corrupt or truncated stream blocks a budget rather than hi
 
 test('stop marker appearing during checkpoint publication consumes reservation but grants no dispatch',t=>{
  const p=budget(temp(t)),rename=fs.renameSync;
+ // The ledger canonicalizes its directory before writing the checkpoint.
+ // macOS tmpdir may traverse /var -> /private/var.
+ const checkpoint=join(fs.realpathSync(p.ledgerDir),'api-budget-test.jsonl.initialized');
  let stopped=false;
  fs.renameSync=(from,to)=>{
   rename(from,to);
-  if(!stopped&&to===join(p.ledgerDir,'api-budget-test.jsonl.initialized')){
+  if(!stopped&&to===checkpoint){
    stopped=true;blockApiBudget(p);
   }
  };
