@@ -114,6 +114,9 @@ export function reserveApiRequest(input:unknown,routeInput:unknown,requestId:str
     markInitialized(witness,p,[...rows,row]);
     const named=lstatSync(path,{bigint:true}),written=fstatSync(fd,{bigint:true});
     if(!named.isFile()||!sameFile(named,written)||named.size!==written.size||named.size!==BigInt(size+data.length))throw new Error('Ledger reservation identity unconfirmed');
+    // A concurrent stop marker may have appeared while the durable row and
+    // checkpoint were written. Keep the reservation but do not grant dispatch.
+    try{lstatSync(path+'.blocked');return {admitted:false as const,reason:'budget-blocked'};}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
     return {admitted:true as const,budgetId:p.budgetId,reservedMicrousd:row.microusd,reservedTokens:row.tokens,remainingRequests:p.maxRequests-t.requests-1,remainingReservedTokens:p.maxReservedTokens-t.reservedTokens-row.tokens,remainingMicrousd:Number(BigInt(p.maxMicrousd)-t.reservedMicrousd-BigInt(row.microusd)),inputTokenCeiling:card.inputTokenCeiling,outputTokenCeiling:route.maxOutputTokens};
   }finally{if(fd!==undefined)closeSync(fd);if(!lease.release())throw new Error('Ledger lease release unconfirmed');}
 }

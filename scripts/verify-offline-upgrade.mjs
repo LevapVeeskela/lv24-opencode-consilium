@@ -1,0 +1,53 @@
+/** Offline installation/upgrade of explicitly pinned local archives in an
+ * isolated consumer. Never installs globally, publishes or invokes models. */
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {join,isAbsolute} from 'node:path';
+import {tmpdir} from 'node:os';
+import {readEvidenceBytes} from './verify-release-readiness.mjs';
+const hash=b=>createHash('sha256').update(b).digest('hex');
+const [oldPath,oldHash,newPath,newHash,...rest]=process.argv.slice(2);
+assert.ok(!rest.length&&oldPath&&newPath&&isAbsolute(oldPath)&&isAbsolute(newPath)&&/^[a-f0-9]{64}$/.test(oldHash)&&/^[a-f0-9]{64}$/.test(newHash)&&oldHash!==newHash,'Usage: npm run package:upgrade -- <old-absolute-tgz> <old-sha256> <new-absolute-tgz> <new-sha256>');
+const npm=process.env.npm_execpath;assert.ok(npm&&existsSync(npm),'Run through npm');
+const old=readEvidenceBytes(oldPath),next=readEvidenceBytes(newPath);
+assert.equal(hash(old),oldHash);assert.equal(hash(next),newHash);
+const root=mkdtempSync(join(tmpdir(),'consilium-offline-upgrade-')),consumer=join(root,'consumer'),home=join(root,'home');
+mkdirSync(consumer);mkdirSync(home);
+const before=join(root,'before.tgz'),after=join(root,'after.tgz');writeFileSync(before,old,{flag:'wx',mode:0o600});writeFileSync(after,next,{flag:'wx',mode:0o600});
+const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','systemdrive'].includes(k.toLowerCase())));
+Object.assign(env,{HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:home,XDG_CACHE_HOME:home,npm_config_userconfig:join(root,'empty.npmrc'),npm_config_globalconfig:join(root,'global.npmrc'),npm_config_cache:join(root,'cache'),npm_config_offline:'true',npm_config_ignore_scripts:'true',npm_config_audit:'false',npm_config_fund:'false'});
+writeFileSync(env.npm_config_userconfig,'');writeFileSync(env.npm_config_globalconfig,'');
+const name='lv24-opencode-consilium',installed=join(consumer,'node_modules',name);
+const run=(args)=>{const r=spawnSync(process.execPath,args,{cwd:consumer,env,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});if(r.error||r.status!==0)throw Error('Upgrade command failed: '+args[0]+' '+(r.error?.message??r.stderr?.slice(-500)??r.status));return r.stdout;};
+const install=archive=>run([npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock',archive]);
+const pkg=()=>JSON.parse(readFileSync(join(installed,'package.json'),'utf8'));
+const cli=(...a)=>run([join(installed,'bin/cli.js'),...a]);
+const report={schemaVersion:1,offline:true,oldSha256:oldHash,newSha256:newHash,modelInference:false,releaseAuthorized:false,status:'failed'};
+try{
+ writeFileSync(join(consumer,'package.json'),JSON.stringify({name:'upgrade-fixture',version:'0.0.0',private:true,type:'module'}));
+ install(before);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.13.0');assert.match(cli('--version'),/1\.13\.0\b/);report.from=pkg().version;
+ // User-owned sentinel content must survive npm's package replacement.
+ const state=join(consumer,'.consilium');mkdirSync(state);
+ const sentinel=join(state,'upgrade-sentinel.json'),config=join(consumer,'consilium.config.json');
+ const bytes=Buffer.from('{"schemaVersion":1,"fixture":"do-not-overwrite"}\n');
+ writeFileSync(sentinel,bytes,{flag:'wx'});writeFileSync(config,bytes,{flag:'wx'});
+ install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);report.to=pkg().version;
+ assert.deepEqual(readFileSync(sentinel),bytes);assert.deepEqual(readFileSync(config),bytes);
+ report.userFilesPreserved=true;
+ // The sentinel is deliberately not a real consilium config. Do not feed it
+ // to an executing tool. Version/help/import checks require no inference.
+ assert.ok(cli('--help').length>100);
+ const imports=Object.keys(pkg().exports).filter(k=>k!=='./package.json').map(k=>name+(k==='.'?'':k.slice(1)));
+ assert.ok(imports.length>=22);
+ run(['--input-type=module','-e',"for(const name of "+JSON.stringify(imports)+"){await import(name)}"]);
+ run(['--check',join(installed,'dist/interfaces/worker/managed-council-worker.js')]);
+ report.importedSubpaths=imports.length;report.workerSyntax=true;report.help=true;report.status='passed';
+}catch(e){report.failure=e instanceof Error?e.message:'Unknown failure';process.exitCode=1;}
+finally{
+ // Keep the receipt and copied archives, not the consumer/home/cache.
+ for(const d of ['consumer','home','cache'])rmSync(join(root,d),{recursive:true,force:true,maxRetries:5,retryDelay:100});
+ writeFileSync(join(root,'upgrade-evidence.json'),JSON.stringify(report,null,2),{flag:'wx',mode:0o600});
+ console.log(JSON.stringify({...report,evidenceDir:root}));
+}

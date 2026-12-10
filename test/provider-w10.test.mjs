@@ -6,6 +6,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
+import fs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
+import {blockApiBudget} from '../dist/infrastructure/api-budget-ledger.js';
 import {reserveApiRequest,readApiBudget,parseExternalRegistry,dispatchExternalAgent,createProviderStream,buildProviderInference,readProviderQuota,parseProviderInference,buildUniversalCouncil,replicateModel,planReplicaDeployment} from '../dist/index.js';
 import {mergeWithDefaults} from '../dist/config.js';
 import {assertTextRuntimeConfig} from '../dist/infrastructure/runtime.js';
@@ -211,4 +214,20 @@ test('HTTP 200 with a corrupt or truncated stream blocks a budget rather than hi
  assert.equal(denied.status,'failed');assert.equal(denied.httpStatus,200);assert.equal(denied.cleanup,'unconfirmed');assert.equal(readApiBudget(p).blocked,true);
  const next=await dispatchExternalAgent(r,options,{provider:async()=>{throw Error('must not dispatch');}});
  assert.equal(next.apiAdmission.reason,'budget-blocked');
+});
+
+test('stop marker appearing during checkpoint publication consumes reservation but grants no dispatch',t=>{
+ const p=budget(temp(t)),rename=fs.renameSync;
+ let stopped=false;
+ fs.renameSync=(from,to)=>{
+  rename(from,to);
+  if(!stopped&&to===join(p.ledgerDir,'api-budget-test.jsonl.initialized')){
+   stopped=true;blockApiBudget(p);
+  }
+ };
+ syncBuiltinESMExports();
+ try{assert.deepEqual(reserveApiRequest(p,route,randomUUID(),100),{admitted:false,reason:'budget-blocked'});}
+ finally{fs.renameSync=rename;syncBuiltinESMExports();}
+ assert.equal(stopped,true);const r=readApiBudget(p);assert.equal(r.blocked,true);assert.equal(r.requests,1);
+ assert.equal(reserveApiRequest(p,route,randomUUID(),100).reason,'budget-blocked');
 });

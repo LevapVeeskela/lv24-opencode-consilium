@@ -94,3 +94,5 @@ For known cumulative SSE usage fields, invalid values or decreases are refused. 
 ### MCP serialized memory budgets and RDC page coverage
 
 MCP bounds shared pending serialized input to 8 MiB, individual response frames to 4 MiB, buffered output to 8 MiB, and IDs to 256 UTF-8 bytes. A broken or saturated output closes admission and requests cancellation; it does not report truncated results as success. These are transport byte limits, not process memory or sandbox guarantees. RDC requires contiguous unfiltered event ranges and immutable terminal status across continuation pages. Thinking events are discarded locally. Contradictions or missing pages fail closed; an ambiguous remote stop retains uncertainty. Real physical gateway behavior remains subject to separate qualification.
+
+API admission rechecks the budget stop marker after durable reservation/checkpoint publication. A stop observed during publication prevents new dispatch authority while retaining the charged reservation. The final check is not atomic with remote dispatch; previously granted authority and already in-flight requests are not revoked.
