@@ -54,7 +54,8 @@ export function recommendClusterRoutes(policy:ClusterPlanningPolicy,observations
     const a=policy.registry.agents.find(a=>a.id===c.agentId)!;
     const d=policy.resources.devices.find(d=>d.deviceId===a.deviceId)!;
     const profile=policy.resources.profiles.find(p=>p.agentId===c.agentId)!;
-    const observed=observations.find(o=>o.deviceId===a.deviceId);
+    const matching=observations.filter(o=>o.deviceId===a.deviceId);
+    const observed=matching.length===1?matching[0]:undefined;
     const age=now-Date.parse(observed?.sampledAt??'');
     const fresh=observed?.status==='ok'&&Number.isFinite(age)&&age>=0&&age<=30000;
     const snapshot=fresh?observed.snapshot:undefined;

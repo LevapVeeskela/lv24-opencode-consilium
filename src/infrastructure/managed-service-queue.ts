@@ -2,6 +2,7 @@
 import {createServer,request,type ServerResponse} from 'node:http';
 import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {isRecord} from '../shared/record.js';
+import {parseStrictJson} from '../shared/strict-json.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
 export function parseServicePolicy(v:unknown){
@@ -33,7 +34,7 @@ export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,ti
   try{
    if(j.disconnected){rows.push({requestId:j.requestId,status:'skipped',queueMs:Math.round(start-j.queuedAt)});return;}
    const r=await run(j.task,p.jobTimeoutMs);
-   const ok=r.status==='completed'&&typeof r.answer==='string'&&r.answer.trim().length>0&&Buffer.byteLength(r.answer)<=30000;
+   const ok=r.status==='completed'&&r.cleanupConfirmed===true&&typeof r.answer==='string'&&r.answer.trim().length>0&&Buffer.byteLength(r.answer)<=30000;
    rows.push({requestId:j.requestId,status:ok?'completed':'unconfirmed',queueMs:Math.round(start-j.queuedAt),wallMs:Math.round(performance.now()-start),...(r.report===undefined?{}:{report:r.report})});
    if(ok){completed++;reply(j.res,200,{requestId:j.requestId,status:'completed',answer:r.answer});}
    else{reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});if(r.cleanupConfirmed!==true)finish('job-unconfirmed');}
@@ -52,7 +53,7 @@ export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,ti
    const chunks:Buffer[]=[];let n=0;
    const bodyTimer=setTimeout(()=>req.destroy(),5000);
    try{for await(const b of req){n+=b.length;if(n>32768){req.destroy();return;}chunks.push(b);}}finally{clearTimeout(bodyTimer);}
-   const job=parseTask(JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks))));
+   const job=parseTask(parseStrictJson(new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks))));
    if(closing||accepted>=p.maxJobs||queue.length>=p.queueLimit||seen.has(job.requestId)){reply(res,429,{status:'busy'});return;}
    seen.add(job.requestId);accepted++;last=performance.now();
    const j={...job,res,queuedAt:last,disconnected:false};
@@ -87,7 +88,7 @@ export async function submitServiceTask(v:unknown,options:{dryRun?:boolean;signa
   const req=request({host:'127.0.0.1',port:v.port as number,path:'/v1/task',method:'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json','content-length':Buffer.byteLength(body)},agent:false},res=>{
    const chunks:Buffer[]=[];let bytes=0;
    res.on('data',(b:Buffer)=>{bytes+=b.length;if(bytes>65536){res.destroy();finish({status:'unconfirmed'});}else chunks.push(b);});
-   res.on('error',()=>finish({status:'unconfirmed'}));res.on('end',()=>{try{const r:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));if(res.statusCode===200&&isRecord(r)&&r.requestId===job.requestId&&r.status==='completed'&&typeof r.answer==='string'&&Buffer.byteLength(r.answer)<=30000)finish({status:'completed',answer:r.answer});else finish({status:res.statusCode===429?'busy':res.statusCode===401?'unauthorized':'unconfirmed'});}catch{finish({status:'unconfirmed'});}});
+   res.on('error',()=>finish({status:'unconfirmed'}));res.on('end',()=>{try{const r:unknown=parseStrictJson(new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks)));if(res.statusCode===200&&isRecord(r)&&r.requestId===job.requestId&&r.status==='completed'&&typeof r.answer==='string'&&r.answer.trim().length>0&&Buffer.byteLength(r.answer)<=30000)finish({status:'completed',answer:r.answer});else finish({status:res.statusCode===429?'busy':res.statusCode===401?'unauthorized':'unconfirmed'});}catch{finish({status:'unconfirmed'});}});
   });
   const abort=()=>{req.destroy();finish({status:'unconfirmed'});};
   const timer=setTimeout(abort,v.timeoutMs as number);
@@ -109,10 +110,10 @@ export async function controlManagedService(v:unknown,options:{dryRun?:boolean;s
    res.on('data',(b:Buffer)=>{bytes+=b.length;if(bytes>2048){res.destroy();finish({status:'unconfirmed'});}else chunks.push(b);});res.on('error',()=>finish({status:'unconfirmed'}));
    res.on('end',()=>{try{
     if(res.statusCode===401){finish({status:'unauthorized'});return;}
-    const r:unknown=JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(Buffer.concat(chunks)));
+    const r:unknown=parseStrictJson(new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks)));
     if(!isRecord(r)||typeof r.active!=='boolean'||!int(r.queued,0,4))throw Error('Invalid control receipt');
     if(action==='stop'&&res.statusCode===202&&r.status==='stop-requested'&&r.cleanupConfirmed===false)finish({status:'completed',state:'stop-requested',active:r.active,queued:r.queued});
-    else if(action==='status'&&res.statusCode===200&&r.status==='serving'&&typeof r.closing==='boolean'&&int(r.maxJobs,1,16)&&int(r.accepted,0,r.maxJobs)&&int(r.completed,0,r.accepted))finish({status:'completed',state:'serving',active:r.active,queued:r.queued,closing:r.closing,accepted:r.accepted,completed:r.completed,maxJobs:r.maxJobs});
+    else if(action==='status'&&res.statusCode===200&&r.status==='serving'&&typeof r.closing==='boolean'&&int(r.maxJobs,1,16)&&int(r.accepted,0,r.maxJobs)&&int(r.completed,0,r.accepted)&&r.completed+r.queued+Number(r.active)<=r.accepted)finish({status:'completed',state:'serving',active:r.active,queued:r.queued,closing:r.closing,accepted:r.accepted,completed:r.completed,maxJobs:r.maxJobs});
     else finish({status:'unconfirmed'});
    }catch{finish({status:'unconfirmed'});}});
   });

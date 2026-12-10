@@ -222,3 +222,61 @@ test('MCP rejects null, compound and unsafe numeric tool ids', async()=>{
   const replies=await runServer([null, {}, 1.5, 9007199254740992].map(id=>({jsonrpc:'2.0',id,method:'tools/call',params:{name:'consilium_list_agents',arguments:{}}})));
   assert.equal(replies.length,4);assert.ok(replies.every(r=>r.error?.code===-32600&&r.id===null));
 });
+
+test('MCP control methods cannot reuse a queued tool id or cancel through invalid envelopes',async()=>{
+ const call={jsonrpc:'2.0',id:'owned',method:'tools/call',params:{name:'consilium_list_agents',arguments:{}}};
+ const replies=await runServer([call,{jsonrpc:'2.0',id:'owned',method:'ping'},
+  {jsonrpc:'1.0',method:'notifications/cancelled',params:{requestId:'owned'}},
+  {jsonrpc:'2.0',id:'cancel',method:'notifications/cancelled',params:{requestId:'owned'}},
+  {jsonrpc:'2.0',id:'other',method:'ping'}]);
+ assert.equal(replies.filter(x=>x.error?.code===-32600&&x.id===null).length,3);
+ assert.equal(replies.filter(x=>x.id==='owned'&&x.result).length,1);
+ assert.ok(replies.find(x=>x.id==='other')?.result);
+});
+test('direct handler rejects id-less mutations and invalid protocol identities',async()=>{
+ for(const r of [
+  {jsonrpc:'2.0',method:'tools/call',params:{name:'consilium_init_free',arguments:{apply:true,force:true,confirm:true}}},
+  {jsonrpc:'1.0',id:1,method:'ping'},{id:1,method:'ping'},
+  ...[null,1.5,9007199254740992,{}].map(id=>({jsonrpc:'2.0',id,method:'ping'})),
+  {jsonrpc:'2.0',id:1,method:'notifications/initialized'}
+ ]){const x=await handleMcpRequest(r);assert.equal(x.error.code,-32600);assert.equal(x.id,null);}
+});
+test('duplicate control ids and tool/control collisions do not dispatch a second request',async()=>{
+ const replies=await runServer([{jsonrpc:'2.0',id:42,method:'ping'},
+  {jsonrpc:'2.0',id:42,method:'tools/list'},
+  {jsonrpc:'2.0',id:42,method:'tools/call',params:{name:'consilium_list_agents',arguments:{}}},
+  {jsonrpc:'2.0',id:'42',method:'ping'}]);
+ assert.equal(replies.filter(x=>x.error?.code===-32600).length,2);
+ assert.equal(replies.filter(x=>x.id===42&&x.result).length,1);
+ assert.equal(replies.filter(x=>x.id==='42'&&x.result).length,1);
+});
+
+async function runWire(chunks){
+ const stdin=new PassThrough(),stdout=new PassThrough();
+ const out=[];stdout.on('data',c=>out.push(c));
+ const running=startMcpServer({stdin,stdout,version:'test'});
+ for(const chunk of chunks)stdin.write(chunk);
+ stdin.end();await running;
+ return Buffer.concat(out).toString('utf8').trim().split('\n').filter(Boolean).map(s=>JSON.parse(s));
+}
+test('MCP rejects duplicate JSON keys, escaped aliases and nested duplicate arguments',async()=>{
+ const good='{"jsonrpc":"2.0","id":"good","method":"ping"}\n';
+ const malformed=[
+  '{"jsonrpc":"2.0","id":1,"id":2,"method":"ping"}\n',
+  '{"jsonrpc":"2.0","id":1,"\\u0069d"\t:2,"method":"ping"}\n',
+  '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"consilium_list_agents","arguments":{"confirm":false,"confirm":true}}}\n',
+  '{"jsonrpc":"2.0","id":3,"method":"ping","params":{"deep":'+ '['.repeat(130)+'0'+']'.repeat(130)+'}}\n'
+ ];
+ const replies=await runWire([...malformed,good]);
+ assert.equal(replies.filter(x=>x.error?.code===-32700).length,4);
+ assert.equal(replies.filter(x=>x.id==='good'&&x.result).length,1);
+});
+test('MCP UTF-8 byte framing resynchronizes after corrupt and oversized lines, refuses unfinished EOF',async()=>{
+ const valid=Buffer.from(JSON.stringify({jsonrpc:'2.0',id:'Проверка',method:'ping',params:{a:{x:'[} \\"'},b:{x:1}}})+'\r\n');
+ const split=valid.indexOf(Buffer.from('П'))+1;
+ const invalid=Buffer.concat([Buffer.from('{"jsonrpc":"2.0","id":"'),Buffer.from([0xc3,0x28]),Buffer.from('","method":"ping"}\n')]);
+ const replies=await runWire([invalid,Buffer.alloc(4*1024*1024,65),Buffer.from('x\n'),valid.subarray(0,split),valid.subarray(split),Buffer.from('{"jsonrpc":"2.0","id":"incomplete","method":"ping"}')]);
+ assert.equal(replies.filter(x=>x.error?.code===-32700).length,3);
+ assert.equal(replies.filter(x=>x.id==='Проверка'&&x.result).length,1);
+ assert.ok(!replies.some(x=>x.id==='incomplete'));
+});

@@ -54,7 +54,10 @@ test('placement selection requires disjoint held-out success and matched termina
 });
 test('journal rejects contradictory terminal evidence',t=>{
  const {dir}=fixture(t),j=createLaunchJournal(dir,{deviceId:'test',leaseId:randomUUID(),profileId:'test',port:18083,configurationHash:'a'.repeat(64)});
- j.started(1);j.terminal(false,'released');assert.equal(inspectLaunchRecovery({leaseDir:dir,runId:j.runId}).status,'unavailable');
+ j.started(1);assert.throws(()=>j.terminal(false,'released'),/Invalid terminal transition/);
+ const file=join(dir,'managed-launch-'+j.runId+'.jsonl');
+ writeFileSync(file,readFileSync(file,'utf8')+JSON.stringify({kind:'terminal',exited:false,leaseStatus:'released',at:new Date().toISOString()})+'\n');
+ assert.equal(inspectLaunchRecovery({leaseDir:dir,runId:j.runId}).status,'unavailable');
 });
 
 test('operator-gated MCP and plugin use the same local-only approved topology; tool args cannot choose paths',async t=>{
@@ -78,7 +81,7 @@ test('authenticated service status and graceful stop skip queued work without cl
  const old=process.env.CONSILIUM_SERVICE_TOKEN;process.env.CONSILIUM_SERVICE_TOKEN='c'.repeat(64);t.after(()=>{if(old===undefined)delete process.env.CONSILIUM_SERVICE_TOKEN;else process.env.CONSILIUM_SERVICE_TOKEN=old;});
  const ctl=new AbortController();let release,entered,calls=0;
  const gate=new Promise(r=>release=r),ready=new Promise(r=>entered=r);t.after(()=>{release();ctl.abort();});
- const running=serveCouncilQueue({port,idleMs:5000,maxJobs:4,queueLimit:2,jobTimeoutMs:5000},async()=>{calls++;entered();await gate;return {status:'completed',answer:'ok'};},ctl.signal);
+ const running=serveCouncilQueue({port,idleMs:5000,maxJobs:4,queueLimit:2,jobTimeoutMs:5000},async()=>{calls++;entered();await gate;return {status:'completed',answer:'ok',cleanupConfirmed:true};},ctl.signal);
  const control=action=>controlManagedService({action,port,timeoutMs:1000});
  for(let i=0;i<50;i++){if((await control('status')).state==='serving')break;await new Promise(r=>setTimeout(r,20));}
  const first=submitServiceTask({port,task:'first',timeoutMs:5000});await ready;

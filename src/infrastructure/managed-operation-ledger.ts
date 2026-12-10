@@ -27,7 +27,13 @@ export async function executeManagedOperation(scope:OperationScope,dispatch:()=>
  try{root=realpathSync.native(scope.leaseDir);if(!lstatSync(root).isDirectory())throw Error('Invalid ledger directory');}catch{return unavailable('unconfirmed');}
  const intentPath=join(root,'managed-operation-'+operationKey+'.intent.json'),terminalPath=join(root,'managed-operation-'+operationKey+'.terminal.json');
  const intent={schemaVersion:1,operationKey,taskHash,configurationHash:scope.configurationHash};
- const matches=(v:unknown)=>isRecord(v)&&v.schemaVersion===1&&v.operationKey===operationKey&&v.taskHash===taskHash&&v.configurationHash===scope.configurationHash;
+ const matches=(v:unknown,terminal=false)=>isRecord(v)&&Object.keys(v).length===(terminal?6:4)&&v.schemaVersion===1&&v.operationKey===operationKey&&v.taskHash===taskHash&&v.configurationHash===scope.configurationHash;
+ // A terminal without its original intent is contradictory evidence. Do not
+ // recreate the missing intent and make a later retry appear to be a replay.
+ try{lstatSync(intentPath);}catch(e){
+  if(!missing(e))return unavailable('operation-unconfirmed');
+  try{lstatSync(terminalPath);return unavailable('operation-unconfirmed');}catch(e){if(!missing(e))return unavailable('operation-unconfirmed');}
+ }
  // Claim the optional caller correlation key before claiming the task.
  // A crash between these two claims cannot have dispatched a task.
  if(scope.operationId!==undefined){
@@ -46,7 +52,7 @@ export async function executeManagedOperation(scope:OperationScope,dispatch:()=>
    if(!matches(previous))return unavailable('operation-conflict');
    let terminal:unknown;
    try{terminal=read(terminalPath);}catch(e){if(missing(e))return unavailable('operation-unconfirmed');throw e;}
-   if(!matches(terminal)||!isRecord(terminal)||typeof terminal.previousExecution!=='boolean'||(terminal.previousStatus==='completed'&&terminal.previousExecution!==true)||!['completed','unconfirmed','cancelled','partial'].includes(String(terminal.previousStatus)))return unavailable('operation-unconfirmed');
+   if(!matches(terminal,true)||!isRecord(terminal)||typeof terminal.previousExecution!=='boolean'||typeof terminal.previousStatus!=='string'||(terminal.previousStatus==='completed'&&terminal.previousExecution!==true)||!['completed','unconfirmed','cancelled','partial'].includes(terminal.previousStatus))return unavailable('operation-unconfirmed');
    return {...base,status:terminal.previousStatus==='completed'?'replayed':'operation-unconfirmed',previousStatus:terminal.previousStatus,previousExecution:terminal.previousExecution,receiptOnly:true};
   }catch{return unavailable('operation-unconfirmed');}
  }
@@ -58,13 +64,15 @@ export async function executeManagedOperation(scope:OperationScope,dispatch:()=>
   try{lstatSync(terminalPath);return unavailable('operation-unconfirmed');}catch(e){if(!missing(e))return unavailable('operation-unconfirmed');}
  }catch{return unavailable('operation-unconfirmed');}
  let result:Record<string,unknown>;
- try{result=await dispatch();}catch{return {...base,status:'operation-unconfirmed',executionUnknown:true};}
- const status=['completed','partial','cancelled'].includes(String(result.status))?String(result.status):'unconfirmed';
+ try{result=await dispatch();if(!isRecord(result))throw Error('Invalid operation result');}catch{return {...base,status:'operation-unconfirmed',executionUnknown:true};}
+ const validStatus=typeof result.status==='string'&&['completed','partial','cancelled','unconfirmed'].includes(result.status);
+ const status=validStatus?String(result.status):'unconfirmed';
  const previousStatus=status==='completed'&&result.execution!==true?'unconfirmed':status;
  try{
   const current=readBoundedRegularFile(intentPath,8192,identity);
   if(!sameFile(current.identity,identity)||!matches(JSON.parse(current.text)))throw Error('Intent changed');
   durable(terminalPath,{...intent,previousStatus,previousExecution:result.execution===true});
  }catch{return {...base,status:'operation-unconfirmed',execution:result.execution===true,executionUnknown:true};}
+ if(!validStatus||status==='completed'&&result.execution!==true)return {...base,status:'operation-unconfirmed',execution:result.execution===true,executionUnknown:true,operationRecorded:true};
  return {...result,operationKey,operationRecorded:true};
 }

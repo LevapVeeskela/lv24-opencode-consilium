@@ -2,9 +2,10 @@
  * its lifetime and OS cleanup protocol. No task or report goes through argv or disk. */
 import {createHmac,randomBytes,timingSafeEqual} from 'node:crypto';
 import {createServer,Socket} from 'node:net';
+import {parseStrictJson} from '../shared/strict-json.js';
 
 const host='127.0.0.1',requestLimit=512*1024,reportLimit=65536,tokenSize=32;
-const decode=(b:Buffer):unknown=>JSON.parse(new TextDecoder('utf8',{fatal:true}).decode(b));
+const decode=(b:Buffer):unknown=>parseStrictJson(new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(b));
 const encode=(v:unknown,limit:number)=>{
  const bytes=Buffer.from(JSON.stringify(v));
  if(!bytes.length||bytes.length>limit)throw Error('Worker message limit');

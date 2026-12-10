@@ -181,6 +181,13 @@ export async function handleMcpRequest(
   const id = normalizeRequestId(request['id']);
   const method = request['method'];
 
+  if(request['jsonrpc']!=='2.0'||hasId&&id===null)
+    return jsonRpcError(null,-32600,'Invalid Request: version or id');
+  if(method==='tools/call'&&!hasId)
+    return jsonRpcError(null,-32600,'Invalid Request: tools/call requires an id');
+  if(typeof method==='string'&&method.startsWith('notifications/')&&hasId)
+    return jsonRpcError(null,-32600,'Invalid Request: notification must not have an id');
+
   if (typeof method !== 'string') {
     return jsonRpcError(id, -32600, 'Invalid Request: method must be a string');
   }

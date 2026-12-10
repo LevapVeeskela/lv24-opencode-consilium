@@ -9,6 +9,7 @@ import {
   getNotificationSink,
   jsonRpcError,
   normalizeRequestId,
+  parseMcpLine,
   readLines,
   safeJson,
   setNotificationSink
@@ -21,7 +22,7 @@ const MAX_CANCELLED_IDS = 256;
 
 function requestIdKey(value: unknown): string | null {
   if (typeof value === 'string') return `s:${value}`;
-  if (typeof value === 'number') return `n:${value}`;
+  if (typeof value === 'number' && Number.isSafeInteger(value)) return `n:${value}`;
   return null;
 }
 
@@ -39,23 +40,13 @@ function writeJsonLine(stream: NodeJS.WritableStream, message: unknown): void {
   }
 }
 
-async function processInputLine(
-  line: string,
-  stdout: NodeJS.WritableStream,
-  version: string
-): Promise<void> {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(line);
-  } catch {
-    writeJsonLine(stdout, jsonRpcError(null, -32700, 'Parse error'));
-    return;
-  }
-
-  const response = await handleMcpRequest(parsed, { version });
-  if (response !== null) {
-    writeJsonLine(stdout, response);
-  }
+async function processInputRequest(
+  parsed:unknown,
+  stdout:NodeJS.WritableStream,
+  version:string
+):Promise<void>{
+  const response=await handleMcpRequest(parsed,{version});
+  if(response!==null)writeJsonLine(stdout,response);
 }
 
 function stringifyConsoleValue(value: unknown): string {
@@ -118,7 +109,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   const pendingIds = new Set<string>();
   const cancelledIds = new Set<string>();
 
-  const enqueueToolCall = (line: string, id: unknown): void => {
+  const enqueueToolCall = (parsed: unknown, id: unknown): void => {
     const key = requestIdKey(id);
     if (key === null || (typeof id === 'number' && !Number.isSafeInteger(id))) {
       writeJsonLine(stdout, jsonRpcError(null, -32600, 'Invalid Request: tool id must be a string or safe integer'));
@@ -150,7 +141,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
           if (cancelledIds.delete(key)) return;
         }
         if (transportClosed) return;
-        await processInputLine(line, stdout, version);
+        await processInputRequest(parsed, stdout, version);
       })
       .catch((error: unknown) => {
         process.stderr.write(`MCP handler error: ${describeError(error)}\n`);
@@ -165,15 +156,24 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   const handleLine = (line: string): void => {
     let parsed: unknown;
     try {
-      parsed = JSON.parse(line);
+      parsed = parseMcpLine(line);
     } catch {
       writeJsonLine(stdout, jsonRpcError(null, -32700, 'Parse error'));
       return;
     }
 
     if (isRecord(parsed)) {
+      const hasId=Object.prototype.hasOwnProperty.call(parsed,'id');
+      const idKey=requestIdKey(parsed['id']);
+      if(parsed['jsonrpc']!=='2.0'||hasId&&idKey===null){
+        writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: version or id'));return;
+      }
+      if(hasId&&idKey!==null&&pendingIds.has(idKey)){
+        writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: duplicate pending id'));return;
+      }
       const method = parsed['method'];
       if (method === 'notifications/cancelled') {
+        if(hasId){writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: notification must not have an id'));return;}
         const cancelParams = isRecord(parsed['params']) ? parsed['params'] : undefined;
         const target = cancelParams?.['requestId'];
         const key = requestIdKey(target);
@@ -190,7 +190,6 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
         return;
       }
       if (method === 'tools/call') {
-        const hasId = Object.prototype.hasOwnProperty.call(parsed, 'id');
         if (!hasId) {
           writeJsonLine(
             stdout,
@@ -198,13 +197,20 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
           );
           return;
         }
-        enqueueToolCall(line, parsed['id']);
+        enqueueToolCall(parsed, parsed['id']);
         return;
       }
     }
 
     // Control methods and notifications never wait behind a long council run.
-    void processInputLine(line, stdout, version);
+    const key=isRecord(parsed)?requestIdKey(parsed['id']):null;
+    if(key!==null&&pendingIds.size>=MAX_PENDING_TOOL_CALLS*2){
+      writeJsonLine(stdout,jsonRpcError(normalizeRequestId(isRecord(parsed)?parsed['id']:undefined),-32000,'Server busy: too many pending requests'));return;
+    }
+    if(key!==null)pendingIds.add(key);
+    void processInputRequest(parsed, stdout, version).catch((error:unknown)=>{
+      process.stderr.write('MCP control handler error: '+describeError(error)+'\n');
+    }).finally(()=>{if(key!==null)pendingIds.delete(key);});
   };
 
   function cleanup(): void {
@@ -237,7 +243,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
         stdout,
         jsonRpcError(null, -32700, 'Parse error: input line exceeds 4 MiB')
       );
-    });
+    },()=>writeJsonLine(stdout,jsonRpcError(null,-32700,'Parse error: invalid UTF-8 or incomplete frame')));
     // Транспорт закрыт — отменяем активный запуск, не начинаем новые и не висим дольше таймаута.
     transportClosed = true;
     cancelActiveConsilium();

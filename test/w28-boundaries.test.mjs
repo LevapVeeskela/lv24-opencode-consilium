@@ -80,3 +80,25 @@ test('persistent cloud budget refuses a symlink ledger without altering target',
  assert.equal(readFileSync(file,'utf8'),'untouched');
  assert.ok(!readdirSync(dir).some(f=>f.endsWith('.lease')));
 });
+
+test('launch journal refuses in-place valid prefix modification and illegal transitions',t=>{
+ const dir=temp(t),j=createLaunchJournal(dir,{deviceId:'device',leaseId:randomUUID(),profileId:'profile',port:18083,configurationHash:'a'.repeat(64),ownershipMode:'windows-job'});
+ const file=join(dir,'managed-launch-'+j.runId+'.jsonl');
+ const intent=readFileSync(file,'utf8');
+ writeFileSync(file,intent.replace('"port":18083','"port":18084'));
+ assert.throws(()=>j.started(42),/prefix changed/);
+ assert.equal(JSON.parse(readFileSync(file,'utf8')).port,18084);
+ writeFileSync(file,intent);j.started(42);
+ assert.throws(()=>j.started(43),/spawn transition/);
+ assert.throws(()=>j.terminal(false,'released'),/terminal transition/);
+ j.terminal(true,'released');assert.throws(()=>j.terminal(true,'released'),/terminal transition/);
+ assert.equal(inspectLaunchRecovery({leaseDir:dir,runId:j.runId}).journalState,'terminal');
+ writeFileSync(file,readFileSync(file,'utf8').replace('"windows-job"','"unknown"'));
+ assert.equal(inspectLaunchRecovery({leaseDir:dir,runId:j.runId}).status,'unavailable');
+});
+test('lease snapshot rejects malformed UUID rather than publishing an ownership identity',t=>{
+ const dir=temp(t),lease=tryDeviceLease(dir,'device'),file=join(dir,readdirSync(dir)[0]);
+ const record=JSON.parse(readFileSync(file,'utf8'));record.leaseId='-'.repeat(36);
+ writeFileSync(file,JSON.stringify(record)+'\n');
+ assert.equal(inspectDeviceLease(dir,'device').status,'invalid');assert.equal(lease.release(),false);
+});

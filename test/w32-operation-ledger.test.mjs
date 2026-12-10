@@ -57,3 +57,19 @@ test('cross-process crash retains intent and prevents re-dispatch',{timeout:1500
  assert.equal(r.status,'operation-unconfirmed');assert.equal(calls,0);
  assert.equal(readdirSync(scope.leaseDir).filter(f=>f.endsWith('.terminal.json')).length,0);
 });
+
+test('missing intent with surviving terminal never fabricates replay or dispatch',async t=>{
+ const scope=fixture(t);let calls=0;
+ const run=async()=>{calls++;return {status:'completed',execution:true,answer:'synthetic'}};
+ await executeManagedOperation(scope,run);
+ const intent=join(scope.leaseDir,readdirSync(scope.leaseDir).find(f=>f.endsWith('.intent.json')));
+ rmSync(intent);
+ for(let i=0;i<2;i++)assert.equal((await executeManagedOperation(scope,run)).status,'operation-unconfirmed');
+ assert.equal(calls,1);assert.equal(existsSync(intent),false);
+});
+test('contradictory completed result without execution proof is not returned as success',async t=>{
+ const scope=fixture(t);let calls=0;
+ const r=await executeManagedOperation(scope,async()=>{calls++;return {status:'completed',execution:false,answer:'unconfirmed answer'}});
+ assert.equal(r.status,'operation-unconfirmed');assert.equal(r.answer,undefined);
+ assert.equal((await executeManagedOperation(scope,async()=>{calls++;return {status:'completed',execution:true}})).status,'operation-unconfirmed');assert.equal(calls,1);
+});

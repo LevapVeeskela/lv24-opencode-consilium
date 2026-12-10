@@ -120,3 +120,17 @@ W33: implemented an explicit five-arm development-only optimization study with s
 W36/W38: API budget witness upgraded to schema 2 count/hash checkpoint. Valid-prefix truncation and row replacement fail closed; an interrupted append is counted in full; legacy schema-1 witness migration preserves previous reservations. No claim of whole-directory rollback protection or independent audit. All tested provider operations were fixtures/loopback, no paid requests.
 
 Final local gates: Windows 1053 JS/TS tests, 1049 passed, four platform skips, zero failed; Python 16/16; WSL targeted 38/38; Node 20 targeted 22/22. Both historical live development evidence sets verified, including the original failed cell. Architecture audit remains at 265 modules, 1134 edges, zero cycles or forbidden layer edges. Package reproducible, offline installation, 1235 files, all 22 public imports; archive SHA-256 095fb001e2ea3aca7b7e43ddacb2f49f37ade2730213c2a9b03faedbed223bb7. No new quality observation, no release, no push.
+
+## CPU-only continuation
+
+W31/W36: MCP request IDs are correlated across control and tools; invalid version, invalid notification IDs, duplicate keys (including escaped aliases), invalid UTF-8, oversized frames, and incomplete EOF are refused. Shared strict JSON parsing also covers managed service and worker bodies. No GPU or cloud inference.
+
+W32/W34: launch journal append checks its existing prefix and valid transitions; lease snapshots reject malformed UUIDs and no longer interpret a failed read after initial existence as missing. Operation ledger refuses missing intent with a surviving terminal and suppresses a contradictory completed result without execution proof. Targeted ledger/boundary/gate tests 19/19 PASS.
+
+W33: CPU-only deterministic score gate and independent custodian handoff added; five synthetic score tests validate paired coverage, per-repeat accuracy/usage/safety/p95, ranking, frozen selection and separate holdout metadata. No independent corpus authored or inspected; no new model score. See [custodian handoff](runtime-quality-w33-custodian-handoff.md). Optimization experiment remains pending; no GPU launch.
+
+W37: contradictory repeated observations for a device no longer produce an eligible recommendation. No physical two-node qualification.
+
+W39: service demands affirmative worker cleanup before publishing an answer; rejects ambiguous JSON, empty answers and contradictory client counters. Four synthetic service generations completed 64/64 tasks, serial peak one, no listener leak. Combined final targeted suite 52/52 PASS before additional W32 regressions. Not a real LLM soak.
+
+Final CPU-only checks: 1071 JS/TS tests, 1067 passed, four platform skips, zero failures; Python 16/16; WSL targeted 58/58; Node.js 20 targeted 33/33. Architecture: 266 modules, 1137 unique edges, zero runtime/type-only cycles, forbidden layer edges, unresolved or computed imports. Both historical live W33 evidence sets reverified with unchanged hashes. Reproducible offline npm archive verified: 1239 files, 22 public import subpaths, SHA-256 17f75b49dc26c6d674173585d68991249c20c58825746858106dbea78869b710. Version remains 1.14.0. No new GPU model execution, paid requests, push or release. Independent scoring/custody and external hosted/physical qualification remain outstanding.

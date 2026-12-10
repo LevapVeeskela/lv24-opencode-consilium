@@ -41,9 +41,10 @@ export async function acquireDeviceLease(dir:string,deviceId:string,options:{tim
 export function inspectDeviceLease(dir:string,deviceId:string){
  if(!isAbsolute(dir)||!lstatSync(dir).isDirectory()||!/^[A-Za-z0-9._:-]{1,128}$/.test(deviceId))throw Error('Invalid lease query');
  const filename=join(realpathSync(dir),'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
+ try{lstatSync(filename);}catch(e){return {status:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing' as const:'invalid' as const};}
  try{
   const v:unknown=JSON.parse(readBoundedRegularFile(filename,4096).text);
-  if(!isRecord(v)||Object.keys(v).length!==4||v.schemaVersion!==1||v.deviceId!==deviceId||typeof v.leaseId!=='string'||!/^[a-f0-9-]{36}$/.test(v.leaseId)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('Invalid lease identity');
+  if(!isRecord(v)||Object.keys(v).length!==4||v.schemaVersion!==1||v.deviceId!==deviceId||typeof v.leaseId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v.leaseId)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('Invalid lease identity');
   return {status:'present' as const,leaseId:v.leaseId,createdAt:v.createdAt};
- }catch(e){return {status:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing' as const:'invalid' as const};}
+ }catch{return {status:'invalid' as const};}
 }

@@ -70,6 +70,7 @@ test('task-aware planner filters unavailable or unsuitable routes and uses compa
   assert.equal(scored.qualityComparable,true);assert.deepEqual(scored.recommended,['b','a']);
   assert.equal(scored.execution,false);
   const stale=recommendClusterRoutes(policy,obs,Date.now()+31000);assert.deepEqual(stale.recommended,[]);
+  const contradictory=[...obs,{...obs[0],status:'offline'}];assert.deepEqual(recommendClusterRoutes(policy,contradictory).recommended,['b']);
   const low=[...obs];low[0]={...low[0],snapshot:parseClusterSnapshot(inv(7000))};
   assert.deepEqual(recommendClusterRoutes(policy,low).recommended,['b']);
   const partial={...quality,report:{...quality.report,results:results.filter(x=>x.agentId!=='b'||x.caseId==='case-0')}};

@@ -1,4 +1,3 @@
-import { StringDecoder } from 'node:string_decoder';
 import { describeError } from './format.js';
 import { isRecord } from './validation.js';
 
@@ -86,7 +85,7 @@ export function jsonRpcError(
 }
 
 export function normalizeRequestId(value: unknown): RequestId {
-  if (typeof value === 'string' || typeof value === 'number') return value;
+  if (typeof value === 'string' || typeof value === 'number' && Number.isSafeInteger(value)) return value;
   return null;
 }
 
@@ -100,101 +99,65 @@ export function extractProgressToken(
   return undefined;
 }
 
+export {parseStrictJson as parseMcpLine} from '../../shared/strict-json.js';
+
+/** Byte-bounded newline framing. Invalid UTF-8 and unfinished EOF frames
+ * are never silently repaired into executable requests. */
 export function readLines(
-  stream: NodeJS.ReadableStream,
-  onLine: (line: string) => void,
-  onOversizedLine: () => void
-): Promise<void> {
-  return new Promise<void>((resolvePromise) => {
-    let buffer = '';
-    let discarding = false;
-    let finished = false;
-    const decoder = new StringDecoder('utf8');
-
-    function cleanup(): void {
-      stream.off('data', onData);
-      stream.off('end', onEnd);
-      stream.off('close', onClose);
-      stream.off('error', onError);
+  stream:NodeJS.ReadableStream,
+  onLine:(line:string)=>void,
+  onOversizedLine:()=>void,
+  onInvalidLine:()=>void=()=>{}
+):Promise<void>{
+  return new Promise<void>(resolve=>{
+    let buffer=Buffer.alloc(0),size=0,discarding=false,finished=false;
+    const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+    function finish(){
+      if(finished)return;finished=true;
+      stream.off('data',onData);stream.off('end',onEnd);
+      stream.off('close',finish);stream.off('error',onError);
+      resolve();
     }
-
-    function finish(): void {
-      if (finished) return;
-      finished = true;
-      cleanup();
-      resolvePromise();
-    }
-
-    function reportOversized(): void {
-      if (discarding) return;
-      discarding = true;
-      onOversizedLine();
-    }
-
-    function handleLine(rawLine: string): void {
-      const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine;
-      if (line.trim().length === 0) return;
-      if (Buffer.byteLength(line, 'utf8') > MAX_LINE_BYTES) {
-        onOversizedLine();
-        return;
+    function append(bytes:Buffer){
+      if(discarding)return;
+      if(size+bytes.length>MAX_LINE_BYTES){
+        size=0;discarding=true;onOversizedLine();return;
       }
-      onLine(line);
+      if(size+bytes.length>buffer.length){
+        const grown=Buffer.alloc(Math.min(MAX_LINE_BYTES,Math.max(1024,buffer.length*2,size+bytes.length)));
+        buffer.copy(grown,0,0,size);buffer=grown;
+      }
+      bytes.copy(buffer,size);size+=bytes.length;
     }
-
-    function onData(chunk: Buffer | string): void {
-      buffer += typeof chunk === 'string' ? chunk : decoder.write(chunk);
-
-      for (;;) {
-        const newlineIndex = buffer.indexOf('\n');
-        if (newlineIndex === -1) {
-          if (Buffer.byteLength(buffer, 'utf8') > MAX_LINE_BYTES) {
-            reportOversized();
-            buffer = '';
-          }
-          return;
-        }
-
-        const rawLine = buffer.slice(0, newlineIndex);
-        buffer = buffer.slice(newlineIndex + 1);
-
-        if (discarding) {
-          discarding = false;
-          continue;
-        }
-
-        handleLine(rawLine);
+    function complete(){
+      if(!discarding){
+        let line:string|undefined;
+        try{line=decoder.decode(buffer.subarray(0,size));}catch{onInvalidLine();}
+        if(line!==undefined&&line.trim().length)onLine(line.endsWith('\r')?line.slice(0,-1):line);
+      }
+      size=0;discarding=false;
+    }
+    function onData(chunk:Buffer|string){
+      const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
+      let start=0;
+      while(start<bytes.length){
+        const end=bytes.indexOf(10,start);
+        if(end===-1){append(bytes.subarray(start));break;}
+        append(bytes.subarray(start,end));complete();start=end+1;
       }
     }
-
-    function onEnd(): void {
-      buffer += decoder.end();
-      if (buffer.length > 0 && !discarding) {
-        handleLine(buffer);
-      }
+    function onEnd(){
+      // MCP stdio messages must be newline-delimited. A truncated final
+      // request, even if it happens to contain valid JSON, is not dispatched.
+      if(size&&!discarding)onInvalidLine();
       finish();
     }
-
-    function onClose(): void {
-      finish();
+    function onError(error:unknown){
+      process.stderr.write('MCP stdin error: '+describeError(error)+'\n');finish();
     }
-
-    function onError(error: unknown): void {
-      process.stderr.write(`MCP stdin error: ${describeError(error)}\n`);
-      finish();
-    }
-
-    const state = stream as NodeJS.ReadableStream & {
-      readableEnded?: boolean;
-      destroyed?: boolean;
-    };
-    if (state.readableEnded === true || state.destroyed === true) {
-      resolvePromise();
-      return;
-    }
-
-    stream.on('data', onData);
-    stream.on('end', onEnd);
-    stream.on('close', onClose);
-    stream.on('error', onError);
+    const state=stream as NodeJS.ReadableStream&{readableEnded?:boolean;destroyed?:boolean};
+    if(state.readableEnded===true||state.destroyed===true){resolve();return;}
+    stream.on('data',onData);stream.on('end',onEnd);
+    stream.on('close',finish);stream.on('error',onError);
   });
 }
