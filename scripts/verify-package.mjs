@@ -33,6 +33,12 @@ try{
  const installed=join(consumer,'node_modules',pkg.name);
  run(['--check',join(installed,workerPath)],consumer,env);
  assert.ok(run([join(installed,'bin/cli.js'),'--version'],consumer,env).includes(pkg.version));
+ // npm must expose an actual executable shim, including when a Windows-made
+ // tarball carries mode 0644 on its bin targets.
+ const shim=join(consumer,'node_modules','.bin',process.platform==='win32'?'consilium.cmd':'consilium');
+ const cli=process.platform==='win32'?spawnSync('cmd.exe',['/d','/c','node_modules\\.bin\\consilium.cmd','--version'],{cwd:consumer,env,encoding:'utf8',timeout:10000,windowsHide:true}):spawnSync(shim,['--version'],{cwd:consumer,env,encoding:'utf8',timeout:10000});
+ assert.equal(cli.status,0,'Installed CLI shim failed');
+ assert.ok(cli.stdout.includes(pkg.version),'Installed CLI shim version mismatch');
  for(const name of ['managed-deliberation','managed-placement-study','managed-launch-recovery','managed-service-control']){
   const source=JSON.parse(readFileSync(join(installed,'examples/model-management',name+'.json'),'utf8'));
   const native=x=>{if(Array.isArray(x))return x.map(native);if(x&&typeof x==='object')return Object.fromEntries(Object.entries(x).map(([k,v])=>[k,native(v)]));return typeof x==='string'&&x.startsWith('C:/absolute/')?join(consumer,x.slice(12)):x;};

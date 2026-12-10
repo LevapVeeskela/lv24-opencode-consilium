@@ -25,10 +25,15 @@ const run=(args)=>{const r=spawnSync(process.execPath,args,{cwd:consumer,env,enc
 const install=archive=>run([npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock',archive]);
 const pkg=()=>JSON.parse(readFileSync(join(installed,'package.json'),'utf8'));
 const cli=(...a)=>run([join(installed,'bin/cli.js'),...a]);
+const shimVersion=()=>{
+ const options={cwd:consumer,env,encoding:'utf8',timeout:10000,windowsHide:true};
+ const r=process.platform==='win32'?spawnSync('cmd.exe',['/d','/c','node_modules\\.bin\\consilium.cmd','--version'],options):spawnSync(join(consumer,'node_modules','.bin','consilium'),['--version'],options);
+ assert.equal(r.status,0,'Installed CLI shim failed');return r.stdout;
+};
 const report={schemaVersion:1,offline:true,oldSha256:oldHash,newSha256:newHash,modelInference:false,releaseAuthorized:false,status:'failed'};
 try{
  writeFileSync(join(consumer,'package.json'),JSON.stringify({name:'upgrade-fixture',version:'0.0.0',private:true,type:'module'}));
- install(before);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.13.0');assert.match(cli('--version'),/1\.13\.0\b/);report.from=pkg().version;
+ install(before);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.13.0');assert.match(cli('--version'),/1\.13\.0\b/);assert.match(shimVersion(),/1\.13\.0\b/);report.from=pkg().version;
  // User-owned sentinel content must survive npm's package replacement.
  const state=join(consumer,'.consilium');mkdirSync(state);
  const sentinel=join(state,'upgrade-sentinel.json'),config=join(consumer,'consilium.config.json');
@@ -41,7 +46,7 @@ try{
  const relUrl=JSON.stringify(pathToFileURL(join(installed,'dist/infrastructure/models/reliability.js')).href);
  run(['--input-type=module','-e',"import {saveArtifact} from 'lv24-opencode-consilium/artifacts';import {recordModelAttempt} from "+relUrl+";saveArtifact("+JSON.stringify(legacyRun)+",{root:"+JSON.stringify(artifactRoot)+"});recordModelAttempt({model:'fixture/model',ok:true,latencyMs:12,dir:"+JSON.stringify(consumer)+"});"]);
  const runFile=join(artifactRoot,legacyRun.id,'run.json'),oldRun=readFileSync(runFile),oldRel=readFileSync(relFile);
- install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);report.to=pkg().version;
+ install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);assert.match(shimVersion(),/1\.14\.0\b/);report.to=pkg().version;report.installedCliShim=true;report.platform=process.platform;
  assert.deepEqual(readFileSync(sentinel),bytes);assert.deepEqual(readFileSync(config),bytes);
  report.userFilesPreserved=true;
  assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
