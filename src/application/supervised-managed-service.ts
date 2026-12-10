@@ -2,7 +2,8 @@
 import {join} from 'node:path';
 import {realpathSync} from 'node:fs';
 import {isRecord} from '../shared/record.js';
-import {parseManagedCouncil,runManagedCouncil} from '../infrastructure/managed-council.js';
+import {parseStrictJson} from '../shared/strict-json.js';
+import {parseManagedCouncil,runManagedCouncil,managedCouncilIdentity} from '../infrastructure/managed-council.js';
 import {inspectDeviceLease} from '../infrastructure/device-lease.js';
 import {confirmLoopbackClosed} from '../infrastructure/managed-port-cleanup.js';
 import {readBoundedRegularFile} from '../infrastructure/bounded-regular-file.js';
@@ -24,17 +25,17 @@ function serviceState(r:Record<string,unknown>){
   ids.add(row.requestId);if(row.status==='completed')completed++;
  }
  if(completed!==s.completed)return undefined;
- return {accepted:s.accepted,completed:s.completed,reason:s.reason};
+ return {accepted:s.accepted,completed:s.completed,reason:s.reason,rowIdentity:s.rows.map(row=>[row.requestId,row.status])};
 }
-function matchesDisk(r:Record<string,unknown>,p:ReturnType<typeof parseSupervisedManagedService>['p']){
+function matchesDisk(r:Record<string,unknown>,p:ReturnType<typeof parseSupervisedManagedService>['p'],expected:ReturnType<typeof managedCouncilIdentity>){
  if(!uuid(r.runId)||!clean(r))return false;
  try{
   const path=join(realpathSync(p.launches[0].leaseDir),'managed-council-'+r.runId+'.json');
-  const j:unknown=JSON.parse(readBoundedRegularFile(path,8192).text),t:unknown=JSON.parse(readBoundedRegularFile(path+'.result',131072).text);
-  if(!isRecord(j)||!isRecord(t)||j.schemaVersion!==1||j.mode!=='service'||j.runId!==r.runId||!uuid(r.leaseId)||j.leaseId!==r.leaseId||t.leaseId!==r.leaseId||j.deviceId!==p.launches[0].deviceId||j.servicePort!==p.service!.port||JSON.stringify(j.ports)!==JSON.stringify(p.launches.map(l=>l.port)))return false;
-  if(!['caseHash','configurationHash'].every(k=>typeof r[k]==='string'&&/^[a-f0-9]{64}$/.test(r[k] as string)&&j[k]===r[k]&&t[k]===r[k]))return false;
+  const j:unknown=parseStrictJson(readBoundedRegularFile(path,8192).text),t:unknown=parseStrictJson(readBoundedRegularFile(path+'.result',131072).text);
+  if(!isRecord(j)||!isRecord(t)||j.schemaVersion!==1||t.schemaVersion!==1||r.schemaVersion!==1||j.mode!=='service'||j.runId!==r.runId||!uuid(r.leaseId)||j.leaseId!==r.leaseId||t.leaseId!==r.leaseId||j.deviceId!==p.launches[0].deviceId||j.servicePort!==p.service!.port||JSON.stringify(j.ports)!==JSON.stringify(p.launches.map(l=>l.port)))return false;
+  if(!['caseHash','configurationHash'].every(k=>typeof r[k]==='string'&&/^[a-f0-9]{64}$/.test(r[k] as string)&&j[k]===r[k]&&t[k]===r[k]&&expected[k as keyof typeof expected]===r[k]))return false;
   const a=serviceState(r),b=serviceState(t);
-  return t.mode==='service'&&t.runId===r.runId&&t.status===r.status&&t.execution===true&&t.ownedProcessesExited===true&&t.portsClosed===true&&t.leaseStatus==='released'&&t.unexpectedServerExit===r.unexpectedServerExit&&!!a&&!!b&&a.accepted<=p.service!.maxJobs&&a.accepted===b.accepted&&a.completed===b.completed&&a.reason===b.reason;
+  return t.mode==='service'&&t.runId===r.runId&&t.status===r.status&&t.execution===true&&t.ownedProcessesExited===true&&t.portsClosed===true&&t.leaseStatus==='released'&&t.unexpectedServerExit===r.unexpectedServerExit&&!!a&&!!b&&a.accepted<=p.service!.maxJobs&&a.accepted===b.accepted&&a.completed===b.completed&&a.reason===b.reason&&JSON.stringify(a.rowIdentity)===JSON.stringify(b.rowIdentity);
  }catch{return false;}
 }
 const wait=(ms:number,signal?:AbortSignal)=>new Promise<void>(resolve=>{
@@ -50,12 +51,14 @@ export async function runSupervisedManagedService(input:unknown,options:{dryRun?
  for(let i=0;i<spec.maxStarts;i++){
   const remaining=Math.floor(spec.deadlineMs-(performance.now()-start));
   if(options.signal?.aborted||remaining<Math.max(1000,p.service!.jobTimeoutMs))return finish('cancelled','deadline-or-cancelled');
+  const invocation={...spec.raw,deadlineMs:Math.min(p.deadlineMs,remaining)};
+  const expected=managedCouncilIdentity(parseManagedCouncil(invocation));
   let r:Record<string,unknown>;
-  try{r=await run({...spec.raw,deadlineMs:Math.min(p.deadlineMs,remaining)},{signal:options.signal});}catch{executionUnknown=true;attempts.push({status:'missing-terminal-receipt',execution:null,cleanupVerified:false});return finish('unconfirmed','missing-terminal-receipt');}
+  try{r=await run(invocation,{signal:options.signal});}catch{executionUnknown=true;attempts.push({status:'missing-terminal-receipt',execution:null,cleanupVerified:false});return finish('unconfirmed','missing-terminal-receipt');}
   execution||=r.execution===true;
-  const state=serviceState(r),fresh=uuid(r.runId)&&!seen.has(r.runId),verified=fresh&&matchesDisk(r,p);
+  const state=serviceState(r),fresh=uuid(r.runId)&&!seen.has(r.runId),verified=fresh&&matchesDisk(r,p,expected);
   if(uuid(r.runId))seen.add(r.runId);
-  attempts.push({...(uuid(r.runId)?{runId:r.runId}:{}),status:r.status,execution:r.execution===true,cleanupVerified:verified,...(state??{})});
+  attempts.push({...(uuid(r.runId)?{runId:r.runId}:{}),status:r.status,execution:r.execution===true,cleanupVerified:verified,...(state?{accepted:state.accepted,completed:state.completed,reason:state.reason}:{})});
   if(options.signal?.aborted)return finish('cancelled','operator-cancelled');
   if(!verified||!state)return finish('unconfirmed','cleanup-or-service-state-unconfirmed');
   if(r.status==='completed'&&state.accepted===state.completed&&['idle','job-limit','operator-stop'].includes(state.reason))return finish('completed',state.reason);

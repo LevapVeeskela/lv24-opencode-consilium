@@ -2478,3 +2478,7 @@ This is cooperative at-most-one admission within the same private namespace, not
 ### CPU-only protocol qualification
 
 Service adapter callbacks must return cleanupConfirmed=true with a completed answer; a mere successful text result is no longer sufficient. This is an intentional stricter contract for direct callers of serveCouncilQueue. The managed council worker already returns that proof after owned-process cleanup. Synthetic test generations exercise serial admission, job-limit completion and listener shutdown without loading a model. These tests are not a real inference soak or production capacity claim.
+
+### CPU-only autonomy and recovery drills
+
+The Native qualification gate can be exercised with deterministic tool calls, the real MCP subprocess and an isolated owned Node HTTP model fixture. This validates transport, role dispatch, resident reuse and cross-interface deduplication, not real model autonomy or the native OpenCode host. The supervisor derives the expected case/configuration hashes from each actual invocation before accepting its journal receipts. Resident cancellation suppresses late replies. The service-only endurance script uses fresh loopback listeners and synthetic callbacks; no LLM, physical GPU, external provider or production service is needed.

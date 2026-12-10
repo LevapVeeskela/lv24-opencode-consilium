@@ -2,6 +2,7 @@
 import {request as httpsRequest} from 'node:https';
 import {request as httpRequest} from 'node:http';
 import {isRecord} from '../shared/record.js';
+import {parseStrictJson} from '../shared/strict-json.js';
 import {PROVIDERS,parseProviderRoute,providerId,modelId,type ProviderRoute,type ProviderId} from '../domain/models/providers.js';
 import {createProviderStream} from './provider-stream.js';
 import {readProviderQuota,type ProviderQuota} from '../domain/models/provider-telemetry.js';
@@ -44,7 +45,7 @@ export function providerRequest(spec:ProviderRequest,timeoutMs:number,signal?:Ab
       const stream=streamRoute?createProviderStream(streamRoute,start):undefined;
       res.on('data',(b:Buffer)=>{try{bytes+=b.length;if(bytes>2*1024*1024)throw new Error('response-limit');if(stream)stream.push(b);else chunks.push(b);}catch{finish(new Error('invalid-response'));}});
       res.on('aborted',()=>finish(new Error('interrupted')));res.on('error',()=>finish(new Error('response-error')));
-      res.on('end',()=>{try{finish(undefined,{...base,wallMs:Math.round(performance.now()-start),...(stream?stream.end():{value:JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)))})});}catch{finish(new Error('invalid-json'));}});
+      res.on('end',()=>{try{finish(undefined,{...base,wallMs:Math.round(performance.now()-start),...(stream?stream.end():{value:parseStrictJson(new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks)))})});}catch{finish(new Error('invalid-json'));}});
     });
     const timer=setTimeout(()=>finish(new Error('timeout')),timeoutMs);
     req.on('error',()=>finish(new Error('unavailable')));

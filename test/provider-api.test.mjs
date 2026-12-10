@@ -144,3 +144,24 @@ test('malformed provider HTTP 200 is an invalid uncertain dispatch, never a comp
  const r=await invokeProviderPacket(cloud('openai'),p,new AbortController().signal,1000,async()=>reply({model:'test-model',choices:[],usage:{prompt_tokens:7,completion_tokens:2}}));
  assert.equal(r.status,'invalid-result');assert.equal(r.cleanup,'unconfirmed');assert.equal(r.providerUsage.inputTokens,7);assert.equal(r.raw,undefined);
 });
+
+test('loopback provider transport rejects ambiguous JSON and SSE, without external network access',async t=>{
+ let mode='json';
+ const server=createServer(async(req,res)=>{
+  req.resume();
+  if(mode==='json'){
+   res.setHeader('content-type','application/json');
+   res.end('{"model":"test-model","choices":[],"choic\\u0065s":[{"finish_reason":"stop","message":{"role":"assistant","content":"four"}}]}');
+  }else{
+   res.setHeader('content-type','text/event-stream');
+   res.end('data: {"model":"test-model","choices":[{"index":0,"delta":{"tool_calls":[{"id":"hidden"}],"tool_calls":null,"content":"four"},"finish_reason":null}]}\n\n'+
+    'data: {"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  }
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+ const route={...cloud('local-compatible'),port:server.address().port};
+ const {buildProviderInference}=await import('../dist/infrastructure/provider-api.js');
+ await assert.rejects(()=>providerRequest(buildProviderInference(route,'synthetic'),2000),/invalid-json/);
+ mode='sse';
+ await assert.rejects(()=>providerRequest(buildProviderInference({...route,stream:true},'synthetic'),2000),/invalid-response/);
+});

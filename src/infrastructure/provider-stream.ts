@@ -1,10 +1,11 @@
 /** Bounded SSE accumulator; a terminal event and exact reported identity are required. */
 import {isRecord} from '../shared/record.js';
+import {parseStrictJson} from '../shared/strict-json.js';
 import {PROVIDERS,type ProviderRoute} from '../domain/models/providers.js';
 export function createProviderStream(route:ProviderRoute,start=performance.now()){
   const protocol=PROVIDERS[route.provider].protocol,expected=route.expectedReportedModel??route.model;
   let bytes=0,buf='',data:string[]=[],text='',reported:string|undefined,usage:Record<string,unknown>={},finish:string|undefined,terminal=false,started=false,block:number|undefined,ttftMs:number|null=null,frames=0;
-  const decoder=new TextDecoder('utf-8',{fatal:true});
+  const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
   const identity=(v:unknown)=>{if(v===undefined)return;if(v!==expected)throw new Error('Stream model mismatch');reported=v as string;};
   const add=(v:unknown)=>{if(v===undefined||v===null||v==='')return;if(typeof v!=='string'||finish!==undefined)throw new Error('Invalid text delta');if(ttftMs===null)ttftMs=Math.round(performance.now()-start);text+=v;if(text.length>16000||Buffer.byteLength(text)>30000)throw new Error('Stream output limit');};
   const merge=(v:unknown)=>{if(isRecord(v))usage={...usage,...v};};
@@ -12,7 +13,7 @@ export function createProviderStream(route:ProviderRoute,start=performance.now()
   const event=(raw:string)=>{
     if(++frames>16384||terminal)throw new Error('Invalid terminal stream');
     if(raw==='[DONE]'){if(protocol==='anthropic'||protocol==='gemini'||finish!=='stop')throw new Error('Unexpected DONE');terminal=true;return;}
-    const v:unknown=JSON.parse(raw);
+    const v:unknown=parseStrictJson(raw);
     if(!isRecord(v)||v.error!==undefined)throw new Error('Stream error');
     if(protocol==='anthropic'){
       if(v.type==='ping')return;

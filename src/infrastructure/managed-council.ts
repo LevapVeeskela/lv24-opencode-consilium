@@ -45,6 +45,8 @@ export function parseManagedCouncil(v:unknown){
  const need=launches.reduce((s,p)=>({ramMiB:s.ramMiB+p.need.ramMiB,vramMiB:s.vramMiB+p.need.vramMiB}),{ramMiB:0,vramMiB:0});
  return {launches,experts,chair:v.chair,cases,mode,deadlineMs:v.deadlineMs,need,reserve:first.reserve,qualified:!!comparison,cloud,service};
 }
+/** Pure identity of the exact approved parsed invocation. */
+export function managedCouncilIdentity(p:ReturnType<typeof parseManagedCouncil>){return {caseHash:hash(p.cases),configurationHash:hash([p.launches.map(l=>[l.profileId,l.executable,l.modelFile,l.port,l.gpuIndex,l.gpuLayers,l.contextTokens,l.kv,l.cpuMoe,...(l.cpuMoeLayers===undefined?[]:['partial-moe',l.cpuMoeLayers]),l.need,l.reserve,l.startupMs,l.requestTimeoutMs]),p.deadlineMs,p.experts,p.chair,p.mode,p.mode==='session'?'w18-session-concise-v1':p.mode==='task'?'w16-chair-concise-v2':'w16-chair-exact-v1',...(p.cloud?[p.cloud]:[]),...(p.service?[p.service]:[])])};}
 function childEnv(){const allowed=new Set(['path','systemroot','windir','systemdrive','temp','tmp','home','userprofile','localappdata','appdata','ld_library_path','lang','lc_all']);return Object.fromEntries(Object.entries(process.env).filter(([k])=>allowed.has(k.toLowerCase())));}
 async function available(port:number){const s=createServer();return new Promise<boolean>(r=>{s.once('error',()=>r(false));s.listen({host:'127.0.0.1',port,exclusive:true},()=>s.close(e=>r(!e)));});}
 function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv){
@@ -54,7 +56,7 @@ function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv){
 }
 type Owned=ReturnType<typeof own>;
 export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
- const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',caseHash:hash(p.cases),configurationHash:hash([p.launches.map(l=>[l.profileId,l.executable,l.modelFile,l.port,l.gpuIndex,l.gpuLayers,l.contextTokens,l.kv,l.cpuMoe,...(l.cpuMoeLayers===undefined?[]:['partial-moe',l.cpuMoeLayers]),l.need,l.reserve,l.startupMs,l.requestTimeoutMs]),p.deadlineMs,p.experts,p.chair,p.mode,p.mode==='session'?'w18-session-concise-v1':p.mode==='task'?'w16-chair-concise-v2':'w16-chair-exact-v1',...(p.cloud?[p.cloud]:[]),...(p.service?[p.service]:[])]),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
+ const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',...managedCouncilIdentity(p),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
  if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
  if(p.service){try{checkServiceCredential();}catch{return {...base,status:'credential-missing',execution:false};}}

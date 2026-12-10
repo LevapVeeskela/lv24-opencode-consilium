@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {writeFileSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {parseStrictJson} from '../dist/shared/strict-json.js';
 
 export const LIVE_TASK = 'Compute 2 + 3. Return only the number.';
 export const LIVE_TOOL_NAMES = ['', 'consilium_', 'consilium.', 'consilium-', 'consilium ']
@@ -32,22 +33,15 @@ class QualificationProtocolError extends Error {}
 // JSON.parse keeps the last value when keys repeat. Reject ambiguous input
 // before it can hide an additional call or replace a correlated result.
 export function parseQualificationJson(text) {
-  const value = JSON.parse(text);
-  const scopes = [];
-  for (const [, string, colon, bracket] of text.matchAll(/("(?:\\.|[^"\\])*")(\s*:)?|([{}[\]])/gs)) {
-    if (bracket === '{') scopes.push(new Set());
-    else if (bracket === '[') scopes.push(null);
-    else if (bracket) scopes.pop();
-    else if (colon) {
-      const scope = scopes.at(-1), key = JSON.parse(string);
-      if (scope.has(key)) throw new QualificationProtocolError('duplicate-json-key');
-      scope.add(key);
-    }
+  try{return parseStrictJson(text);}catch(e){
+    if(e instanceof Error&&e.message==='Duplicate JSON object key')throw new QualificationProtocolError('duplicate-json-key');
+    throw new QualificationProtocolError('invalid-json');
   }
-  return value;
 }
 
-function parseCompletion({body, contentType}) {
+function parseCompletion({body, contentType, status}) {
+  if(status!==undefined&&status!==200)throw new QualificationProtocolError('provider-http-status');
+  if(!Buffer.isBuffer(body)||body.length>2*1024*1024)throw new QualificationProtocolError('provider-body-limit');
   const type = contentType.split(';', 1)[0].trim().toLowerCase();
   const text = new TextDecoder('utf-8', {fatal: true}).decode(body);
   let finish, done = false, content = '', tool;
@@ -169,6 +163,7 @@ function verifyHistory(messages, emitted, resultBytes, checkCouncil) {
   if (!Array.isArray(messages)) throw new QualificationProtocolError('invalid-history');
   let calls = 0, results = 0, councilId;
   for (const message of messages) {
+    if(message?.function_call!==undefined&&message.function_call!==null||message?.role==='function')throw new QualificationProtocolError('legacy-function-history');
     if (message?.tool_calls !== undefined) {
       const expected = emitted[calls];
       const [call] = Array.isArray(message.tool_calls) ? message.tool_calls : [];

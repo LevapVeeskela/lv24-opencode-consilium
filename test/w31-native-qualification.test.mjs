@@ -274,3 +274,16 @@ test('does not accept an unrelated 5 in chair prose or a nonnumeric final reply'
   await assert.rejects(send(councilHistory));
   assert.equal(gate.snapshot().terminalStop, false);
 });
+
+test('provider non-200 or oversized reply cannot authorize handoff',async()=>{
+ for(const bad of [{...tool(runCall),status:429},{...tool(runCall),body:Buffer.alloc(2*1024*1024+1)}]){
+  const {gate,events,send}=harness({response:[tool(statusCall),bad]});
+  await send([userMessage]);await assert.rejects(send(statusHistory));
+  assert.equal(gate.snapshot().executionForwarded,false);assert.equal(events.some(([e])=>e==='release'),false);
+ }
+});
+test('legacy function history cannot be inserted around an otherwise valid receipt',async()=>{
+ const {gate,events,send}=harness();await send([userMessage]);
+ await assert.rejects(send([...statusHistory,{role:'function',name:'shell',content:'synthetic'}]));
+ assert.equal(gate.snapshot().executionForwarded,false);assert.equal(events.some(([e])=>e==='release'),false);
+});

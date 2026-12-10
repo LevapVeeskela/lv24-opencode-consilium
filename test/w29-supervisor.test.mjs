@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {createServer} from 'node:net';
 import {runSupervisedManagedService,parseSupervisedManagedService,tryDeviceLease} from '../dist/index.js';
+import {parseManagedCouncil,managedCouncilIdentity} from '../dist/infrastructure/managed-council.js';
 async function port(){
  const s=createServer();await new Promise(r=>s.listen(0,'127.0.0.1',r));const p=s.address().port;await new Promise(r=>s.close(r));return p;
 }
@@ -16,7 +17,7 @@ async function fixture(t){
  const council={launches:[a],experts:[{name:'review',profileId:'one'}],chair:'one',service:{port:servicePort,idleMs:1000,maxJobs:2,queueLimit:1,jobTimeoutMs:1000},deadlineMs:5000,allowLaunch:true};
  const spec={council,maxStarts:2,backoffMs:100,deadlineMs:15000,allowRestart:true};
  function receipt(reason='listener-error',accepted=0,overrides={}){
-  const runId=randomUUID(),caseHash='a'.repeat(64),configurationHash='b'.repeat(64);
+  const runId=randomUUID(),{caseHash,configurationHash}=managedCouncilIdentity(parseManagedCouncil(council));
   const intent={schemaVersion:1,runId,caseHash,configurationHash,mode:'service',deviceId:'test',leaseId:randomUUID(),ports:[a.port],servicePort};
   const r={...intent,status:reason==='listener-error'?'partial':reason==='deadline-or-cancelled'?'unconfirmed':'completed',execution:true,ownedProcessesExited:true,portsClosed:true,leaseStatus:'released',evidenceRecorded:true,...(reason==='deadline-or-cancelled'?{unexpectedServerExit:true}:{}),service:{accepted,completed:0,reason,rows:Array.from({length:accepted},()=>({requestId:randomUUID(),status:'unconfirmed'}))},...overrides};
   const path=join(dir,'managed-council-'+runId+'.json');writeFileSync(path,JSON.stringify(intent));writeFileSync(path+'.result',JSON.stringify(r));
@@ -49,7 +50,9 @@ test('supervisor never retries after accepted work, clean idle, stop, missing re
   [()=>receipt('listener-error',0,{leaseStatus:'retained'}),'cleanup-or-service-state-unconfirmed'],
   [()=>receipt('listener-error',0,{service:{accepted:0,completed:0,reason:'listener-error',rows:[{requestId:randomUUID(),status:'completed'}]}}),'cleanup-or-service-state-unconfirmed'],
   [()=>{const r=receipt();rmSync(join(dir,'managed-council-'+r.runId+'.json.result'));return r;},'cleanup-or-service-state-unconfirmed'],
-  [()=>{const r=receipt();const path=join(dir,'managed-council-'+r.runId+'.json.result');const t=JSON.parse(readFileSync(path,'utf8'));t.configurationHash='c'.repeat(64);writeFileSync(path,JSON.stringify(t));return r;},'cleanup-or-service-state-unconfirmed']
+  [()=>{const r=receipt();const path=join(dir,'managed-council-'+r.runId+'.json.result');const t=JSON.parse(readFileSync(path,'utf8'));t.configurationHash='c'.repeat(64);writeFileSync(path,JSON.stringify(t));return r;},'cleanup-or-service-state-unconfirmed'],
+  [()=>{const r=receipt();const path=join(dir,'managed-council-'+r.runId+'.json');const j=JSON.parse(readFileSync(path,'utf8')),terminal=JSON.parse(readFileSync(path+'.result','utf8'));r.configurationHash=j.configurationHash=terminal.configurationHash='c'.repeat(64);writeFileSync(path,JSON.stringify(j));writeFileSync(path+'.result',JSON.stringify(terminal));return r;},'cleanup-or-service-state-unconfirmed'],
+  [()=>{const r=receipt('listener-error',1);const path=join(dir,'managed-council-'+r.runId+'.json.result');const terminal=JSON.parse(readFileSync(path,'utf8'));terminal.service.rows[0].requestId=randomUUID();writeFileSync(path,JSON.stringify(terminal));return r;},'cleanup-or-service-state-unconfirmed']
  ]){
   let calls=0;const r=await runSupervisedManagedService(spec,{},async()=>{calls++;return make()});
   assert.equal(r.reason,expected);assert.equal(calls,1);

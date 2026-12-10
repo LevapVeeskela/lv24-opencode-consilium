@@ -97,3 +97,21 @@ test('native managed failure summary is bounded and excludes untrusted content',
  assert.match(summary,/status=partial, phases=1\/2, stages=resident-response-validation/);
  assert.ok(!summary.includes('SECRET_CONTENT'));
 });
+
+test('closing a resident session with queued work cancels startup and never dispatches that job',async()=>{
+ let start,entered;
+ const gate=new Promise(r=>start=r),started=new Promise(r=>entered=r);
+ let calls=0;
+ const run=async(_spec,serve,opts)=>{entered();await gate;assert.equal(opts.signal.aborted,true);try{await serve(async()=>{calls++;return {answer:'bad'};},opts.signal);}catch{}return {status:'unconfirmed',execution:false};};
+ const s=openResidentSession({},256,run);await started;
+ const pending=assert.rejects(s.submit('queued',5000,new AbortController().signal));
+ const close=s.close();start();
+ await pending;assert.equal((await close).status,'unconfirmed');assert.equal(calls,0);
+});
+test('resident cancellation cannot turn a late transport reply into a successful call',async()=>{
+ let entered,release;const ready=new Promise(r=>entered=r),gate=new Promise(r=>release=r);
+ const run=async(_spec,serve,opts)=>{try{await serve(async()=>{entered();await gate;return {answer:'late',metrics:{inputTokens:1,outputTokens:1,wallMs:1,ttftMs:1}};},opts.signal);}catch{return {status:'unconfirmed',execution:true};}return {status:'completed',execution:true};};
+ const s=openResidentSession({},256,run),ctl=new AbortController();
+ const pending=assert.rejects(s.submit('task',5000,ctl.signal));await ready;
+ ctl.abort();release();await pending;const r=await s.close();assert.equal(r.status,'unconfirmed');assert.equal(r.calls,0);
+});
