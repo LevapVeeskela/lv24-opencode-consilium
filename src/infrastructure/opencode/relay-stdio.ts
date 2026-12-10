@@ -20,24 +20,36 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
     if(signal?.aborted){reject(new Error('Relay cancelled'));return;}
     const child = spawn(spec.command,spec.args,{stdio:['pipe','pipe','ignore'],windowsHide:true,shell:false,detached:process.platform!=='win32',windowsVerbatimArguments:spec.windowsVerbatimArguments});
     const decoder = new TextDecoder('utf8',{fatal:true,ignoreBOM:true});
-    let buffer = '', bytes = 0, phase = 0, settled = false;
+    let buffer = '', bytes = 0, phase = 0, settled = false,closed=false,completed=false;
+    let finalError:Error|undefined,finalValue:unknown,cleanupTimer:ReturnType<typeof setTimeout>|undefined,graceTimer:ReturnType<typeof setTimeout>|undefined;
+    const complete=()=>{
+      if(completed)return;completed=true;
+      if(cleanupTimer!==undefined)clearTimeout(cleanupTimer);
+      if(graceTimer!==undefined)clearTimeout(graceTimer);
+      signal?.removeEventListener('abort',cancel);
+      if(finalError)reject(finalError);else resolve(finalValue);
+    };
     const finish = (error?: Error, value?: unknown) => {
       if (settled) return;
-      settled = true;
+      settled = true;finalError=error;finalValue=value;
       clearTimeout(timer);
-      child.stdin.destroy();
+      if(error)child.stdin.destroy();else child.stdin.end();
       child.stdout.destroy();
-      signal?.removeEventListener('abort',cancel);
-      if(child.exitCode===null&&child.signalCode===null)killProcessTree(child);
-      if(error) reject(error); else resolve(value);
+      if(closed){complete();return;}
+      // A response is not proof that the local gateway process has exited.
+      // Wait for its close event; a bounded failure is preferable to success
+      // while the gateway still owns handles. This is not tree attestation.
+      cleanupTimer=setTimeout(()=>{finalError??=new Error('Relay executable cleanup unconfirmed');complete();},3000);
+      const terminate=()=>{if(child.exitCode===null&&child.signalCode===null)killProcessTree(child);};
+      if(error)terminate();else graceTimer=setTimeout(terminate,250);
     };
-    const cancel=()=>finish(new Error('Relay cancelled'));
+    const cancel=()=>{if(settled){finalError??=new Error('Relay cancelled');}else finish(new Error('Relay cancelled'));};
     const timer = setTimeout(()=>finish(new Error('Relay stdio request timed out')),Math.max(1,Math.min(timeoutMs,maxRpcMs)));
     const send = (value: unknown) => child.stdin.write(JSON.stringify(value)+'\n');
     child.on('error',()=>finish(new Error('Relay executable could not be started')));
     child.stdin.on('error',()=>finish(new Error('Relay stdin failed')));
     child.stdout.on('error',()=>finish(new Error('Relay stdout failed')));
-    child.on('close',()=>{const killer=killTimers.get(child);if(killer){clearTimeout(killer);killTimers.delete(child);}finish(new Error('Relay executable closed before response'));});
+    child.on('close',()=>{closed=true;const killer=killTimers.get(child);if(killer){clearTimeout(killer);killTimers.delete(child);}if(settled)complete();else finish(new Error('Relay executable closed before response'));});
     signal?.addEventListener('abort',cancel,{once:true});
     if(signal?.aborted){cancel();return;}
     child.stdout.on('data',(chunk: Buffer)=>{

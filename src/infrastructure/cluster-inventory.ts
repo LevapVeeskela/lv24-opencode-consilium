@@ -1,4 +1,5 @@
 /** Bounded discovery through an explicitly configured gateway; no downloaded code. */
+import {parseStrictJson} from '../shared/strict-json.js';
 import {isRecord} from '../shared/record.js';
 import {parseClusterInventory,parseClusterSnapshot,type ClusterInventoryPolicy,type ClusterSnapshot} from '../domain/models/cluster-resources.js';
 import {createClusterStdioTransport,type ClusterTransport,type ClusterTool} from './opencode/relay-stdio.js';
@@ -44,12 +45,19 @@ export async function inspectCluster(policyInput:unknown,options:{deviceId?:stri
     try{
       const commandBudget=Math.min(10000,remaining());
       if(commandBudget<1000){observations.push({...base,status:'unavailable'});continue;}
+      const requestedAt=Date.now();
       const response=await call(gateway,'execute_command',{deviceId:target.deviceId,command:target.nodePath,args:[target.cliPath,'inventory','--json'],shell:false,timeoutMs:commandBudget},remaining(),options.signal);
       if(options.signal?.aborted){observations.push({...base,status:'cancelled'});continue;}
       if(!isRecord(response)||response.exitCode!==0||response.timedOut!==false||response.truncated!==false||typeof response.stdout!=='string'||Buffer.byteLength(response.stdout)>262144){observations.push({...base,status:'invalid'});continue;}
       try{
-        const snapshot=parseClusterSnapshot(JSON.parse(response.stdout));
-        observations.push({...base,status:'ok',sampledAt:new Date().toISOString(),snapshot});
+        const value=parseStrictJson(response.stdout);
+        const receivedAt=Date.now();
+        const remoteTime=isRecord(value)&&typeof value.sampledAt==='string'?Date.parse(value.sampledAt):NaN;
+        // Reject cached or implausibly future observations. A five-second
+        // clock-skew allowance is deliberately not a freshness extension.
+        if(!Number.isFinite(remoteTime)||remoteTime<requestedAt-5000||remoteTime>receivedAt+5000||receivedAt-requestedAt>30000)throw Error('Stale remote sample');
+        const snapshot=parseClusterSnapshot(value);
+        observations.push({...base,status:'ok',sampledAt:new Date(Math.min(requestedAt,remoteTime)).toISOString(),snapshot});
       }catch{observations.push({...base,status:'invalid'});}
     }catch{observations.push({...base,status:options.signal?.aborted?'cancelled':'unavailable'});}
   }

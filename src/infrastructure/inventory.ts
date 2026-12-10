@@ -47,8 +47,9 @@ export async function inspectLocalInventory(ports:Pick<ConsiliumConfig,'ollamaPo
   for(const port of [ollamaPort,lmstudioPort])if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Invalid inventory TCP port');
   const controller=createRunController();
   const inspect=async(endpoint:Endpoint)=>parseInventory(endpoint,await readLocalInventoryEndpoint(endpoint,{ollamaPort,lmstudioPort},controller));
+  const sampledAt=new Date().toISOString();
   const [hardware,installed,loaded,advertised]=await Promise.all([inspectHardware(),inspect('ollama-tags'),inspect('ollama-ps'),inspect('lmstudio-models')]);
-  return {schemaVersion:1,sampledAt:new Date().toISOString(),hardware,providers:{
+  return {schemaVersion:1,sampledAt,hardware,providers:{
     ollama:{port:ollamaPort,installed,loaded},
     lmstudio:{port:lmstudioPort,advertised}
   },limitations:['snapshot-only','model-availability-not-verified','lmstudio-residency-unknown','nvidia-only-gpu-telemetry','no-resource-reservation']};

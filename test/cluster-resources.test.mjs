@@ -115,3 +115,27 @@ test('cluster never dispatches remote command below gateway minimum deadline',as
  const r=await inspectCluster(inventory,{timeoutMs:500},gateway);
  assert.deepEqual(calls,['list_devices']);assert.equal(r.observations[0].status,'unavailable');
 });
+
+test('cluster refuses stale, future, missing and ambiguous remote sample timestamps',async()=>{
+ const gateway=raw=>async tool=>tool==='list_devices'?{devices:[{deviceId:'d1',online:true}]}:{exitCode:0,timedOut:false,truncated:false,stdout:raw};
+ const policy={...inventory,targets:[targets[0]]};
+ const bad=[{...inv(),sampledAt:new Date(Date.now()-60000).toISOString()},{...inv(),sampledAt:new Date(Date.now()+60000).toISOString()},{...inv(),sampledAt:undefined}];
+ for(const v of bad)assert.equal((await inspectCluster(policy,{},gateway(JSON.stringify(v)))).observations[0].status,'invalid');
+ const raw=JSON.stringify(inv()).replace('"schemaVersion":1','"schemaVersion":2,"schemaVersion":1');
+ assert.equal((await inspectCluster(policy,{},gateway(raw))).observations[0].status,'invalid');
+ const stamp=new Date(Date.now()-2000).toISOString(),valid=await inspectCluster(policy,{},gateway(JSON.stringify({...inv(),sampledAt:stamp})));
+ assert.equal(valid.observations[0].status,'ok');assert.equal(valid.observations[0].sampledAt,stamp);
+});
+test('cluster hardware rejects coerced status and impossible CPU parallelism',()=>{
+ const x=inv();x.hardware.host.availableParallelism=23;assert.throws(()=>parseClusterSnapshot(x),/hardware/);
+ const y=inv();y.hardware.nvidia.status=['ok'];assert.throws(()=>parseClusterSnapshot(y),/hardware/);
+});
+
+test('gateway stdio waits for its owned subprocess close before resolving a receipt',async t=>{
+ const dir=temp(t),script=join(dir,'gateway-close.mjs');
+ writeFileSync(script,"import {createInterface} from 'node:readline';setInterval(()=>{},1000);for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.method==='initialize')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2024-11-05'}}));else if(m.method==='tools/call')console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:JSON.stringify({pid:process.pid})}]}}));}");
+ const {createClusterStdioTransport}=await import('../dist/infrastructure/opencode/relay-stdio.js');
+ const r=await createClusterStdioTransport(process.execPath,[script])('list_devices',{},10000);
+ assert.ok(Number.isSafeInteger(r.pid)&&r.pid>0);
+ assert.throws(()=>process.kill(r.pid,0),e=>e.code==='ESRCH');
+});

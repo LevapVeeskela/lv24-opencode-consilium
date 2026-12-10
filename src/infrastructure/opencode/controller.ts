@@ -4,6 +4,7 @@
  */
 
 import { spawn, type ChildProcess } from 'child_process';
+import { dirname } from 'node:path';
 
 /** Контроллер запуска: отмена и учёт дочерних процессов */
 export interface RunController {
@@ -91,6 +92,8 @@ export function killProcessTree(child: ChildProcess): void {
     try {
       const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
         stdio: 'ignore',
+        // Do not retain a disposable workspace as the cleanup helper cwd.
+        cwd: dirname(process.execPath),
         windowsHide: true,
         detached: true
       });

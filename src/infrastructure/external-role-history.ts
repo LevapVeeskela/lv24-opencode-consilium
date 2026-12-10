@@ -1,6 +1,8 @@
 /** Minimal append-only per-request receipts; no task, response, credentials or command line. */
-import {lstatSync,realpathSync,writeFileSync,openSync,fstatSync,readSync,closeSync,opendirSync} from 'node:fs';
+import {lstatSync,realpathSync,writeFileSync,opendirSync} from 'node:fs';
 import {isAbsolute,join} from 'node:path';
+import {readBoundedRegularFile} from './bounded-regular-file.js';
+import {parseStrictJson} from '../shared/strict-json.js';
 import {isRecord} from '../shared/record.js';
 import {EXTERNAL_PHASES,type ExternalPhase,type ExternalRoleReceipt} from '../domain/council/external-roles.js';
 import {summarizeExternalReviewHistory} from '../domain/council/external-history.js';
@@ -26,16 +28,7 @@ export function recordExternalRoleReceipt(path:string,r:ExternalRoleReceipt,succ
   }catch{return false;}
 }
 function readRow(path:string):HistoryRow{
-  if(!lstatSync(path).isFile())throw new Error('Not a regular receipt');
-  const fd=openSync(path,'r');
-  try{
-    const stat=fstatSync(fd);
-    if(!stat.isFile()||stat.size>4096)throw new Error('Invalid receipt size');
-    const buf=Buffer.alloc(stat.size+1);
-    let offset=0;while(offset<buf.length){const n=readSync(fd,buf,offset,buf.length-offset,null);if(!n)break;offset+=n;}
-    if(offset!==stat.size)throw new Error('Receipt changed');
-    return parseRow(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,offset))));
-  }finally{closeSync(fd);}
+  return parseRow(parseStrictJson(readBoundedRegularFile(path,4096).text));
 }
 export function readExternalRoleHistory(path:string,registryInput:unknown,phase:ExternalPhase){
   if(!EXTERNAL_PHASES.includes(phase))throw new Error('Invalid role phase');

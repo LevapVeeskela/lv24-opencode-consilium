@@ -62,7 +62,8 @@ export async function invokeExternalRole(options:ProcessCallOptions):Promise<Age
         const observed=inventory.observations[0];
         const d=resources.devices.find(d=>d.deviceId===agent.deviceId)!;
         const profile=resources.profiles.find(p=>p.agentId===agent.id)!;
-        admission=clusterAdmission(d,profile,observed.status==='ok'?observed.snapshot:undefined);
+        const age=Date.now()-Date.parse(observed.sampledAt??'');
+        admission=clusterAdmission(d,profile,observed.status==='ok'&&observed.deviceId===agent.deviceId&&Number.isFinite(age)&&age>=0&&age<=30000?observed.snapshot:undefined);
         if(signal.signal.aborted)return skipped('CANCELLED','Cancelled during cluster inventory');
         if(remaining()<min)return skipped('TIMEOUT','Cluster inventory consumed remaining deadline');
         if(admission.decision!=='admitted')return {...skipped('RESOURCE_LIMIT','Cluster admission: '+admission.decision),resourceAdmission:admission};

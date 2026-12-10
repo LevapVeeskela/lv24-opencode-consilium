@@ -382,6 +382,10 @@ test('adaptive role selection uses persisted phase-specific receipts and pins th
   const h=readExternalRoleHistory(history,config.externalRolePolicy.registry,'expert');assert.equal(h.metrics.find(m=>m.agentId==='b').samples,10);
   const stored=JSON.parse(readFileSync(join(history,one.requestId+'.json'),'utf8'));
   assert.deepEqual(Object.keys(stored).sort(),['agentId','durationMs','phase','recordedAt','requestId','routeKey','schemaVersion','status']);
+  const file=join(history,one.requestId+'.json');
+  writeFileSync(file,JSON.stringify(stored).replace('"status":"valid"','"status":"unavailable","status":"valid"'));
+  const ambiguous=readExternalRoleHistory(history,config.externalRolePolicy.registry,'expert');
+  assert.equal(ambiguous.malformed,1);assert.equal(ambiguous.metrics.find(m=>m.agentId==='b').samples,9);
 });
 test('adaptive routing preserves fixed primary on missing, corrupt or insufficient history and denies new authority',async t=>{
   const {f,config}=await setup(t);
@@ -503,17 +507,18 @@ test('RDC external role admits only live memory and retains device lease on ambi
   const {f,config}=await setup(t);
   const script=join(f.dir,'cluster-gateway.mjs'),log=join(f.dir,'cluster-calls.txt'),mode=join(f.dir,'mode.txt'),leaseDir=join(f.dir,'leases');mkdirSync(leaseDir);
   const inventory={schemaVersion:1,sampledAt:new Date().toISOString(),hardware:{host:{platform:'win32',arch:'x64',logicalCpus:22,availableParallelism:22,ramTotalBytes:96*1073741824,ramFreeBytes:32*1073741824},nvidia:{status:'ok',gpus:[{index:0,name:'Synthetic GPU',totalMiB:16303,freeMiB:12000,usedMiB:4303,utilizationPercent:5}]}},providers:{ollama:{loaded:{status:'unavailable'}},lmstudio:{advertised:{status:'unavailable'}}}};
-  writeFileSync(script,"import {createInterface} from 'node:readline';import {appendFileSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';const log="+JSON.stringify(log)+",mode=readFileSync("+JSON.stringify(mode)+",'utf8'),leaseDir="+JSON.stringify(leaseDir)+",inv="+JSON.stringify(inventory)+";for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.method==='initialize'){console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2024-11-05'}}));continue;}if(m.method!=='tools/call')continue;const {name,arguments:a}=m.params;appendFileSync(log,name+'\\n');if(readdirSync(leaseDir).length!==1)process.exit(4);let r;if(name==='list_devices')r={devices:[{deviceId:'dev-test',online:true}]};else if(name==='execute_command'){if(a.shell!==false||a.args[1]!=='inventory'||a.args[2]!=='--json')process.exit(2);if(mode==='low'){inv.hardware.nvidia.gpus[0].freeMiB=100;}r={exitCode:0,timedOut:false,truncated:false,stdout:JSON.stringify(inv)};}else if(name==='start_agent_run'){if(mode==='lost')process.exit(3);if(mode==='tampered')writeFileSync(join(leaseDir,readdirSync(leaseDir)[0]),'replaced lease');r={runId:'remote-test',agent:'codex',status:'completed',events:[{v:1,run_id:'remote-test',seq:1,ts:'2026-12-07T10:00:00Z',agent:'codex',event:'text',payload:{text:'Remote answer'}}],nextCursor:1,totalEvents:1,exitCode:0};}else process.exit(3);console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:JSON.stringify(r)}]}}));}");
+  writeFileSync(script,"import {createInterface} from 'node:readline';import {appendFileSync,readFileSync,readdirSync,writeFileSync} from 'node:fs';import {join} from 'node:path';const log="+JSON.stringify(log)+",mode=readFileSync("+JSON.stringify(mode)+",'utf8'),leaseDir="+JSON.stringify(leaseDir)+",inv="+JSON.stringify(inventory)+";for await(const line of createInterface({input:process.stdin})){const m=JSON.parse(line);if(m.method==='initialize'){console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{protocolVersion:'2024-11-05'}}));continue;}if(m.method!=='tools/call')continue;const {name,arguments:a}=m.params;appendFileSync(log,name+'\\n');if(readdirSync(leaseDir).length!==1)process.exit(4);let r;if(name==='list_devices')r={devices:[{deviceId:'dev-test',online:true}]};else if(name==='execute_command'){if(a.shell!==false||a.args[1]!=='inventory'||a.args[2]!=='--json')process.exit(2);inv.sampledAt=new Date().toISOString();if(mode==='stale'){inv.sampledAt='2000-01-01T00:00:00Z';}if(mode==='low'){inv.hardware.nvidia.gpus[0].freeMiB=100;}r={exitCode:0,timedOut:false,truncated:false,stdout:JSON.stringify(inv)};}else if(name==='start_agent_run'){if(mode==='lost')process.exit(3);if(mode==='tampered')writeFileSync(join(leaseDir,readdirSync(leaseDir)[0]),'replaced lease');r={runId:'remote-test',agent:'codex',status:'completed',events:[{v:1,run_id:'remote-test',seq:1,ts:'2026-12-07T10:00:00Z',agent:'codex',event:'text',payload:{text:'Remote answer'}}],nextCursor:1,totalEvents:1,exitCode:0};}else process.exit(3);console.log(JSON.stringify({jsonrpc:'2.0',id:m.id,result:{content:[{type:'text',text:JSON.stringify(r)}]}}));}");
   const a={id:'remote',kind:'lv24-rdc',transport:'rdc',executable:process.execPath,args:[script],deviceId:'dev-test',remoteAgent:'codex',remoteCwd:'C:\\isolated',model:'test-model'};
   roleConfig(config,[a],[{agentId:'remote',phases:['expert']}],{clusterResources:{inventory:{gateway:{executable:a.executable,args:a.args},targets:[{deviceId:a.deviceId,nodePath:'C:\\node.exe',cliPath:'C:\\consilium\\main.js'}]},leaseDir,devices:[{deviceId:a.deviceId,gpuIndex:0,budget:{vramMiB:14000,ramMiB:30000},reserve:{vramMiB:1000,ramMiB:2000}}],profiles:[{agentId:'remote',vramMiB:8000,ramMiB:10000}]}});
   config.experts=[{name:'build',model:'external/remote',timeout:15000},{name:'plan',model:LM}];
   const fs=await import('node:fs');
-  for(const scenario of ['low','ok','tampered','lost']){
+  for(const scenario of ['stale','low','ok','tampered','lost']){
     writeFileSync(mode,scenario);writeFileSync(log,'');
     const r=await new Consilium(config).run('synthetic task');
     const attempt=r.metadata.modelAttempts.find(x=>x.runtime==='external-agent');
     const calls=readFileSync(log,'utf8').trim().split('\n');
-    if(scenario==='low'){assert.equal(attempt.errorCode,'RESOURCE_LIMIT');assert.equal(attempt.resourceAdmission.decision,'insufficient-live-memory');assert.deepEqual(calls,['list_devices','execute_command']);assert.equal(fs.readdirSync(leaseDir).length,0);}
+    if(scenario==='stale'){assert.equal(attempt.errorCode,'RESOURCE_LIMIT');assert.equal(attempt.resourceAdmission.decision,'telemetry-unavailable');assert.deepEqual(calls,['list_devices','execute_command']);assert.equal(fs.readdirSync(leaseDir).length,0);}
+    else if(scenario==='low'){assert.equal(attempt.errorCode,'RESOURCE_LIMIT');assert.equal(attempt.resourceAdmission.decision,'insufficient-live-memory');assert.deepEqual(calls,['list_devices','execute_command']);assert.equal(fs.readdirSync(leaseDir).length,0);}
     else if(scenario==='ok'){assert.equal(attempt.success,true,JSON.stringify(attempt));assert.equal(attempt.resourceAdmission.decision,'admitted');assert.equal(attempt.externalReceipt.leaseStatus,'released');assert.deepEqual(calls,['list_devices','execute_command','start_agent_run']);assert.equal(fs.readdirSync(leaseDir).length,0);}
     else if(scenario==='tampered'){
       assert.equal(attempt.success,false);assert.equal(attempt.externalReceipt.status,'failed');
@@ -525,6 +530,17 @@ test('RDC external role admits only live memory and retains device lease on ambi
     }
     else{assert.equal(attempt.success,false);assert.equal(attempt.externalReceipt.leaseStatus,'retained');assert.equal(fs.readdirSync(leaseDir).length,1);}
   }
+  // Use a fresh fixture directory only. Never remove a real retained lease.
+  const retained=join(leaseDir,fs.readdirSync(leaseDir)[0]);fs.unlinkSync(retained);
+  writeFileSync(mode,'tampered');writeFileSync(log,'');
+  config.experts=[{name:'build',model:'external/remote',timeout:15000},{name:'plan',model:'external/remote',timeout:15000}];
+  const blocked=await new Consilium(config).run('synthetic queued task');
+  const attempts=blocked.metadata.modelAttempts.filter(x=>x.runtime==='external-agent');
+  assert.equal(attempts.length,2);
+  assert.equal(attempts.filter(x=>x.externalReceipt?.leaseStatus==='release-unconfirmed').length,1);
+  assert.equal(attempts.filter(x=>x.dispatchSkipped&&x.errorCode==='EXTERNAL_FAILED').length,1);
+  assert.equal(readFileSync(log,'utf8').trim().split('\n').filter(x=>x==='start_agent_run').length,1);
+  assert.equal(fs.readdirSync(leaseDir).length,1);
   const policy=config.externalRolePolicy;
   assert.throws(()=>assertTextRuntimeConfig({...config,externalRolePolicy:{...policy,perDeviceConcurrency:2}}),/device-wide lease slot/);
   assert.throws(()=>assertTextRuntimeConfig({...config,externalRolePolicy:{...policy,clusterResources:{...policy.clusterResources,profiles:[]}}}),/clusterResourcePolicy/);
