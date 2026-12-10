@@ -59,3 +59,13 @@ For new cases, the gate requires exact trimmed answer in the correlated council 
 For W34, macOS run 48610263789 failed with ECONNRESET while observing a terminating listener after killing a synthetic coordinator (1117 pass, 1 fail, 8 skips). The fixture now treats reset/timeout as inconclusive, retries at most five times, and only returns false on ECONNREFUSED. Repeated uncertainty fails the test rather than counting as closure. Existing production confirmLoopbackClosed behavior is unchanged; the test changes do not establish physical macOS inference or arbitrary process-tree attestation.
 
 Frozen diagnostic suite SHA-256: ee335c161fb42a1eb148e53ead55ebba49afab399abe5de7b6948d5afb080dc4. WSL targeted W31/W34: 41/41 passed. This records local synthetic diagnostics, not model performance.
+
+## W39 multi-generation endurance evidence verification
+
+The operator-started two-hour campaign uses the pinned df9cbc1 candidate and the existing 12-job live service drill. Two pre-admission failures in the reduced Windows environment are retained. NVIDIA telemetry requires Windows ProgramFiles variables; the corrected external runner adds those system variables and measures resources in its own reduced environment. It does not change reserve thresholds or retry accepted work.
+
+The read-only verifier checks the externally retained plan SHA-256, the manifest digest, exact service-receipt and stdout hashes, contiguous generation numbers, unique request/run IDs, status and authentication/duplicate refusal, the corresponding council intent/terminal/event journal (one server and twelve worker starts per generation), cleanup, duration and recomputed nearest-rank latency. It never acquires or clears a lease or invokes a model. Use an absolute directory and the retained plan digest:
+
+    node scripts/verify-w39-endurance.mjs <absolute-campaign-directory> <pinned-plan-sha256> --allow-incomplete
+
+Omit the last flag to require a complete successful terminal campaign. Prefix inspection deliberately ignores the active generation's mutable log and only credits committed generation receipts; a failed or unfinished campaign cannot be reported as completed. A concurrently published receipt can make a snapshot fail verification, which is not permission to restart work. The first-party evidence correlates recorded data; it is not independent execution attestation, continuous model residency, model accuracy or general production capacity. The source and dist of the executing pinned master remain untouched during the soak. Six synthetic verifier tests pass; the live prefix has been verified separately. Keep external evidence paths local or review privacy before sharing.
