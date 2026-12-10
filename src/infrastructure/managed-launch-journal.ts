@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** Durable append-only launch evidence; never authority for killing or reclaiming a lease. */
 import {openSync,closeSync,writeFileSync,fsyncSync,fstatSync,realpathSync,constants} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
@@ -39,7 +40,7 @@ export function inspectLaunchRecovery(v:unknown,options:{dryRun?:boolean}={}){
  try{
   const path=join(realpathSync(p.leaseDir),'managed-launch-'+p.runId+'.jsonl');
   const raw=readBoundedRegularFile(path,8192).text;if(!raw.endsWith('\n'))throw Error('Incomplete journal');
-  const rows=raw.trimEnd().split('\n').map(s=>JSON.parse(s));
+  const rows=raw.trimEnd().split('\n').map(s=>parseStrictJson(s));
   const [a,...rest]=rows;
   if(rows.length<1||rows.length>3||!isRecord(a)||a.kind!=='intent'||a.schemaVersion!==1||a.runId!==p.runId||!uuid(a.leaseId)||!id(a.deviceId)||!id(a.profileId)||!integer(a.port,1024,65535)||!integer(a.coordinatorPid,1,2147483647)||typeof a.configurationHash!=='string'||!/^[a-f0-9]{64}$/.test(a.configurationHash))throw Error('Invalid intent');
   if(a.ownershipMode!==undefined&&(typeof a.ownershipMode!=='string'||!['windows-job','posix-watchdog','direct-child'].includes(a.ownershipMode)))throw Error('Invalid ownership mode');

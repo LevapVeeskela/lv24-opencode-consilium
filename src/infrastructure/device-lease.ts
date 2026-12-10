@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** Conservative device-wide leases across cooperating coordinator processes.
  * No expiration: after an ambiguous dispatch an operator must verify the device
  * is idle before removing its lease. This is not a distributed lock service. */
@@ -43,7 +44,7 @@ export function inspectDeviceLease(dir:string,deviceId:string){
  const filename=join(realpathSync(dir),'device-'+createHash('sha256').update(deviceId).digest('hex')+'.lease');
  try{lstatSync(filename);}catch(e){return {status:(e as NodeJS.ErrnoException).code==='ENOENT'?'missing' as const:'invalid' as const};}
  try{
-  const v:unknown=JSON.parse(readBoundedRegularFile(filename,4096).text);
+  const v:unknown=parseStrictJson(readBoundedRegularFile(filename,4096).text);
   if(!isRecord(v)||Object.keys(v).length!==4||v.schemaVersion!==1||v.deviceId!==deviceId||typeof v.leaseId!=='string'||!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v.leaseId)||typeof v.createdAt!=='string'||!Number.isFinite(Date.parse(v.createdAt)))throw Error('Invalid lease identity');
   return {status:'present' as const,leaseId:v.leaseId,createdAt:v.createdAt};
  }catch{return {status:'invalid' as const};}

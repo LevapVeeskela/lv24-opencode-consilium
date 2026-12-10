@@ -8,7 +8,17 @@ export function createProviderStream(route:ProviderRoute,start=performance.now()
   const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
   const identity=(v:unknown)=>{if(v===undefined)return;if(v!==expected)throw new Error('Stream model mismatch');reported=v as string;};
   const add=(v:unknown)=>{if(v===undefined||v===null||v==='')return;if(typeof v!=='string'||finish!==undefined)throw new Error('Invalid text delta');if(ttftMs===null)ttftMs=Math.round(performance.now()-start);text+=v;if(text.length>16000||Buffer.byteLength(text)>30000)throw new Error('Stream output limit');};
-  const merge=(v:unknown)=>{if(isRecord(v))usage={...usage,...v};};
+  const tokenFields=new Set(['input_tokens','output_tokens','cache_creation_input_tokens','cache_read_input_tokens','prompt_tokens','completion_tokens','promptTokenCount','candidatesTokenCount','thoughtsTokenCount']);
+  const merge=(v:unknown)=>{
+    if(v===undefined||v===null)return;
+    if(!isRecord(v))throw Error('Invalid stream usage');
+    for(const [k,n] of Object.entries(v)){
+      if(!tokenFields.has(k)&&k!=='cost')continue;
+      if(typeof n!=='number'||!Number.isFinite(n)||n<0||k!=='cost'&&!Number.isSafeInteger(n))throw Error('Invalid cumulative usage');
+      const previous=usage[k];if(typeof previous==='number'&&n<previous)throw Error('Regressive cumulative usage');
+    }
+    usage={...usage,...v};
+  };
   const end=(v:unknown,wanted:string)=>{if(v===undefined||v===null)return;if(v!==wanted||finish!==undefined)throw new Error('Incomplete stream');finish=wanted;};
   const event=(raw:string)=>{
     if(++frames>16384||terminal)throw new Error('Invalid terminal stream');
@@ -40,6 +50,7 @@ export function createProviderStream(route:ProviderRoute,start=performance.now()
       if(v.promptFeedback!==undefined&&isRecord(v.promptFeedback)&&v.promptFeedback.blockReason)throw new Error('Blocked stream');
       if(!Array.isArray(v.candidates)||v.candidates.length>1)throw new Error('Invalid candidates');
       if(!v.candidates.length)return;
+      if(finish!==undefined)throw Error('Candidate after finish');
       const c=v.candidates[0];if(!isRecord(c)||c.index!==undefined&&c.index!==0)throw new Error('Invalid candidate');
       if(c.content!==undefined){
         if(!isRecord(c.content)||!Array.isArray(c.content.parts))throw new Error('Invalid parts');
@@ -50,6 +61,7 @@ export function createProviderStream(route:ProviderRoute,start=performance.now()
       identity(v.model);merge(v.usage);
       if(!Array.isArray(v.choices)||v.choices.length>1)throw new Error('Invalid stream choices');
       if(!v.choices.length)return;
+      if(finish!==undefined)throw Error('Choice after finish');
       const c=v.choices[0];
       if(!isRecord(c)||c.index!==0||!isRecord(c.delta)||c.delta.tool_calls!==undefined&&c.delta.tool_calls!==null||c.delta.function_call!==undefined&&c.delta.function_call!==null||c.delta.role!==undefined&&c.delta.role!=='assistant'||c.delta.refusal)throw new Error('Non-text chat delta');
       add(c.delta.content);end(c.finish_reason,'stop');

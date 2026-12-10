@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../../shared/strict-json.js';
 /** Operator-owned managed topology for MCP and native plugin; tool callers only supply text. */
 import {readBoundedRegularFile} from '../../infrastructure/bounded-regular-file.js';
 import {isAbsolute} from 'node:path';
@@ -13,7 +14,7 @@ function loadManagedTopology(){
  let manifest:unknown;
  try{
   if(!file||!isAbsolute(file))throw Error('Invalid file');
-  manifest=JSON.parse(readBoundedRegularFile(file,128*1024).text);
+  manifest=parseStrictJson(readBoundedRegularFile(file,128*1024).text);
   if(!isRecord(manifest)||Object.keys(manifest).length!==1||!isRecord(manifest.managedDeliberation))throw Error('Invalid manifest');
   const plan=parseManagedDeliberation(manifest.managedDeliberation);
   return {raw:manifest.managedDeliberation,plan};

@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** Persistent prepaid admission ledger shared by cooperating processes.
  * Full reservations are never refunded. Uncertain requests count in full.
  * An operator-owned directory and stable budget ID are required. */
@@ -23,7 +24,7 @@ function initialized(path:string,p:ApiBudget):Witness|undefined{
   let present=false;
   try{lstatSync(path);present=true;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
   if(!present)return undefined;
-  const v:unknown=JSON.parse(readBoundedRegularFile(path,1024).text);
+  const v:unknown=parseStrictJson(readBoundedRegularFile(path,1024).text);
   if(!isRecord(v)||v.policyHash!==key(p))throw Error('Budget policy or ledger mismatch');
   if(v.schemaVersion===1&&Object.keys(v).length===2)return {schemaVersion:1,policyHash:v.policyHash as string};
   if(v.schemaVersion!==2||Object.keys(v).length!==4||typeof v.count!=='number'||!Number.isSafeInteger(v.count)||v.count<1||v.count>10000||typeof v.prefixHash!=='string'||!/^[a-f0-9]{64}$/.test(v.prefixHash))throw Error('Budget policy or ledger mismatch');
@@ -63,11 +64,11 @@ function load(fd:number,p:ApiBudget){
   if(!offset)return {empty:true,rows:[] as Row[]};
   const text=new TextDecoder('utf-8',{fatal:true}).decode(buf.subarray(0,offset));
   if(!text.endsWith('\n'))throw new Error('Incomplete ledger write');
-  const lines=text.slice(0,-1).split('\n'),header=JSON.parse(lines.shift()!);
+  const lines=text.slice(0,-1).split('\n'),header=parseStrictJson(lines.shift()!);
   if(!isRecord(header)||header.schemaVersion!==1||header.policyHash!==key(p)||Object.keys(header).length!==2||lines.length>10000)throw new Error('Budget policy or ledger mismatch');
   const seen=new Set<string>(),rows:Row[]=[];
   for(const line of lines){
-    const row:unknown=JSON.parse(line);
+    const row:unknown=parseStrictJson(line);
     if(!isRecord(row)||Object.keys(row).length!==5||!uuid(row.requestId)||seen.has(row.requestId)||typeof row.provider!=='string'||typeof row.model!=='string'||!Number.isSafeInteger(row.tokens)||typeof row.tokens!=='number'||row.tokens<1||!Number.isSafeInteger(row.microusd)||typeof row.microusd!=='number'||row.microusd<0)throw new Error('Invalid ledger row');
     const card=p.cards.find(c=>c.provider===row.provider&&c.model===row.model);
     if(!card||row.tokens<=card.inputTokenCeiling||row.tokens>card.inputTokenCeiling+8192||row.microusd!==reservedApiMicrousd(card,card.inputTokenCeiling,row.tokens-card.inputTokenCeiling))throw new Error('Ledger reservation mismatch');

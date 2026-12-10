@@ -73,3 +73,13 @@ test('contradictory completed result without execution proof is not returned as 
  assert.equal(r.status,'operation-unconfirmed');assert.equal(r.answer,undefined);
  assert.equal((await executeManagedOperation(scope,async()=>{calls++;return {status:'completed',execution:true}})).status,'operation-unconfirmed');assert.equal(calls,1);
 });
+
+test('duplicate decoded keys cannot turn an uncertain terminal into a replay',async t=>{
+ const scope=fixture(t);let calls=0;
+ const run=async()=>{calls++;return {status:'partial',execution:true};};
+ await executeManagedOperation(scope,run);
+ const file=join(scope.leaseDir,readdirSync(scope.leaseDir).find(f=>f.endsWith('.terminal.json')));
+ const raw=readFileSync(file,'utf8').replace('"previousStatus":"partial"','"previousStatus":"partial","previousStatus":"completed"');
+ writeFileSync(file,raw);
+ assert.equal((await executeManagedOperation(scope,run)).status,'operation-unconfirmed');assert.equal(calls,1);
+});

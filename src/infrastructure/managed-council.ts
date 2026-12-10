@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** Bounded multi-server council: approved launches only, one cooperating device lease. */
 import {lstatSync,realpathSync,mkdtempSync,writeFileSync,rmSync,openSync,readSync,closeSync,fsyncSync,opendirSync,fstatSync,constants} from 'node:fs';
 import {basename,dirname,join,isAbsolute} from 'node:path';
@@ -171,7 +172,7 @@ export function inspectManagedCouncilHistory(value:unknown){
  const root=realpathSync(input.leaseDir);
  if(!lstatSync(input.leaseDir).isDirectory())throw new Error('Invalid history directory');
  const d=opendirSync(root),rows:Record<string,unknown>[]=[];let visited=0,invalid=0,truncated=false;
- const read=(path:string,max:number)=>JSON.parse(readBoundedRegularFile(path,max).text);
+ const read=(path:string,max:number)=>parseStrictJson(readBoundedRegularFile(path,max).text);
  const hex=(x:unknown)=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
  try{for(;;){
   if(visited>=5000||rows.length>=input.limit){truncated=true;break;}
@@ -189,7 +190,7 @@ export function inspectManagedCouncilHistory(value:unknown){
     terminal={status:r.status,scoring:r.scoring==='chair-exact-match-v1'?'chair-exact-match-v1':r.scoring==='not-scored'?'not-scored':'legacy-unverified',...(report&&int(report.completed,0,8)?{completed:report.completed,...(r.scoring==='chair-exact-match-v1'&&int(report.correct,0,report.completed)?{correct:report.correct}:{})}:{})};
    }catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
    let processHints:Record<string,unknown>[]=[];
-   try{const eventPath=path+'.events';const lines=readBoundedRegularFile(eventPath,8192).text.trim().split('\n');if(lines.length>20)throw Error('Too many process hints');processHints=lines.map(line=>{const x:unknown=JSON.parse(line);if(!isRecord(x)||(x.kind!=='server-start'&&x.kind!=='worker-start')||(x.pid!==null&&!int(x.pid,1,2147483647))||typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at))||(x.kind==='server-start'&&!(j.profiles as unknown[]).includes(x.profileId)))throw Error('Invalid process hint');return {kind:x.kind,pid:x.pid,at:x.at,...(x.kind==='server-start'?{profileId:x.profileId}:{})};});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
+   try{const eventPath=path+'.events';const lines=readBoundedRegularFile(eventPath,8192).text.trim().split('\n');if(lines.length>20)throw Error('Too many process hints');processHints=lines.map(line=>{const x:unknown=parseStrictJson(line);if(!isRecord(x)||(x.kind!=='server-start'&&x.kind!=='worker-start')||(x.pid!==null&&!int(x.pid,1,2147483647))||typeof x.at!=='string'||!Number.isFinite(Date.parse(x.at))||(x.kind==='server-start'&&!(j.profiles as unknown[]).includes(x.profileId)))throw Error('Invalid process hint');return {kind:x.kind,pid:x.pid,at:x.at,...(x.kind==='server-start'?{profileId:x.profileId}:{})};});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')invalid++;}
    rows.push({runId:j.runId,caseHash:j.caseHash,configurationHash:j.configurationHash,profiles:j.profiles,deviceId:j.deviceId,leaseId:typeof j.leaseId==='string'&&/^[a-f0-9-]{36}$/.test(j.leaseId)?j.leaseId:null,ports:j.ports,...(j.servicePort===undefined?{}:{servicePort:j.servicePort}),coordinatorPid:j.coordinatorPid,createdAt:j.createdAt,processHints,recovery:terminal?'terminal-evidence':'manual-verification-required',...(terminal?{terminal}:{})});
   }catch{invalid++;}
  }}finally{d.closeSync();}

@@ -11,6 +11,12 @@ import {redactSecrets,stripControlSequences} from '../shared/redact.js';
 export interface ProviderRequest {provider:ProviderId;path:string;port?:number;body?:unknown;streamRoute?:ProviderRoute}
 export type ProviderResponse={status:number;value:unknown;wallMs:number;retryAfterSeconds?:number;quota?:ProviderQuota;ttftMs?:number|null};
 export type ProviderTransport=(spec:ProviderRequest,timeoutMs:number,signal?:AbortSignal)=>Promise<ProviderResponse>;
+// Preserve a received HTTP status even when a bounded body cannot be decoded.
+// Do not carry raw bodies, headers, credentials, or provider error messages.
+class ProviderTransportError extends Error{
+  constructor(message:string,readonly httpStatus:number){super(message);}
+}
+
 export function providerRequest(spec:ProviderRequest,timeoutMs:number,signal?:AbortSignal,ownedLocalKey?:string):Promise<ProviderResponse>{
   if(!providerId(spec.provider))return Promise.reject(new Error('invalid-provider'));
   const p=PROVIDERS[spec.provider],local=p.host==='127.0.0.1';
@@ -33,15 +39,16 @@ export function providerRequest(spec:ProviderRequest,timeoutMs:number,signal?:Ab
     if(data!==undefined){headers['content-type']='application/json';headers['content-length']=String(Buffer.byteLength(data));}
     if(key){if(p.protocol==='anthropic')headers['x-api-key']=key;else if(p.protocol==='gemini')headers['x-goog-api-key']=key;else headers.authorization='Bearer '+key;}
     if(p.protocol==='anthropic')headers['anthropic-version']='2023-06-01';
-    let done=false,bytes=0;const chunks:Buffer[]=[];
-    const finish=(error?:Error,value?:ProviderResponse)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);if(error){req.destroy();reject(error);}else resolve(value!);};
+    let done=false,bytes=0,observedStatus:number|undefined;const chunks:Buffer[]=[];
+    const finish=(error?:Error,value?:ProviderResponse)=>{if(done)return;done=true;clearTimeout(timer);signal?.removeEventListener('abort',cancel);if(error){req.destroy();reject(observedStatus===undefined?error:new ProviderTransportError(error.message,observedStatus));}else resolve(value!);};
     const cancel=()=>finish(new Error('cancelled'));
     const req=(local?httpRequest:httpsRequest)({hostname:p.host,port:local?spec.port:443,path:spec.path,method:data===undefined?'GET':'POST',headers,agent:false},res=>{
       const status=res.statusCode??0,raw=res.headers['retry-after'],retry=typeof raw==='string'&&/^\d{1,6}$/.test(raw)?Number(raw):undefined;
+      observedStatus=status;
       const quota=readProviderQuota(res.headers);
       const base={status,wallMs:Math.round(performance.now()-start),...(quota?{quota}:{}),...(retry===undefined?{}:{retryAfterSeconds:retry})};
       if(status!==200){res.destroy();finish(undefined,{...base,value:null});return;}
-      if(streamRoute&&!String(res.headers['content-type']??'').toLowerCase().startsWith('text/event-stream')){finish(new Error('invalid-stream-content-type'));return;}
+      if(streamRoute&&String(res.headers['content-type']??'').split(';',1)[0].trim().toLowerCase()!=='text/event-stream'){finish(new Error('invalid-stream-content-type'));return;}
       const stream=streamRoute?createProviderStream(streamRoute,start):undefined;
       res.on('data',(b:Buffer)=>{try{bytes+=b.length;if(bytes>2*1024*1024)throw new Error('response-limit');if(stream)stream.push(b);else chunks.push(b);}catch{finish(new Error('invalid-response'));}});
       res.on('aborted',()=>finish(new Error('interrupted')));res.on('error',()=>finish(new Error('response-error')));
@@ -155,6 +162,6 @@ export async function invokeProviderPacket(route:ProviderRoute,packet:ExternalPa
     }catch{return {status:'invalid-result' as const,cleanup:'unconfirmed' as const,providerUsage,quota:r.quota,httpStatus:r.status};}
   }catch(e){
     const reason=e instanceof Error?e.message:'';
-    return {status:signal.aborted?'cancelled' as const:reason==='timeout'||performance.now()-started>=timeoutMs?'timeout' as const:'failed' as const,cleanup:reason==='credential-missing'||reason==='credential-invalid'?'not-started' as const:'unconfirmed' as const};
+    return {status:signal.aborted?'cancelled' as const:reason==='timeout'||performance.now()-started>=timeoutMs?'timeout' as const:'failed' as const,cleanup:reason==='credential-missing'||reason==='credential-invalid'?'not-started' as const:'unconfirmed' as const,...(e instanceof ProviderTransportError?{httpStatus:e.httpStatus}:{})};
   }
 }

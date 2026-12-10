@@ -182,3 +182,33 @@ test('checkpoint migration and interrupted admission retain every valid reservat
   assert.equal(JSON.parse(readFileSync(marker,'utf8')).count,2);
   assert.equal(reserveApiRequest(p,route,randomUUID(),100).reason,'budget-or-quota-exhausted');
 });
+
+test('accounting write collision fails closed and blocks subsequent budget admission',async t=>{
+ const p=budget(temp(t)),r=registry(p);let calls=0;
+ const transport=async()=>{calls++;const ledger=readFileSync(join(p.ledgerDir,'api-budget-test.jsonl'),'utf8').trim().split('\n');const id=JSON.parse(ledger.at(-1)).requestId;
+ writeFileSync(join(p.ledgerDir,'api-budget-test-'+id+'.result.json'),'pre-existing receipt');
+ return {status:200,value:answer(),wallMs:1};};
+ const denied=await dispatchExternalAgent(r,{agentId:'cloud',task:'synthetic',timeoutMs:1000},{provider:transport});
+ assert.equal(denied.status,'failed');assert.equal(denied.providerUsage.accountingRecorded,false);assert.equal(readApiBudget(p).blocked,true);
+ const next=await dispatchExternalAgent(r,{agentId:'cloud',task:'synthetic',timeoutMs:1000},{provider:transport});assert.equal(next.apiAdmission.reason,'budget-blocked');assert.equal(calls,1);
+});
+test('cumulative SSE accounting cannot be overwritten by a lower usage counter',()=>{
+ for(const [r,events] of [
+  [{...route,stream:true},[{model:route.model,choices:[{index:0,delta:{content:'x'},finish_reason:'stop'}],usage:{prompt_tokens:7,completion_tokens:33}},{choices:[],usage:{completion_tokens:1}}]],
+  [{provider:'gemini',model:'test',maxOutputTokens:32,stream:true},[{modelVersion:'test',candidates:[{index:0,content:{parts:[{text:'x'}]},finishReason:'STOP'}],usageMetadata:{candidatesTokenCount:33}},{candidates:[],usageMetadata:{candidatesTokenCount:1}}]],
+  [{provider:'anthropic',model:'test',maxOutputTokens:32,stream:true},[{type:'message_start',message:{role:'assistant',model:'test',content:[],usage:{input_tokens:7,output_tokens:33}}},{type:'message_delta',delta:{stop_reason:'end_turn'},usage:{output_tokens:1}}]]
+ ]){const stream=createProviderStream(r);assert.throws(()=>stream.push(Buffer.from(events.map(sse).join(''))),/Regressive cumulative usage/);}
+});
+
+test('HTTP 200 with a corrupt or truncated stream blocks a budget rather than hiding unknown accounting',async t=>{
+ const server=createServer((req,res)=>{req.resume();res.writeHead(200,{'content-type':'text/event-stream'});res.end('data: {"choices":[]}\n\n');});
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>{server.closeAllConnections();server.close();});
+ const api={provider:'local-compatible',model:'test',maxOutputTokens:32,port:server.address().port,stream:true};
+ const p={...budget(temp(t)),cards:[{...card,provider:api.provider,model:api.model}],providerRequests:[{provider:api.provider,maxRequests:2}]};
+ const r={schemaVersion:1,allowExport:true,agents:[{id:'local',kind:'custom',transport:'api',api}],apiBudget:p};
+ const options={agentId:'local',task:'synthetic',timeoutMs:2000};
+ const denied=await dispatchExternalAgent(r,options);
+ assert.equal(denied.status,'failed');assert.equal(denied.httpStatus,200);assert.equal(denied.cleanup,'unconfirmed');assert.equal(readApiBudget(p).blocked,true);
+ const next=await dispatchExternalAgent(r,options,{provider:async()=>{throw Error('must not dispatch');}});
+ assert.equal(next.apiAdmission.reason,'budget-blocked');
+});

@@ -3,7 +3,7 @@
  * @module lv24-opencode-consilium
  */
 
-import { realpathSync } from 'node:fs';
+import { realpathSync, lstatSync } from 'node:fs';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 
 /** Ошибка выхода пути за пределы разрешённого каталога */
@@ -26,7 +26,11 @@ function realpathIfExists(target: string): string | undefined {
     return realpathSync.native(target);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
+    if (code === 'ENOENT') {
+      // A dangling link is an existing filesystem object, not a future path.
+      try{lstatSync(target);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return undefined;throw e;}
+      throw new Error('Unresolved existing path');
+    }
     throw error;
   }
 }

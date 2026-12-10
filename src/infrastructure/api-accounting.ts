@@ -1,5 +1,8 @@
+import {readBoundedRegularFile} from './bounded-regular-file.js';
+import {parseStrictJson} from '../shared/strict-json.js';
+import {isRecord} from '../shared/record.js';
 /** Persist only structured accounting evidence, separately from immutable reservations. */
-import {openSync,closeSync,writeSync,fsyncSync,lstatSync,readFileSync,realpathSync} from 'node:fs';
+import {openSync,closeSync,writeSync,fsyncSync,lstatSync,realpathSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseApiBudget} from '../domain/models/api-budget.js';
 import type {ProviderUsageReceipt} from '../domain/models/provider-telemetry.js';
@@ -22,10 +25,9 @@ export function readApiAccounting(dir:string,budgetId:string,requestIds:readonly
   for(const id of requestIds){
     if(!validId(id))continue;
     try{
-      const path=join(dir,'api-budget-'+budgetId+'-'+id+'.result.json'),stat=lstatSync(path);
-      if(!stat.isFile()||stat.size>4096)continue;
-      const r=JSON.parse(readFileSync(path,'utf8'));
-      if(r.schemaVersion!==1||r.requestId!==id||Object.keys(r).length!==5||(r.inputTokens!==null&&!int(r.inputTokens))||(r.outputTokens!==null&&!int(r.outputTokens))||(r.reportedProviderUsd!==null&&(typeof r.reportedProviderUsd!=='number'||!Number.isFinite(r.reportedProviderUsd)||r.reportedProviderUsd<0||r.reportedProviderUsd>1e6)))continue;
+      const path=join(dir,'api-budget-'+budgetId+'-'+id+'.result.json');
+      const r=parseStrictJson(readBoundedRegularFile(path,4096).text);
+      if(!isRecord(r)||r.schemaVersion!==1||r.requestId!==id||Object.keys(r).length!==5||(r.inputTokens!==null&&!int(r.inputTokens))||(r.outputTokens!==null&&!int(r.outputTokens))||(r.reportedProviderUsd!==null&&(typeof r.reportedProviderUsd!=='number'||!Number.isFinite(r.reportedProviderUsd)||r.reportedProviderUsd<0||r.reportedProviderUsd>1e6)))continue;
       observed++;
       if(r.inputTokens!==null&&r.outputTokens!==null){knownUsage++;inputTokens+=r.inputTokens;outputTokens+=r.outputTokens;}
       if(r.reportedProviderUsd!==null){knownCost++;usd+=r.reportedProviderUsd;}

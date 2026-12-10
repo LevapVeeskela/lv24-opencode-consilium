@@ -102,3 +102,29 @@ test('lease snapshot rejects malformed UUID rather than publishing an ownership 
  writeFileSync(file,JSON.stringify(record)+'\n');
  assert.equal(inspectDeviceLease(dir,'device').status,'invalid');assert.equal(lease.release(),false);
 });
+
+test('duplicate keys in persisted lease and journal evidence are rejected',t=>{
+ const dir=temp(t),lease=tryDeviceLease(dir,'device'),file=join(dir,readdirSync(dir)[0]);
+ writeFileSync(file,readFileSync(file,'utf8').replace('"deviceId":"device"','"deviceId":"other","deviceId":"device"'));
+ assert.equal(inspectDeviceLease(dir,'device').status,'invalid');assert.equal(lease.release(),false);
+ const j=createLaunchJournal(dir,{deviceId:'device',leaseId:lease.leaseId,profileId:'profile',port:18083,configurationHash:'a'.repeat(64)});
+ j.started(1);j.terminal(true,'released');
+ const path=join(dir,'managed-launch-'+j.runId+'.jsonl');
+ writeFileSync(path,readFileSync(path,'utf8').replace('"exited":true','"exited":false,"exited":true'));
+ assert.equal(inspectLaunchRecovery({leaseDir:dir,runId:j.runId}).status,'unavailable');
+});
+test('atomic writes use owned temporary files and never clobber predictable pre-existing files',async t=>{
+ const dir=temp(t),file=join(dir,'report.json'),{writeFileAtomic}=await import('../dist/shared/fs.js');
+ const now=Date.now,stamp=123456;const old=join(dir,'.report.json.'+process.pid+'.'+stamp+'.tmp');
+ writeFileSync(old,'untouched');Date.now=()=>stamp;
+ try{writeFileAtomic(file,'first');writeFileAtomic(file,'second');}finally{Date.now=now;}
+ assert.equal(readFileSync(file,'utf8'),'second');assert.equal(readFileSync(old,'utf8'),'untouched');
+ assert.deepEqual(readdirSync(dir).sort(),[old.split(/[\\/]/).at(-1),'report.json'].sort());
+});
+test('path canonicalization does not treat an unresolved existing symlink as a new directory',async t=>{
+ const dir=temp(t),link=join(dir,'dangling');
+ try{symlinkSync(join(dir,'not-created'),link,process.platform==='win32'?'junction':'dir');}catch(e){if(['EPERM','EACCES','UNKNOWN','ENOENT'].includes(e.code)){t.skip('dangling link unsupported');return;}throw e;}
+ const {isInside,resolveInside}=await import('../dist/shared/paths.js');
+ assert.equal(isInside(dir,join(link,'file')),false);
+ assert.throws(()=>resolveInside(dir,join(link,'file')));
+});

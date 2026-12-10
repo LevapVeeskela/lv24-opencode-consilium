@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../../shared/strict-json.js';
 /**
  * @fileoverview Хранение артефактов запусков консилиума
  * @module lv24-opencode-consilium
@@ -244,7 +245,7 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
  */
 export function annotateArtifactMetadata(dir: string, patch: Record<string, unknown>): void {
   const file = path.join(path.resolve(dir), 'run.json');
-  const data: unknown = JSON.parse(readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text);
+  const data: unknown = parseStrictJson(readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text);
   if (!isRecord(data)) {
     throw new Error(`Некорректный артефакт ${file}: корень должен быть объектом`);
   }
@@ -271,7 +272,7 @@ function tryReadRef(
       return null;
     }
     const raw = readBoundedRegularFile(runFile, MAX_ARTIFACT_BYTES).text;
-    const data: unknown = JSON.parse(raw);
+    const data: unknown = parseStrictJson(raw);
     if (!isRecord(data)) {
       return null;
     }
@@ -355,7 +356,7 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
     }
     let data: unknown;
     try {
-      data = JSON.parse(raw);
+      data = parseStrictJson(raw);
     } catch {
       throw new Error(`Некорректный JSON артефакта: ${file}`);
     }
@@ -406,7 +407,7 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
   }
   let data: unknown;
   try {
-    data = JSON.parse(raw);
+    data = parseStrictJson(raw);
   } catch {
     throw new Error(`Некорректный JSON артефакта: ${file}`);
   }

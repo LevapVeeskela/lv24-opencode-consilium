@@ -1,3 +1,4 @@
+import {parseStrictJson} from '../shared/strict-json.js';
 /** At-most-one cooperating dispatch per operation identity. Operator-private
  * directory; no answers or task text are persisted. No reclaim/replay of an
  * incomplete operation, including after process death. Not exactly-once. */
@@ -13,7 +14,7 @@ const durable=(path:string,value:unknown)=>{
  const fd=openSync(path,'wx',0o600);
  try{writeFileSync(fd,JSON.stringify(value)+'\n');fsyncSync(fd);const st=fstatSync(fd,{bigint:true});return {dev:st.dev,ino:st.ino};}finally{closeSync(fd);}
 };
-const read=(path:string)=>JSON.parse(readBoundedRegularFile(path,8192).text) as unknown;
+const read=(path:string)=>parseStrictJson(readBoundedRegularFile(path,8192).text) as unknown;
 const missing=(e:unknown)=>isRecord(e)&&e.code==='ENOENT';
 export type OperationScope={leaseDir:string;deviceId:string;task:string;configurationHash:string;operationId?:string};
 export async function executeManagedOperation(scope:OperationScope,dispatch:()=>Promise<Record<string,unknown>>):Promise<Record<string,unknown>>{
@@ -60,7 +61,7 @@ export async function executeManagedOperation(scope:OperationScope,dispatch:()=>
  // pre-existing terminal is a contradiction, never authority to dispatch.
  try{
   const snapshot=readBoundedRegularFile(intentPath,8192,identity);
-  if(!matches(JSON.parse(snapshot.text)))return unavailable('operation-unconfirmed');
+  if(!matches(parseStrictJson(snapshot.text)))return unavailable('operation-unconfirmed');
   try{lstatSync(terminalPath);return unavailable('operation-unconfirmed');}catch(e){if(!missing(e))return unavailable('operation-unconfirmed');}
  }catch{return unavailable('operation-unconfirmed');}
  let result:Record<string,unknown>;
@@ -70,7 +71,7 @@ export async function executeManagedOperation(scope:OperationScope,dispatch:()=>
  const previousStatus=status==='completed'&&result.execution!==true?'unconfirmed':status;
  try{
   const current=readBoundedRegularFile(intentPath,8192,identity);
-  if(!sameFile(current.identity,identity)||!matches(JSON.parse(current.text)))throw Error('Intent changed');
+  if(!sameFile(current.identity,identity)||!matches(parseStrictJson(current.text)))throw Error('Intent changed');
   durable(terminalPath,{...intent,previousStatus,previousExecution:result.execution===true});
  }catch{return {...base,status:'operation-unconfirmed',execution:result.execution===true,executionUnknown:true};}
  if(!validStatus||status==='completed'&&result.execution!==true)return {...base,status:'operation-unconfirmed',execution:result.execution===true,executionUnknown:true,operationRecorded:true};
