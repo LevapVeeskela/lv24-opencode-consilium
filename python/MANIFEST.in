@@ -1,0 +1,2 @@
+# This test qualifies npm archives and depends on a repository-only script.
+exclude tests/test_portable_package.py

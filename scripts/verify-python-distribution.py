@@ -10,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import venv
 import zipfile
@@ -98,6 +99,28 @@ def main():
         run("twine", [sys.executable, "-m", "twine", "check", "--strict",
                       str(wheel), str(sdist)], consumer)
         report["artifacts"] = {p.name: sha(p) for p in (wheel, sdist)}
+        # The sdist must be self-contained for its shipped launcher tests.
+        # Only extract regular files and directories from this freshly built
+        # trusted distribution; reject paths escaping the single root.
+        unpacked = scratch / "sdist"
+        unpacked.mkdir()
+        with tarfile.open(sdist, "r:gz") as tar:
+            members = tar.getmembers()
+            prefixes = {m.name.split("/")[0] for m in members}
+            if len(prefixes) != 1 or any(
+                not (m.isfile() or m.isdir()) or m.name.startswith("/")
+                or any(part in ("", ".", "..") for part in m.name.split("/"))
+                or "\\" in m.name or ":" in m.name for m in members
+            ):
+                raise RuntimeError("Unexpected sdist member")
+            tar.extractall(unpacked, members=members)
+        source_dist = unpacked / next(iter(prefixes))
+        if not (source_dist / "tests/test_cli.py").is_file() or (
+                source_dist / "tests/test_portable_package.py").exists():
+            raise RuntimeError("Unexpected sdist test inventory")
+        run("sdist-tests", [sys.executable, "-m", "unittest", "discover",
+                            "-s", "tests", "-v"], source_dist)
+        report["sdistLauncherTests"] = True
         # Create an isolated consumer using only the bundled ensurepip wheels.
         venv_dir = scratch / "venv"
         venv.EnvBuilder(with_pip=True).create(venv_dir)
