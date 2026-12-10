@@ -11,7 +11,46 @@ const hash=v=>createHash('sha256').update(v).digest('hex');
 const digest=v=>hash(JSON.stringify(v));
 const key=v=>[v.rep,v.id,v.arm].join(':');
 const nonnegative=x=>Number.isSafeInteger(x)&&x>=0;
-export function verifyDevelopment(dir,{allowFailed=false}={}){
+/** Aggregate only verified cells. These categories never relax exact scoring. */
+export function diagnoseDevelopment(cells,arms){
+ const category=(r)=>{
+  if(r.status!=='completed')return 'unavailable';
+  const text=r.answer.trim(),expected=r.expected;
+  if(text===expected)return 'exact';
+  if(text.toUpperCase()===expected.toUpperCase())return 'case-only';
+  if(text.replace(/[ \t\r\n]+/g,'')===expected.replace(/[ \t\r\n]+/g,''))return 'whitespace-only';
+  const wrapper=/^(?:\*\*([^\r\n]+)\*\*|\x60([^\r\n]+)\x60)$/.exec(text);
+  if(wrapper&&(wrapper[1]??wrapper[2])===expected)return 'markdown-wrapper';
+  return 'other';
+ };
+ const pairedKey=r=>JSON.stringify([r.rep,r.id]);
+ const baseline=new Map(cells.filter(r=>r.arm==='single').map(r=>[pairedKey(r),r]));
+ const ids=[...new Set(cells.map(r=>r.id))];
+ return {schemaVersion:1,qualification:false,baseline:'single',denominator:'paired planned cells; unavailable is not an improvement',
+  arms:arms.map(arm=>{
+   const rows=cells.filter(r=>r.arm===arm);
+   const formats=Object.fromEntries(['exact','case-only','whitespace-only','markdown-wrapper','other','unavailable'].map(k=>[k,0]));
+   const pairs={bothCorrect:0,improved:0,regressed:0,bothIncorrect:0,unavailable:0};
+   const chair={skippedCorrect:0,skippedIncorrect:0,recovered:0,regressed:0,bothCorrect:0,bothIncorrect:0,unavailable:0,notApplicable:0};
+   for(const r of rows){
+    formats[category(r)]++;
+    const b=baseline.get(pairedKey(r));
+    if(!b||b.status!=='completed'||r.status!=='completed')pairs.unavailable++;
+    else pairs[b.correct?(r.correct?'bothCorrect':'regressed'):(r.correct?'improved':'bothIncorrect')]++;
+    if(!['mixed-chair','mixed-agreement','chair'].includes(arm)){chair.notApplicable++;continue;}
+    if(r.status!=='completed'){chair.unavailable++;continue;}
+    const last=r.attempts.at(-1)?.role;
+    if(arm==='mixed-agreement'&&last!=='chair'){chair[r.correct?'skippedCorrect':'skippedIncorrect']++;continue;}
+    assert.equal(last,'chair','Expected verified chair phase');
+    const prior=r.answers.at(-2).trim()===r.expected;
+    chair[prior?(r.correct?'bothCorrect':'regressed'):(r.correct?'recovered':'bothIncorrect')]++;
+   }
+   return {arm,planned:rows.length,formats,pairedAgainstSingle:pairs,chair,
+    byCase:ids.map(id=>{const rs=rows.filter(r=>r.id===id);return {id,planned:rs.length,completed:rs.filter(r=>r.status==='completed').length,correct:rs.filter(r=>r.correct===true).length};})};
+  }),
+  limitations:['aggregate-only-no-model-text','exact-score-unchanged','paired-development-descriptive-not-statistical-inference','chair-transition-compares-prior-review-not-causal-effect','not-independent-holdout']};
+}
+export function verifyDevelopment(dir,{allowFailed=false,diagnostics=false}={}){
  assert.ok(isAbsolute(dir),'Absolute evidence directory required');
  const files=Object.fromEntries(['protocol.json','result.json','events.jsonl'].map(n=>[n,readBoundedRegularFile(join(dir,n),1024*1024).text]));
  const p=JSON.parse(files['protocol.json']),r=JSON.parse(files['result.json']);
@@ -67,10 +106,10 @@ export function verifyDevelopment(dir,{allowFailed=false}={}){
   assert.equal(rec.status,'completed');assert.equal(rec.journalState,'terminal');assert.equal(rec.deviceId,profile.deviceId);assert.equal(rec.profileId,profile.profileId);assert.equal(rec.port,profile.port);assert.deepEqual(rec.terminal,{exited:true,leaseStatus:'released'});
   const intent=JSON.parse(readBoundedRegularFile(join(profile.leaseDir,'managed-launch-'+s.runId+'.jsonl'),8192).text.split('\n')[0]);assert.equal(intent.configurationHash,s.configurationHash);
  }
- return {status:failedCount?'verified-with-failures':'verified',qualification:false,cells:cellCount+failedCount,completed:cellCount,failed:failedCount,calls:replyCount+failedCount,validReplies:replyCount,sessions:sessions.length,evidenceSha256:Object.fromEntries(Object.entries(files).map(([k,v])=>[k,hash(v)])),limitations:['recomputed-development-scores-not-independent-holdout','journal-correlation-not-attestation','no-model-launch-or-mutation']};
+ return {status:failedCount?'verified-with-failures':'verified',qualification:false,cells:cellCount+failedCount,completed:cellCount,failed:failedCount,calls:replyCount+failedCount,validReplies:replyCount,sessions:sessions.length,evidenceSha256:Object.fromEntries(Object.entries(files).map(([k,v])=>[k,hash(v)])),limitations:['recomputed-development-scores-not-independent-holdout','journal-correlation-not-attestation','no-model-launch-or-mutation'],...(diagnostics?{diagnostics:diagnoseDevelopment(cells,arms)}:{})};
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const [dir,...flags]=process.argv.slice(2);
- if(flags.length&&(flags.length!==1||flags[0]!=='--allow-failed'))throw Error('Usage: verify-w33-development.mjs <absolute-directory> [--allow-failed]');
- console.log(JSON.stringify(verifyDevelopment(dir,{allowFailed:flags.length===1})));
+ if(new Set(flags).size!==flags.length||flags.some(f=>!['--allow-failed','--diagnostics'].includes(f)))throw Error('Usage: verify-w33-development.mjs <absolute-directory> [--allow-failed] [--diagnostics]');
+ console.log(JSON.stringify(verifyDevelopment(dir,{allowFailed:flags.includes('--allow-failed'),diagnostics:flags.includes('--diagnostics')})));
 }
