@@ -11,11 +11,110 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 export const EXTERNAL_GATES=Object.freeze(['hosted-final-sha-ci','independent-security-and-architecture-review','independent-validation-and-sealed-holdout','real-model-autonomy-and-optimization','physical-cluster','authorized-live-provider-trials','long-duration-inference-soak','operator-release-authorization']);
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const lastJson=s=>JSON.parse(s.trim().split(/\r?\n/).at(-1));
-export function parseTapSummary(text){
+// The allowed skip identities and reasons are platform-specific. A numeric
+// allowance alone can conceal a disabled security test on the native OS.
+const PLATFORM_SKIPS={
+  "win32": [
+    [
+      "darwin: корень через симлинк, пробелы/Unicode — ошибка и отмена очищают worktree",
+      "только macOS"
+    ],
+    [
+      "linux: ошибка и отмена очищают worktree и read-only слой",
+      "только Linux"
+    ],
+    [
+      "POSIX watchdog rejects invocation in caller process group",
+      ""
+    ],
+    [
+      "POSIX supervisor restarts a real self-terminating owned server before any accepted job",
+      ""
+    ]
+  ],
+  "linux": [
+    [
+      "win32: проект с пробелами и Unicode — isolate создаёт и убирает worktree",
+      "только Windows"
+    ],
+    [
+      "win32: занятый дочерним процессом файл — remove() не бросает, уборка завершается после снятия блокировки",
+      "только Windows"
+    ],
+    [
+      "win32: длинный путь внутри worktree удаляется (git-фолбэк или rmSync)",
+      "только Windows"
+    ],
+    [
+      "darwin: корень через симлинк, пробелы/Unicode — ошибка и отмена очищают worktree",
+      "только macOS"
+    ],
+    [
+      "buildSpawnSpec использует cmd.exe только для .cmd/.bat",
+      ""
+    ],
+    [
+      "managed Windows Job confirms assigned process and explicit cleanup",
+      ""
+    ],
+    [
+      "abrupt Windows launcher death kills its assigned listener without a false cleanup receipt",
+      ""
+    ],
+    [
+      "closing Windows launcher input before startup yields owned cleanup or a no-launch receipt",
+      ""
+    ]
+  ],
+  "darwin": [
+    [
+      "win32: проект с пробелами и Unicode — isolate создаёт и убирает worktree",
+      "только Windows"
+    ],
+    [
+      "win32: занятый дочерним процессом файл — remove() не бросает, уборка завершается после снятия блокировки",
+      "только Windows"
+    ],
+    [
+      "win32: длинный путь внутри worktree удаляется (git-фолбэк или rmSync)",
+      "только Windows"
+    ],
+    [
+      "buildSpawnSpec использует cmd.exe только для .cmd/.bat",
+      ""
+    ],
+    [
+      "managed Windows Job confirms assigned process and explicit cleanup",
+      ""
+    ],
+    [
+      "abrupt Windows launcher death kills its assigned listener without a false cleanup receipt",
+      ""
+    ],
+    [
+      "closing Windows launcher input before startup yields owned cleanup or a no-launch receipt",
+      ""
+    ],
+    [
+      "linux: ошибка и отмена очищают worktree и read-only слой",
+      "только Linux"
+    ]
+  ]
+};
+export function expectedPlatformSkips(platform=process.platform){
+ assert.ok(Object.hasOwn(PLATFORM_SKIPS,platform),'Unsupported qualification platform');
+ return PLATFORM_SKIPS[platform].map(([name,reason])=>[name,reason]);
+}
+export function parseTapSummary(text,platform=process.platform){
  const count=k=>{const m=[...text.matchAll(new RegExp('^# '+k+' (\\d+)\\r?$','gm'))];assert.equal(m.length,1,'Missing or ambiguous TAP summary: '+k);return Number(m[0][1]);};
  const r=Object.fromEntries(['tests','pass','fail','cancelled','skipped','todo'].map(k=>[k,count(k)]));
  assert.ok(r.tests>=1102&&r.pass+r.fail+r.cancelled+r.skipped+r.todo===r.tests);
- assert.equal(r.fail,0);assert.equal(r.cancelled,0);assert.equal(r.todo,0);assert.ok(r.skipped<=4);
+ assert.equal(r.fail,0);assert.equal(r.cancelled,0);assert.equal(r.todo,0);
+ const skipped=[...text.matchAll(/^ok \d+ - (.*?) # SKIP(?: ([^\r\n]*))?\r?$/gm)].map(m=>[m[1],m[2]??'']);
+ const expected=expectedPlatformSkips(platform);
+ const sorted=rows=>rows.map(row=>JSON.stringify(row)).sort();
+ assert.equal(skipped.length,r.skipped,'TAP skip rows disagree with summary');
+ assert.deepEqual(sorted(skipped),sorted(expected),'Unexpected or missing platform skip');
  return r;
 }
 export function localReadinessSummary(head,stages,failure){

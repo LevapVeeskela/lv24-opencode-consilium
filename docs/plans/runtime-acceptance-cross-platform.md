@@ -1,0 +1,15 @@
+# Exact-source cross-platform qualification and external handoff
+
+A read-only GitHub check found remote master at e6809c10842de63f6ba0ec81505e7067300285dc, zero open PRs, and three successful jobs on historical run 48499333458. No hosted CI result for the new local SHA. A read-only hook metadata query confirmed an active Snyk webhook subscribed to push and PR events; billing is not established. Job online but an explicit read-only command was refused (SCOPE_DENIED, full_autonomous required). No bypass, hook mutation, push, publication, GPU inference or paid API calls.
+
+## Initial Linux result and correction
+
+The 7a23967 source was cloned locally into a clean WSL Ubuntu filesystem, with no remote and isolated npm config/cache/home. Three dev tarballs were recovered from the Windows cache and individually verified against package-lock SHA-512. npm ci --offline --ignore-scripts passed. Build passed. The full JS/TS suite exited zero with 1113 passed, eight skipped, no failures (1121 total). The readiness runner nevertheless rejected this result: its earlier Windows-specific skip ceiling was four. All eight Linux skips were identified as explicitly Windows/macOS-only tests. Original failed-gate report and TAP retained at D:/TEMP/consilium-review-handoff-4e3abvkp/linux-readiness.
+
+Replace the numerical ceiling with exact expected skip identities AND reasons for win32, linux and darwin. The verifier uses the reported execution platform rather than its own host. The Windows and Linux allowlists derive from recorded native test declarations and observed TAP; the macOS list derives from the declarations and is not an observed macOS result. Unknown, missing, duplicate, wrong-platform or differently reasoned skips fail closed. Seven targeted gate tests passed. The previous Windows report reverified with the stricter gate. New full reports must match the final source SHA.
+
+Setup failures retained as operational notes: the first inline Bash invocation suffered intermediate shell interpolation; a separate script corrected it. npm then refused using one file for both user/global configuration; distinct config files corrected that. The ephemeral /tmp checkout disappeared before a resume attempt, so use a dedicated directory in the Linux home. None of these attempts count as project test failures or successful qualification.
+
+## Independent review handoff
+
+Owner-local kit includes exact source archive, incremental Git bundle from the remote base, binary diff, commit list, Windows readiness evidence, upgrade receipt, pinned offline dependencies and reviewer instructions. The first bundle at D:/TEMP/consilium-review-handoff-4e3abvkp was actually restored into a disposable bare repository containing the base, then checked for head/tree identity, 13 commits and object connectivity. The first removal of the temporary bare Git directory hit a Windows read-only pack index; the owned scratch directory was subsequently removed successfully. Original evidence preserved; final candidate kit is generated separately. Package contents must be reviewed before sharing externally; no independent audit claimed. No sealed holdout is included.

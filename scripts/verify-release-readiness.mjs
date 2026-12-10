@@ -68,7 +68,7 @@ export function verifyReadiness(dir,expectedHead){
  }
  const m=n=>r.stages[n].metrics;
  assert.deepEqual(m('build'),{compiled:true});
- assert.deepEqual(m('javascript'),parseTapSummary(logs.javascript.stdout));
+ assert.deepEqual(m('javascript'),parseTapSummary(logs.javascript.stdout,r.platform));
  const py=logs.python.stdout+'\n'+logs.python.stderr,pm=py.match(/Ran (\d+) tests? in/);
  assert.ok(pm&&Number(pm[1])>=16&&/\bOK\s*$/.test(py));assert.deepEqual(m('python'),{tests:Number(pm[1]),failures:0});
  const a=parseStrictJson(logs.architecture.stdout);
