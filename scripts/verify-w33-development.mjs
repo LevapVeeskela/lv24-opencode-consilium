@@ -6,7 +6,7 @@ import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readBoundedRegularFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {inspectLaunchRecovery} from '../dist/infrastructure/managed-launch-journal.js';
-import {ARMS,LIMITS,armSteps,aggregate,makeCells,summarize} from './w33-development.mjs';
+import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,aggregate,effectiveSteps,makeCells,summarize} from './w33-development.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const digest=v=>hash(JSON.stringify(v));
 const key=v=>[v.rep,v.id,v.arm].join(':');
@@ -17,10 +17,13 @@ export function verifyDevelopment(dir,{allowFailed=false}={}){
  const p=JSON.parse(files['protocol.json']),r=JSON.parse(files['result.json']);
  const raw=readFileSync(new URL('../eval/w33-development.json',import.meta.url)),corpus=JSON.parse(raw);
  assert.equal(p.corpusSha256,hash(raw));assert.equal(p.qualification,false);assert.equal(r.qualification,false);assert.equal(r.status,'completed');
- assert.deepEqual(p.arms,ARMS);assert.deepEqual(p.limits,LIMITS);assert.equal(p.repetitions,2);assert.equal(p.scoring,'case-sensitive-trimmed-exact');
- assert.equal(p.promptHash,digest(corpus.cases.flatMap(c=>ARMS.map(a=>armSteps(a,c).map(s=>[s.role,s.family,s.prompt(['FIRST','SECOND','THIRD'])])))));
- const cells=makeCells(corpus.cases),byKey=new Map(cells.map(c=>[key(c),c]));
- assert.equal(p.plannedCells,196);assert.equal(r.rows.length,196);assert.equal(new Set(r.rows.map(key)).size,196);
+ const arms=p.mode==='development-mixed-optimization-v1'?OPTIMIZATION_ARMS:ARMS;
+ assert.ok(p.mode===undefined||p.mode==='development-seven-arms-batched'||p.mode==='development-mixed-optimization-v1','Unknown study');
+ if(arms===OPTIMIZATION_ARMS)assert.equal(p.router,'exact-two-answer-agreement');
+ assert.deepEqual(p.arms,arms);assert.deepEqual(p.limits,LIMITS);assert.equal(p.repetitions,2);assert.equal(p.scoring,'case-sensitive-trimmed-exact');
+ assert.equal(p.promptHash,digest(corpus.cases.flatMap(c=>arms.map(a=>armSteps(a,c).map(s=>[s.role,s.family,s.prompt(['FIRST','SECOND','THIRD'])])))));
+ const cells=makeCells(corpus.cases,2,arms),byKey=new Map(cells.map(c=>[key(c),c]));
+ assert.equal(p.plannedCells,cells.length);assert.equal(r.rows.length,cells.length);assert.equal(new Set(r.rows.map(key)).size,cells.length);
  assert.ok(files['events.jsonl'].endsWith('\n'),'Incomplete event log');
  const events=files['events.jsonl'].trimEnd().split('\n').map(s=>JSON.parse(s));
  const sessions=[];let outstanding,replyCount=0,cellCount=0,failedCount=0,sessionFamily,sessionCalls=0,sessionFailures=0;
@@ -30,7 +33,7 @@ export function verifyDevelopment(dir,{allowFailed=false}={}){
   if(e.event==='intent'){
    assert.equal(outstanding,undefined,'Concurrent or orphaned phase');
    assert.equal(sessionFailures,0,'Dispatch after failed request before cleanup');
-   const next=c.steps[c.attempts.length];assert.ok(next);assert.equal(e.role,next.role);assert.equal(e.family,next.family);
+   const next=effectiveSteps(c)[c.attempts.length];assert.ok(next);assert.equal(e.role,next.role);assert.equal(e.family,next.family);
    outstanding={c,role:e.role,family:e.family,promptHash:digest(next.prompt(c.answers))};
   }else if(e.event==='reply'){
    assert.ok(outstanding&&outstanding.c===c);assert.equal(e.role,outstanding.role);assert.equal(e.family,outstanding.family);assert.equal(e.promptHash,outstanding.promptHash);
@@ -46,16 +49,16 @@ export function verifyDevelopment(dir,{allowFailed=false}={}){
    c.attempts.push({role:e.role,family:e.family,promptHash:e.promptHash,elapsedMs:e.elapsedMs,...(e.metrics===undefined?{}:{metrics:e.metrics})});
    c.status='failed';c.reason='request-or-budget-unconfirmed';outstanding=undefined;failedCount++;
   }else if(e.event==='cell'){
-   assert.equal(outstanding,undefined);assert.equal(c.attempts.length,c.steps.length);
+   assert.equal(outstanding,undefined);assert.equal(c.attempts.length,effectiveSteps(c).length);
    c.answer=aggregate(c.arm,c.answers);c.correct=c.answer.trim()===c.expected;c.status='completed';assert.equal(e.correct,c.correct);cellCount++;
    assert.ok(c.attempts.length<=LIMITS.calls&&c.attempts.reduce((n,a)=>n+a.metrics.inputTokens,0)<=LIMITS.input&&c.attempts.reduce((n,a)=>n+a.metrics.outputTokens,0)<=LIMITS.generated&&c.attempts.reduce((n,a)=>n+a.elapsedMs,0)<=LIMITS.requestMs);
   }else throw Error('Unexpected event in complete run');
  }
- assert.equal(outstanding,undefined);assert.equal(sessionCalls,0);assert.equal(cellCount+failedCount,196);assert.equal(replyCount+failedCount,r.summary.reduce((n,s)=>n+s.calls,0));
+ assert.equal(outstanding,undefined);assert.equal(sessionCalls,0);assert.equal(cellCount+failedCount,cells.length);assert.equal(replyCount+failedCount,r.summary.reduce((n,s)=>n+s.calls,0));
  for(const c of cells){
   const row=r.rows.find(x=>key(x)===key(c));assert.ok(row);assert.equal(row.status,c.status);assert.equal(row.reason,c.reason);assert.equal(row.expected,c.expected);assert.equal(row.answer,c.answer);assert.equal(row.correct,c.correct);assert.deepEqual(row.attempts,c.attempts);
  }
- assert.deepEqual(summarize(cells),r.summary);assert.deepEqual(sessions,r.sessions);
+ assert.deepEqual(summarize(cells,arms),r.summary);assert.deepEqual(sessions,r.sessions);
  assert.equal(new Set(sessions.map(s=>s.runId)).size,sessions.length);
  for(const s of sessions){
   assert.ok(s.status==='completed'||allowFailed&&s.status==='unconfirmed'&&['resident-inference','resident-response-validation'].includes(s.failureStage));assert.equal(s.clean,true);assert.equal(s.leaseStatus,'released');

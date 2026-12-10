@@ -150,3 +150,35 @@ test('existing valid legacy ledger is migrated without granting a new reservatio
   assert.ok(readFileSync(marker).length>0);assert.deepEqual(readFileSync(file),bytes);
   assert.equal(readApiBudget(p).requests,1);
 });
+
+test('budget checkpoint detects valid prefix truncation and a changed valid row',t=>{
+  const dir=temp(t),p=budget(dir),file=join(dir,'api-budget-test.jsonl'),marker=file+'.initialized';
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).admitted,true);
+  const prefix=readFileSync(file,'utf8');
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).admitted,true);
+  const full=readFileSync(file,'utf8'),checkpoint=readFileSync(marker,'utf8');
+  assert.equal(JSON.parse(checkpoint).count,2);
+  writeFileSync(file,prefix);
+  assert.throws(()=>readApiBudget(p),/prefix mismatch/);
+  assert.throws(()=>reserveApiRequest(p,route,randomUUID(),100),/prefix mismatch/);
+  const lines=full.trimEnd().split('\n'),row=JSON.parse(lines[1]);row.requestId=randomUUID();lines[1]=JSON.stringify(row);
+  writeFileSync(file,lines.join('\n')+'\n');
+  assert.throws(()=>readApiBudget(p),/prefix mismatch/);
+  assert.throws(()=>reserveApiRequest(p,route,randomUUID(),100),/prefix mismatch/);
+  assert.equal(readFileSync(marker,'utf8'),checkpoint);
+  writeFileSync(file,full);assert.equal(readApiBudget(p).requests,2);
+});
+test('checkpoint migration and interrupted admission retain every valid reservation',t=>{
+  const dir=temp(t),p=budget(dir),file=join(dir,'api-budget-test.jsonl'),marker=file+'.initialized',id=randomUUID();
+  assert.equal(reserveApiRequest(p,route,id,100).admitted,true);
+  const old=JSON.parse(readFileSync(marker,'utf8'));
+  writeFileSync(marker,JSON.stringify({schemaVersion:1,policyHash:old.policyHash})+'\n');
+  assert.equal(reserveApiRequest(p,route,id,100).reason,'duplicate-request');
+  assert.equal(JSON.parse(readFileSync(marker,'utf8')).schemaVersion,2);
+  const row=JSON.parse(readFileSync(file,'utf8').trimEnd().split('\n')[1]);row.requestId=randomUUID();
+  appendFileSync(file,JSON.stringify(row)+'\n'); // valid fsynced-ledger-before-checkpoint crash shape
+  assert.equal(readApiBudget(p).requests,2);
+  assert.equal(reserveApiRequest(p,route,row.requestId,100).reason,'duplicate-request');
+  assert.equal(JSON.parse(readFileSync(marker,'utf8')).count,2);
+  assert.equal(reserveApiRequest(p,route,randomUUID(),100).reason,'budget-or-quota-exhausted');
+});

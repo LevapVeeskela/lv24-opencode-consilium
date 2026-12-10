@@ -1,8 +1,8 @@
 /** Persistent prepaid admission ledger shared by cooperating processes.
  * Full reservations are never refunded. Uncertain requests count in full.
  * An operator-owned directory and stable budget ID are required. */
-import {createHash} from 'node:crypto';
-import {openSync,closeSync,readSync,writeSync,fsyncSync,lstatSync,realpathSync,fstatSync,constants} from 'node:fs';
+import {createHash,randomUUID} from 'node:crypto';
+import {openSync,closeSync,readSync,writeSync,fsyncSync,lstatSync,realpathSync,fstatSync,constants,renameSync,unlinkSync} from 'node:fs';
 import {join} from 'node:path';
 import {parseApiBudget,reservedApiMicrousd,type ApiBudget,type ApiAdmission} from '../domain/models/api-budget.js';
 import {parseProviderRoute,type ProviderRoute} from '../domain/models/providers.js';
@@ -14,26 +14,44 @@ const maxBytes=4*1024*1024;
 type Row={requestId:string;provider:string;model:string;tokens:number;microusd:number};
 const uuid=(v:unknown):v is string=>typeof v==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(v);
 function key(p:ApiBudget){return createHash('sha256').update(JSON.stringify({...p,ledgerDir:undefined})).digest('hex');}
-// Durable initialization witness: loss/truncation of an initialized ledger
-// is never silently interpreted as a fresh budget. This is not a rollback
-// defence against an actor who can rewrite the entire private directory.
-function initialized(path:string,p:ApiBudget){
+// A durable checkpoint protects the last admitted prefix against accidental
+// loss, valid-prefix truncation and row replacement. The trusted directory
+// assumption remains: coordinated rollback of both files is not detected.
+type Witness={schemaVersion:1;policyHash:string}|{schemaVersion:2;policyHash:string;count:number;prefixHash:string};
+const prefixHash=(rows:Row[])=>createHash('sha256').update(JSON.stringify(rows.map(r=>[r.requestId,r.provider,r.model,r.tokens,r.microusd]))).digest('hex');
+function initialized(path:string,p:ApiBudget):Witness|undefined{
   let present=false;
   try{lstatSync(path);present=true;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
-  if(!present)return false;
+  if(!present)return undefined;
   const v:unknown=JSON.parse(readBoundedRegularFile(path,1024).text);
-  if(!isRecord(v)||Object.keys(v).length!==2||v.schemaVersion!==1||v.policyHash!==key(p))throw Error('Budget policy or ledger mismatch');
-  return true;
+  if(!isRecord(v)||v.policyHash!==key(p))throw Error('Budget policy or ledger mismatch');
+  if(v.schemaVersion===1&&Object.keys(v).length===2)return {schemaVersion:1,policyHash:v.policyHash as string};
+  if(v.schemaVersion!==2||Object.keys(v).length!==4||typeof v.count!=='number'||!Number.isSafeInteger(v.count)||v.count<1||v.count>10000||typeof v.prefixHash!=='string'||!/^[a-f0-9]{64}$/.test(v.prefixHash))throw Error('Budget policy or ledger mismatch');
+  return {schemaVersion:2,policyHash:v.policyHash as string,count:v.count,prefixHash:v.prefixHash};
 }
-function markInitialized(path:string,p:ApiBudget){
-  if(initialized(path,p))return;
-  const fd=openSync(path,'wx',0o600);
+function verifyWitness(w:Witness|undefined,rows:Row[]){
+  if(w&&!rows.length)throw Error('Initialized budget ledger is empty or lost');
+  if(w?.schemaVersion===2&&(rows.length<w.count||prefixHash(rows.slice(0,w.count))!==w.prefixHash))throw Error('Budget ledger prefix mismatch');
+}
+function markInitialized(path:string,p:ApiBudget,rows:Row[]){
+  if(!rows.length||rows.length>10000)throw Error('Invalid budget checkpoint');
+  const current=initialized(path,p);verifyWitness(current,rows);
+  const next={schemaVersion:2,policyHash:key(p),count:rows.length,prefixHash:prefixHash(rows)};
+  if(current?.schemaVersion===2&&current.count===next.count)return;
+  // Atomic replace inside the same private directory under the budget lease.
+  // Never publish dispatch authority until the new checkpoint is read back.
+  const temp=path+'.'+randomUUID()+'.tmp';
+  const fd=openSync(temp,'wx',0o600);
   try{
-    const b=Buffer.from(JSON.stringify({schemaVersion:1,policyHash:key(p)})+'\n');
-    let offset=0;while(offset<b.length){const n=writeSync(fd,b,offset,b.length-offset);if(n<1)throw Error('Ledger witness write failed');offset+=n;}
-    fsyncSync(fd);
-  }finally{closeSync(fd);}
-  if(!initialized(path,p))throw Error('Ledger initialization witness unconfirmed');
+    try{
+      const b=Buffer.from(JSON.stringify(next)+'\n');
+      let offset=0;while(offset<b.length){const n=writeSync(fd,b,offset,b.length-offset);if(n<1)throw Error('Ledger witness write failed');offset+=n;}
+      fsyncSync(fd);
+    }finally{closeSync(fd);}
+    renameSync(temp,path);
+  }finally{try{unlinkSync(temp);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
+  const saved=initialized(path,p);
+  if(saved?.schemaVersion!==2||saved.count!==next.count||saved.prefixHash!==next.prefixHash)throw Error('Ledger checkpoint unconfirmed');
 }
 function load(fd:number,p:ApiBudget){
   const stat=fstatSync(fd,{bigint:true});
@@ -80,18 +98,19 @@ export function reserveApiRequest(input:unknown,routeInput:unknown,requestId:str
       try{fd=openSync(path,'wx+',0o600);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;fd=openCheckedFile(path,constants.O_RDWR,maxBytes).fd;}
     }
     const {empty,rows}=load(fd,p),t=totals(rows);
-    if(known&&(empty||!rows.length))throw Error('Initialized budget ledger is empty or lost');
-    // Upgrade an existing nonempty legacy ledger before duplicate/quota returns.
-    if(!known&&rows.length)markInitialized(witness,p);
+    verifyWitness(known,rows);
+    // Migrate old witnesses and conservatively adopt a valid longer ledger
+    // left by a crash before admission. No previous reservation is refunded.
+    if(rows.length&&(known?.schemaVersion!==2||known.count!==rows.length))markInitialized(witness,p,rows);
     if(rows.some(r=>r.requestId===requestId))return {admitted:false as const,reason:'duplicate-request'};
     const providerLimit=p.providerRequests?.find(r=>r.provider===route.provider)?.maxRequests;
     if(t.requests>=p.maxRequests||t.reservedTokens+row.tokens>p.maxReservedTokens||t.reservedMicrousd+BigInt(row.microusd)>BigInt(p.maxMicrousd)||(providerLimit!==undefined&&rows.filter(r=>r.provider===route.provider).length>=providerLimit))return {admitted:false as const,reason:'budget-or-quota-exhausted'};
     const data=Buffer.from((empty?JSON.stringify({schemaVersion:1,policyHash:key(p)})+'\n':'')+JSON.stringify(row)+'\n');
     const size=fstatSync(fd).size;
-    if(size+data.length>maxBytes)throw new Error('Ledger full');
+    if(rows.length>=10000||size+data.length>maxBytes)throw new Error('Ledger full');
     let offset=0;while(offset<data.length){const n=writeSync(fd,data,offset,data.length-offset,size+offset);if(n<1)throw new Error('Ledger write failed');offset+=n;}fsyncSync(fd);
     // The witness must be durable before a reservation becomes dispatch authority.
-    markInitialized(witness,p);
+    markInitialized(witness,p,[...rows,row]);
     const named=lstatSync(path,{bigint:true}),written=fstatSync(fd,{bigint:true});
     if(!named.isFile()||!sameFile(named,written)||named.size!==written.size||named.size!==BigInt(size+data.length))throw new Error('Ledger reservation identity unconfirmed');
     return {admitted:true as const,budgetId:p.budgetId,reservedMicrousd:row.microusd,reservedTokens:row.tokens,remainingRequests:p.maxRequests-t.requests-1,remainingReservedTokens:p.maxReservedTokens-t.reservedTokens-row.tokens,remainingMicrousd:Number(BigInt(p.maxMicrousd)-t.reservedMicrousd-BigInt(row.microusd)),inputTokenCeiling:card.inputTokenCeiling,outputTokenCeiling:route.maxOutputTokens};
@@ -122,7 +141,7 @@ export function readApiBudget(input:unknown){
       // ENOENT after the initial existence check is evidence loss, not an empty budget.
       fd=openCheckedFile(path,constants.O_RDONLY,maxBytes).fd;rows=load(fd,p).rows;
       if(!sameFile(lstatSync(path,{bigint:true}),fstatSync(fd,{bigint:true})))throw new Error('Ledger identity changed');
-      if(known&&!rows.length)throw Error('Initialized budget ledger is empty or lost');
+      verifyWitness(known,rows);
     }
     const t=totals(rows);
     let blocked=false;try{lstatSync(path+'.blocked');blocked=true;}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}

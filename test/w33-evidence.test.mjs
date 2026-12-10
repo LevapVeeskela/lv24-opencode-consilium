@@ -4,18 +4,19 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
-import {ARMS,LIMITS,armSteps,makeCells,summarize,aggregate} from '../scripts/w33-development.mjs';
+import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,makeCells,summarize,aggregate,effectiveSteps,stageJobs} from '../scripts/w33-development.mjs';
 import {verifyDevelopment} from '../scripts/verify-w33-development.mjs';
 import {tryDeviceLease} from '../dist/infrastructure/device-lease.js';
 import {createLaunchJournal} from '../dist/infrastructure/managed-launch-journal.js';
 const hash=v=>createHash('sha256').update(v).digest('hex'),digest=v=>hash(JSON.stringify(v));
-function fixture(t,withFailure=false){
+function fixture(t,withFailure=false,optimization=false){
+ const arms=optimization?OPTIMIZATION_ARMS:ARMS;
  const dir=mkdtempSync(join(tmpdir(),'consilium-w33-verify-fixture-'));
  t.after(()=>rmSync(dir,{recursive:true,force:true}));
  const raw=readFileSync(new URL('../eval/w33-development.json',import.meta.url)),corpus=JSON.parse(raw);
  const profiles={primary:{leaseDir:dir,deviceId:'fixture',profileId:'primary',port:18083},secondary:{leaseDir:dir,deviceId:'fixture',profileId:'secondary',port:18084}};
- const protocol={schemaVersion:1,qualification:false,corpusSha256:hash(raw),arms:ARMS,limits:LIMITS,repetitions:2,scoring:'case-sensitive-trimmed-exact',profiles,plannedCells:196,promptHash:digest(corpus.cases.flatMap(c=>ARMS.map(a=>armSteps(a,c).map(s=>[s.role,s.family,s.prompt(['FIRST','SECOND','THIRD'])]))))};
- const cells=makeCells(corpus.cases),events=[],sessions=[];
+ const protocol={schemaVersion:1,qualification:false,corpusSha256:hash(raw),arms,...(optimization?{mode:"development-mixed-optimization-v1",router:"exact-two-answer-agreement"}:{}),limits:LIMITS,repetitions:2,scoring:'case-sensitive-trimmed-exact',profiles,plannedCells:14*2*arms.length,promptHash:digest(corpus.cases.flatMap(c=>arms.map(a=>armSteps(a,c).map(s=>[s.role,s.family,s.prompt(['FIRST','SECOND','THIRD'])]))))};
+ const cells=makeCells(corpus.cases,2,arms),events=[],sessions=[];
  // Synthetic fixture only: these journals demonstrate consistency checks,
  // not evidence of model inference or attestation of an OS process.
  const stage=(family,jobs)=>{
@@ -38,21 +39,22 @@ function fixture(t,withFailure=false){
      row.status='failed';row.reason='request-or-budget-unconfirmed';
      events.push({event:'failure',...ids,...a});break;
     }
-    row.attempts.push(a);row.answers.push(row.expected);count++;
-    events.push({event:'reply',...ids,...a,answer:row.expected});
+    const answer=optimization&&row.arm==='mixed-agreement'&&row.id===corpus.cases[0].id&&step.role==='solve'?'disagreement':row.expected;
+    row.attempts.push(a);row.answers.push(answer);count++;
+    events.push({event:'reply',...ids,...a,answer});
    }
-   if(row.status==='pending'&&row.answers.length===row.steps.length){row.answer=aggregate(row.arm,row.answers);row.correct=true;row.status='completed';events.push({event:'cell',...ids,correct:true});}
+   if(row.status==='pending'&&row.answers.length===effectiveSteps(row).length){row.answer=aggregate(row.arm,row.answers);row.correct=true;row.status='completed';events.push({event:'cell',...ids,correct:true});}
    if(failed)close(i+1);
   }
   if(count)close(jobs.length);
  };
  for(const rep of [1,2]){
-  const batch=cells.filter(r=>r.rep===rep),mixed=batch.filter(r=>r.arm==='mixed-chair');
-  stage('primary',batch.map(row=>({row,steps:row.arm==='mixed-chair'?row.steps.slice(0,1):row.steps})));
-  stage('secondary',mixed.map(row=>({row,steps:row.steps.slice(1,2)})));
-  stage('primary',mixed.map(row=>({row,steps:row.steps.slice(2)})));
+  const batch=cells.filter(r=>r.rep===rep);
+  stage('primary',stageJobs(batch,'primary'));
+  stage('secondary',stageJobs(batch,'secondary'));
+  stage('primary',stageJobs(batch,'primary'));
  }
- const result={qualification:false,status:'completed',rows:cells.map(({steps,answers,...r})=>r),sessions,summary:summarize(cells)};
+ const result={qualification:false,status:'completed',rows:cells.map(({steps,answers,...r})=>r),sessions,summary:summarize(cells,arms)};
  const save=(name,value)=>writeFileSync(join(dir,name),JSON.stringify(value)+'\n');
  const saveEvents=()=>writeFileSync(join(dir,'events.jsonl'),events.map(e=>JSON.stringify(e)).join('\n')+'\n');
  save('protocol.json',protocol);save('result.json',result);saveEvents();
@@ -77,4 +79,15 @@ test('failed-cell verification is explicit and preserves the denominator and fai
  const i=events.findIndex(e=>e.event==='failure'),j=events.findIndex((e,k)=>k>i&&e.event==='intent');
  const moved=events.splice(j,1)[0];events.splice(i+1,0,moved);saveEvents();
  assert.throws(()=>verifyDevelopment(dir,{allowFailed:true}),/Dispatch after failed request/);
+});
+
+test('optimization evidence proves agreement skip and rejects unauthorized extra or missing chair',t=>{
+ const {dir,result,events,saveEvents}=fixture(t,false,true);
+ const r=verifyDevelopment(dir);assert.equal(r.cells,140);assert.equal(r.completed,140);
+ const mixed=result.rows.filter(r=>r.arm==='mixed-agreement');
+ assert.equal(mixed.filter(r=>r.attempts.length===2).length,26);
+ assert.equal(mixed.filter(r=>r.attempts.length===3).length,2);
+ const cell=events.findIndex(e=>e.event==='cell'&&e.arm==='mixed-agreement'&&e.id===mixed.find(r=>r.attempts.length===2).id);
+ const c=events[cell];events.splice(cell,0,{event:'intent',rep:c.rep,id:c.id,arm:c.arm,role:'chair',family:'primary'});
+ saveEvents();assert.throws(()=>verifyDevelopment(dir));
 });

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {ARMS,LIMITS,armSteps,aggregate,makeCells,route,summarize} from '../scripts/w33-development.mjs';
+import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,aggregate,effectiveSteps,stageJobs,makeCells,route,summarize} from '../scripts/w33-development.mjs';
 import {runManagedTextSession} from '../dist/infrastructure/managed-benchmark.js';
 const cases=JSON.parse(readFileSync(new URL('../eval/w33-development.json',import.meta.url))).cases;
 test('all seven development arms have frozen balanced cell counts and rotated order',()=>{
@@ -39,4 +39,23 @@ test('failures and missing usage stay in planned denominator',()=>{
 });
 test('extended resident call bound is opt-in and rejects invalid values before dispatch',async()=>{
  for(const maxCalls of [0,129,1.5,NaN])await assert.rejects(runManagedTextSession(null,()=>{throw Error('must not dispatch');},{maxOutputTokens:384,maxCalls}),/resident session limits/);
+});
+
+test('mixed optimization has five paired arms, secondary-only baseline and conditional chair',()=>{
+ const rows=makeCells(cases,2,OPTIMIZATION_ARMS);assert.equal(rows.length,140);
+ const batch=rows.filter(r=>r.rep===1);
+ assert.equal(stageJobs(batch,'primary').length,56);
+ const q=batch.find(r=>r.arm==='secondary-single');assert.equal(q.steps[0].family,'secondary');
+ assert.equal(stageJobs(batch,'secondary').length,14);
+ const agreed=batch.find(r=>r.arm==='mixed-agreement');
+ assert.equal(effectiveSteps(agreed).length,3);
+ agreed.answers=[' answer ','answer'];agreed.attempts=[{},{}];
+ assert.equal(effectiveSteps(agreed).length,2);
+ assert.equal(stageJobs([agreed],'primary').length,0);
+ assert.equal(aggregate(agreed.arm,agreed.answers),'answer');
+ agreed.answers=['x','y'];assert.equal(effectiveSteps(agreed).length,3);
+ assert.equal(stageJobs([agreed],'primary')[0].steps[0].role,'chair');
+ agreed.answers=[' ',''];assert.equal(effectiveSteps(agreed).length,3);
+ assert.equal(summarize(rows,OPTIMIZATION_ARMS).length,10);
+ assert.throws(()=>makeCells(cases,2,['single']));
 });
