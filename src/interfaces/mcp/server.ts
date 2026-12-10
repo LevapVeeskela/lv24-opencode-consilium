@@ -19,9 +19,12 @@ import { isRecord } from './validation.js';
 /** Максимум одновременно принятых (ожидающих или выполняющихся) tool-call. */
 const MAX_PENDING_TOOL_CALLS = 16;
 const MAX_CANCELLED_IDS = 256;
+const MAX_PENDING_TOOL_BYTES=8*1024*1024;
+const MAX_BUFFERED_OUTPUT_BYTES=8*1024*1024;
+const MAX_RESPONSE_BYTES=4*1024*1024;
 
 function requestIdKey(value: unknown): string | null {
-  if (typeof value === 'string') return `s:${value}`;
+  if (typeof value === 'string' && Buffer.byteLength(value)<=256) return `s:${value}`;
   if (typeof value === 'number' && Number.isSafeInteger(value)) return `n:${value}`;
   return null;
 }
@@ -32,21 +35,14 @@ export interface StartMcpServerOptions {
   stdout?: NodeJS.WritableStream;
 }
 
-function writeJsonLine(stream: NodeJS.WritableStream, message: unknown): void {
-  try {
-    stream.write(`${JSON.stringify(message)}\n`);
-  } catch (error) {
-    process.stderr.write(`MCP write failed: ${describeError(error)}\n`);
-  }
-}
 
 async function processInputRequest(
   parsed:unknown,
-  stdout:NodeJS.WritableStream,
+  send:(message:unknown)=>void,
   version:string
 ):Promise<void>{
   const response=await handleMcpRequest(parsed,{version});
-  if(response!==null)writeJsonLine(stdout,response);
+  if(response!==null)send(response);
 }
 
 function stringifyConsoleValue(value: unknown): string {
@@ -85,14 +81,42 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   const stdin = opts.stdin ?? process.stdin;
   const stdout = opts.stdout ?? process.stdout;
 
+  const readAbort=new AbortController();
+  let outputFailed=false,transportClosed=false;
+  const failOutput=()=>{
+    if(outputFailed)return;
+    outputFailed=true;transportClosed=true;
+    readAbort.abort();cancelActiveConsilium();
+    // Drop a stalled output channel rather than leave a subprocess waiting
+    // indefinitely for a client which is no longer reading.
+    const writable=stdout as NodeJS.WritableStream&{destroy?:()=>void};
+    writable.destroy?.();
+  };
+  const send=(message:unknown)=>{
+    if(outputFailed)return;
+    try{
+      let line=JSON.stringify(message)+'\n';
+      if(Buffer.byteLength(line)>MAX_RESPONSE_BYTES){
+        const id=isRecord(message)?normalizeRequestId(message['id']):null;
+        // Oversized notifications need not be queued. A request still gets a
+        // small explicit failure instead of a truncated successful result.
+        if(id===null)return;
+        line=JSON.stringify(jsonRpcError(id,-32000,'Response exceeds limit'))+'\n';
+      }
+      const state=stdout as NodeJS.WritableStream&{writableLength?:number;destroyed?:boolean;writableEnded?:boolean};
+      if(state.destroyed||state.writableEnded||(state.writableLength??0)+Buffer.byteLength(line)>MAX_BUFFERED_OUTPUT_BYTES){failOutput();return;}
+      stdout.write(line);
+    }catch{failOutput();}
+  };
   const previousSink = getNotificationSink();
   setNotificationSink((message: Record<string, unknown>): void => {
-    writeJsonLine(stdout, message);
+    send(message);
   });
 
   const restoreConsole = redirectConsoleLogs();
 
   const onOutputError = (error: unknown): void => {
+    failOutput();
     process.stderr.write(`MCP stdout error: ${describeError(error)}\n`);
   };
 
@@ -103,35 +127,33 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   }
 
   let queue: Promise<void> = Promise.resolve();
-  let transportClosed = false;
-  let pendingToolCalls = 0;
+  let pendingToolCalls = 0,pendingBytes=0;
   const queuedIds = new Set<string>();
   const pendingIds = new Set<string>();
   const cancelledIds = new Set<string>();
 
-  const enqueueToolCall = (parsed: unknown, id: unknown): void => {
+  const enqueueToolCall = (parsed: unknown, id: unknown, bytes:number): void => {
     const key = requestIdKey(id);
     if (key === null || (typeof id === 'number' && !Number.isSafeInteger(id))) {
-      writeJsonLine(stdout, jsonRpcError(null, -32600, 'Invalid Request: tool id must be a string or safe integer'));
+      send(jsonRpcError(null, -32600, 'Invalid Request: tool id must be a string of at most 256 bytes or safe integer'));
       return;
     }
     // Never let a second in-flight call with the same id inherit cancellation.
     // Use null for the rejection to avoid completing the original client call.
     if (pendingIds.has(key)) {
-      writeJsonLine(stdout, jsonRpcError(null, -32600, 'Invalid Request: duplicate pending tool id'));
+      send(jsonRpcError(null, -32600, 'Invalid Request: duplicate pending tool id'));
       return;
     }
-    if (pendingToolCalls >= MAX_PENDING_TOOL_CALLS) {
-      writeJsonLine(
-        stdout,
-        jsonRpcError(normalizeRequestId(id), -32000, 'Server busy: too many pending tool calls')
+    if (pendingToolCalls >= MAX_PENDING_TOOL_CALLS||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES) {
+      send(
+        jsonRpcError(normalizeRequestId(id), -32000, 'Server busy: pending tool count or byte limit')
       );
       return;
     }
 
     pendingIds.add(key);
     queuedIds.add(key);
-    pendingToolCalls += 1;
+    pendingToolCalls += 1;pendingBytes+=bytes;
 
     queue = queue
       .then(async () => {
@@ -141,7 +163,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
           if (cancelledIds.delete(key)) return;
         }
         if (transportClosed) return;
-        await processInputRequest(parsed, stdout, version);
+        await processInputRequest(parsed, send, version);
       })
       .catch((error: unknown) => {
         process.stderr.write(`MCP handler error: ${describeError(error)}\n`);
@@ -149,16 +171,17 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
       .finally(() => {
         pendingIds.delete(key);
         cancelledIds.delete(key);
-        pendingToolCalls -= 1;
+        pendingToolCalls -= 1;pendingBytes-=bytes;
       });
   };
 
   const handleLine = (line: string): void => {
+    if(outputFailed)return;
     let parsed: unknown;
     try {
       parsed = parseMcpLine(line);
     } catch {
-      writeJsonLine(stdout, jsonRpcError(null, -32700, 'Parse error'));
+      send(jsonRpcError(null, -32700, 'Parse error'));
       return;
     }
 
@@ -166,14 +189,14 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
       const hasId=Object.prototype.hasOwnProperty.call(parsed,'id');
       const idKey=requestIdKey(parsed['id']);
       if(parsed['jsonrpc']!=='2.0'||hasId&&idKey===null){
-        writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: version or id'));return;
+        send(jsonRpcError(null,-32600,'Invalid Request: version or id'));return;
       }
       if(hasId&&idKey!==null&&pendingIds.has(idKey)){
-        writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: duplicate pending id'));return;
+        send(jsonRpcError(null,-32600,'Invalid Request: duplicate pending id'));return;
       }
       const method = parsed['method'];
       if (method === 'notifications/cancelled') {
-        if(hasId){writeJsonLine(stdout,jsonRpcError(null,-32600,'Invalid Request: notification must not have an id'));return;}
+        if(hasId){send(jsonRpcError(null,-32600,'Invalid Request: notification must not have an id'));return;}
         const cancelParams = isRecord(parsed['params']) ? parsed['params'] : undefined;
         const target = cancelParams?.['requestId'];
         const key = requestIdKey(target);
@@ -191,26 +214,30 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
       }
       if (method === 'tools/call') {
         if (!hasId) {
-          writeJsonLine(
-            stdout,
+          send(
             jsonRpcError(null, -32600, 'Invalid Request: tools/call requires an id')
           );
           return;
         }
-        enqueueToolCall(parsed, parsed['id']);
+        enqueueToolCall(parsed, parsed['id'],Buffer.byteLength(line));
         return;
       }
     }
 
     // Control methods and notifications never wait behind a long council run.
     const key=isRecord(parsed)?requestIdKey(parsed['id']):null;
-    if(key!==null&&pendingIds.size>=MAX_PENDING_TOOL_CALLS*2){
-      writeJsonLine(stdout,jsonRpcError(normalizeRequestId(isRecord(parsed)?parsed['id']:undefined),-32000,'Server busy: too many pending requests'));return;
+    // The remaining well-formed notifications have no side effects or reply.
+    // Avoid accumulating promises for a notification flood.
+    if(key===null&&isRecord(parsed)&&typeof parsed['method']==='string')return;
+    if(key===null){send(jsonRpcError(null,-32600,'Invalid Request'));return;}
+    const bytes=Buffer.byteLength(line);
+    if(pendingIds.size>=MAX_PENDING_TOOL_CALLS*2||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES){
+      send(jsonRpcError(normalizeRequestId(isRecord(parsed)?parsed['id']:undefined),-32000,'Server busy: too many pending requests'));return;
     }
-    if(key!==null)pendingIds.add(key);
-    void processInputRequest(parsed, stdout, version).catch((error:unknown)=>{
+    pendingIds.add(key);pendingBytes+=bytes;
+    void processInputRequest(parsed, send, version).catch((error:unknown)=>{
       process.stderr.write('MCP control handler error: '+describeError(error)+'\n');
-    }).finally(()=>{if(key!==null)pendingIds.delete(key);});
+    }).finally(()=>{pendingIds.delete(key);pendingBytes-=bytes;});
   };
 
   function cleanup(): void {
@@ -239,11 +266,10 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
 
   try {
     await readLines(stdin, handleLine, () => {
-      writeJsonLine(
-        stdout,
+      send(
         jsonRpcError(null, -32700, 'Parse error: input line exceeds 4 MiB')
       );
-    },()=>writeJsonLine(stdout,jsonRpcError(null,-32700,'Parse error: invalid UTF-8 or incomplete frame')));
+    },()=>send(jsonRpcError(null,-32700,'Parse error: invalid UTF-8 or incomplete frame')),readAbort.signal);
     // Транспорт закрыт — отменяем активный запуск, не начинаем новые и не висим дольше таймаута.
     transportClosed = true;
     cancelActiveConsilium();
@@ -257,4 +283,5 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   } finally {
     cleanup();
   }
+  if(outputFailed)throw Error('MCP output transport unavailable or saturated');
 }

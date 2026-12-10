@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { PassThrough } from 'node:stream';
+import { PassThrough, Writable } from 'node:stream';
 import { handleMcpRequest, startMcpServer } from '../dist/mcp.js';
 import { PathContainmentError, isInside, resolveInside } from '../dist/shared/paths.js';
 
@@ -279,4 +279,32 @@ test('MCP UTF-8 byte framing resynchronizes after corrupt and oversized lines, r
  assert.equal(replies.filter(x=>x.error?.code===-32700).length,3);
  assert.equal(replies.filter(x=>x.id==='Проверка'&&x.result).length,1);
  assert.ok(!replies.some(x=>x.id==='incomplete'));
+});
+
+test('MCP cumulative pending bytes reject a third 3 MiB call even below the count cap',async()=>{
+ const padding='x'.repeat(3*1024*1024);
+ const calls=[1,2,3].map(id=>({jsonrpc:'2.0',id,method:'tools/call',params:{name:'consilium_list_agents',arguments:{padding}}}));
+ const r=await runServer(calls);
+ assert.equal(r.find(x=>x.id===3).error.code,-32000);
+ assert.equal(r.filter(x=>x.result).length,2);
+});
+test('MCP bounds IDs in bytes for both direct and wire handlers',async()=>{
+ const bad={jsonrpc:'2.0',id:'Я'.repeat(129),method:'ping'};
+ assert.equal((await handleMcpRequest(bad)).error.code,-32600);
+ const r=await runServer([bad,{...bad,id:'Я'.repeat(128)}]);
+ assert.equal(r[0].error.code,-32600);assert.ok(r.find(x=>x.id==='Я'.repeat(128)).result);
+});
+test('MCP stalled output stops admission rather than accumulating unbounded writes',{timeout:15000},async()=>{
+ const stdin=new PassThrough(),stdout=new Writable({write(_chunk,_encoding,_callback){/* deliberate non-reader */}});
+ let peak=0;const write=stdout.write.bind(stdout);
+ stdout.write=(...args)=>{const r=write(...args);peak=Math.max(peak,stdout.writableLength);return r;};
+ const running=assert.rejects(startMcpServer({stdin,stdout,version:'test'}),/output transport unavailable or saturated/);
+ // tools/list returns a large schema. Reuse 32 distinct IDs per batch and
+ // allow the already bounded control requests to settle between batches.
+ for(let batch=0;batch<1000&&!stdout.destroyed;batch++){
+  stdin.write(Array.from({length:32},(_,i)=>JSON.stringify({jsonrpc:'2.0',id:batch*32+i,method:'tools/list'})).join('\n')+'\n');
+  await new Promise(r=>setImmediate(r));
+ }
+ assert.equal(stdout.destroyed,true);await running;
+ assert.ok(peak>0&&peak<=8*1024*1024);stdin.destroy();
 });

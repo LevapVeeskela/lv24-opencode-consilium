@@ -63,7 +63,7 @@ test('RDC executes explicit read_only route and validates normalized event strea
   assert.equal(r.status,'completed');assert.equal(r.text,'Remote review');assert.equal(r.remoteRunId,'r1');assert.equal(r.cleanup,'remote-terminal');
   assert.equal(f.calls[0].args.permissionMode,'read_only');assert.equal(f.calls[0].args.cwd,'C:\\isolated');assert.equal(f.calls[0].args.model,'test-model');
   assert.equal(f.calls[0].args.extraArgs,undefined);assert.equal(f.calls[0].args.env,undefined);
-  assert.equal(f.calls[1].args.cursor,1);assert.equal(f.calls[1].args.includeThinking,false);
+  assert.equal(f.calls[1].args.cursor,1);assert.equal(f.calls[1].args.includeThinking,true);
 });
 test('RDC refuses tool activity and bad correlation, requests stop, and distinguishes confirmed cancellation',async t=>{
   const a=remote(t);
@@ -159,4 +159,36 @@ test('RDC stdio gateway performs real subprocess handshake and normalized start/
   writeFileSync(script,body);
   const r=await dispatchExternalAgent(registry([a]),options());
   assert.equal(r.status,'completed');assert.equal(r.cleanup,'remote-terminal');assert.equal(r.text,'MCP remote review');
+});
+
+test('RDC requires complete cursor coverage and immutable terminal state; no answer on gaps or contradictory continuation',async t=>{
+ const a=remote(t),ev=(seq,event='text',payload={text:'Synthetic review'})=>({v:1,run_id:'r1',seq,ts:'2026-12-07T10:00:00Z',agent:'codex',event,payload});
+ const base={runId:'r1',agent:'codex',status:'completed',exitCode:0};
+ const first={...base,events:[ev(1)],nextCursor:1,totalEvents:2};
+ for(const [name,next] of [
+  ['gap',{...base,events:[],nextCursor:2,totalEvents:2,hasMore:false}],
+  ['duplicate',{...base,events:[ev(1)],nextCursor:2,totalEvents:2,hasMore:false}],
+  ['resurrected',{...base,status:'running',exitCode:undefined,events:[ev(2)],nextCursor:2,totalEvents:2,hasMore:false}],
+  ['changed total',{...base,events:[ev(2)],nextCursor:2,totalEvents:3,hasMore:true}],
+  ['changed exit',{...base,exitCode:1,events:[ev(2)],nextCursor:2,totalEvents:2,hasMore:false}],
+  ['bad pagination',{...base,events:[ev(2)],nextCursor:2,totalEvents:2,hasMore:true}]
+ ]){
+  const calls=[];
+  const r=await dispatchExternalAgent(registry([a]),options(),{rdc:async(tool,args)=>{
+   calls.push(tool);
+   if(tool==='start_agent_run')return first;
+   if(tool==='read_agent_stream'){assert.equal(args.cursor,1);assert.equal(args.includeThinking,true);return next;}
+   return {runId:'wrong',status:'cancelled',stopped:true};
+  }});
+  assert.equal(r.status,'failed',name);assert.equal(r.cleanup,'unconfirmed',name);assert.equal(r.text,undefined);
+  assert.deepEqual(calls,['start_agent_run','read_agent_stream','stop_agent_run']);
+ }
+ const valid=await dispatchExternalAgent(registry([a]),options(),{rdc:async tool=>tool==='start_agent_run'?{...first,events:[ev(1,'thinking',{text:'private fixture'})]}:{...base,events:[ev(2)],nextCursor:2,totalEvents:2,hasMore:false}});
+ assert.equal(valid.status,'completed');assert.equal(valid.text,'Synthetic review');assert.ok(!JSON.stringify(valid).includes('private fixture'));
+});
+test('RDC cannot conceal a tool event in a terminal paginated response',async t=>{
+ const a=remote(t),ev=(seq,event,payload)=>({v:1,run_id:'r1',seq,ts:'2026-12-07T10:00:00Z',agent:'codex',event,payload});
+ const base={runId:'r1',agent:'codex',status:'completed',exitCode:0,totalEvents:2};
+ const r=await dispatchExternalAgent(registry([a]),options(),{rdc:async tool=>tool==='start_agent_run'?{...base,events:[ev(1,'text',{text:'Synthetic'})],nextCursor:1}:{...base,events:[ev(2,'tool_call',{name:'fixture'})],nextCursor:2,hasMore:false}});
+ assert.equal(r.status,'invalid-result');assert.equal(r.cleanup,'remote-terminal');assert.equal(r.text,undefined);
 });

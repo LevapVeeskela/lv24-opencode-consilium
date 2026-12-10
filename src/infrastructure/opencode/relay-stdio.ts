@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { isAbsolute } from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
+import {parseStrictJson} from '../../shared/strict-json.js';
 import { isRecord } from '../../shared/record.js';
 import type { RelayTransport,RelayTool } from '../../domain/council/relay-transport.js';
 export type RdcTool='start_agent_run'|'read_agent_stream'|'stop_agent_run';
@@ -19,7 +19,7 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
   return (tool, input, timeoutMs,signal) => new Promise((resolve,reject)=>{
     if(signal?.aborted){reject(new Error('Relay cancelled'));return;}
     const child = spawn(spec.command,spec.args,{stdio:['pipe','pipe','ignore'],windowsHide:true,shell:false,detached:process.platform!=='win32',windowsVerbatimArguments:spec.windowsVerbatimArguments});
-    const decoder = new StringDecoder('utf8');
+    const decoder = new TextDecoder('utf8',{fatal:true,ignoreBOM:true});
     let buffer = '', bytes = 0, phase = 0, settled = false;
     const finish = (error?: Error, value?: unknown) => {
       if (settled) return;
@@ -44,16 +44,16 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
       if(settled) return;
       bytes += chunk.length;
       if(bytes>1024*1024) {finish(new Error('Relay response exceeds limit'));return;}
-      buffer += decoder.write(chunk);
+      try{buffer += decoder.decode(chunk,{stream:true});}catch{finish(new Error('Invalid relay UTF-8'));return;}
       for (;;) {
         const end = buffer.indexOf('\n');
         if(end<0) break;
         const line=buffer.slice(0,end).trim(); buffer=buffer.slice(end+1);
         if(!line) continue;
         try {
-          const response: unknown = JSON.parse(line);
+          const response: unknown = parseStrictJson(line);
           if(!isRecord(response) || response.jsonrpc!=='2.0') throw new Error('protocol');
-          if(response.id===undefined) continue;
+          if(response.id===undefined){if(typeof response.method!=='string'||response.result!==undefined||response.error!==undefined)throw Error('Invalid notification');continue;}
           if(response.error!==undefined || !isRecord(response.result)) throw new Error('RPC failure');
           if(phase===0 && response.id===1) {
             if(response.result.protocolVersion!=='2024-11-05') throw new Error('protocol version');
@@ -62,9 +62,9 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
             send({jsonrpc:'2.0',id:2,method:'tools/call',params:{name:tool,arguments:input}});
           } else if(phase===1 && response.id===2) {
             const result=response.result;
-            if(result.isError===true) throw new Error('tool failed');
+            if(result.isError!==undefined&&result.isError!==false) throw new Error('tool failed');
             if(!Array.isArray(result.content)||result.content.length!==1||!isRecord(result.content[0])||typeof result.content[0].text!=='string') throw new Error('tool content');
-            finish(undefined,JSON.parse(result.content[0].text));
+            finish(undefined,parseStrictJson(result.content[0].text));
             return;
           } else throw new Error('unexpected response ID');
         } catch {finish(new Error('Relay MCP protocol/tool failure'));return;}

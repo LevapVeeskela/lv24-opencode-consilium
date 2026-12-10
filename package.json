@@ -65,7 +65,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "eval:report": "node scripts/eval-report.mjs",
-    "package:verify": "node scripts/verify-package.mjs"
+    "package:verify": "node scripts/verify-package.mjs",
+    "release:readiness": "node scripts/release-readiness.mjs"
   },
   "keywords": [
     "opencode",

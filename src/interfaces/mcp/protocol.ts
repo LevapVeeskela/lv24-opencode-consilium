@@ -85,7 +85,7 @@ export function jsonRpcError(
 }
 
 export function normalizeRequestId(value: unknown): RequestId {
-  if (typeof value === 'string' || typeof value === 'number' && Number.isSafeInteger(value)) return value;
+  if (typeof value === 'string' && Buffer.byteLength(value)<=256 || typeof value === 'number' && Number.isSafeInteger(value)) return value;
   return null;
 }
 
@@ -107,13 +107,15 @@ export function readLines(
   stream:NodeJS.ReadableStream,
   onLine:(line:string)=>void,
   onOversizedLine:()=>void,
-  onInvalidLine:()=>void=()=>{}
+  onInvalidLine:()=>void=()=>{},
+  signal?:AbortSignal
 ):Promise<void>{
   return new Promise<void>(resolve=>{
     let buffer=Buffer.alloc(0),size=0,discarding=false,finished=false;
     const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
     function finish(){
       if(finished)return;finished=true;
+      signal?.removeEventListener('abort',onAbort);
       stream.off('data',onData);stream.off('end',onEnd);
       stream.off('close',finish);stream.off('error',onError);
       resolve();
@@ -140,7 +142,7 @@ export function readLines(
     function onData(chunk:Buffer|string){
       const bytes=typeof chunk==='string'?Buffer.from(chunk):chunk;
       let start=0;
-      while(start<bytes.length){
+      while(start<bytes.length&&!finished){
         const end=bytes.indexOf(10,start);
         if(end===-1){append(bytes.subarray(start));break;}
         append(bytes.subarray(start,end));complete();start=end+1;
@@ -155,8 +157,10 @@ export function readLines(
     function onError(error:unknown){
       process.stderr.write('MCP stdin error: '+describeError(error)+'\n');finish();
     }
+    function onAbort(){stream.pause();finish();}
     const state=stream as NodeJS.ReadableStream&{readableEnded?:boolean;destroyed?:boolean};
-    if(state.readableEnded===true||state.destroyed===true){resolve();return;}
+    if(signal?.aborted||state.readableEnded===true||state.destroyed===true){resolve();return;}
+    signal?.addEventListener('abort',onAbort,{once:true});
     stream.on('data',onData);stream.on('end',onEnd);
     stream.on('close',finish);stream.on('error',onError);
   });
