@@ -17,10 +17,37 @@ async function freePort(){
  const s=createServer().listen(0,host);await once(s,'listening');
  const {port}=s.address();await new Promise(r=>s.close(r));return port;
 }
-async function listening(port){
+async function probeListener(port){
  const s=createConnection({host,port});
- try{await once(s,'connect');return true;}catch(e){if(e.code==='ECONNREFUSED')return false;throw e;}finally{s.destroy();}
+ const result=new Promise((resolve,reject)=>{
+  s.setTimeout(300);
+  s.once('connect',()=>resolve(true));
+  s.once('timeout',()=>resolve(undefined));
+  s.once('error',e=>{
+   if(e.code==='ECONNREFUSED')resolve(false);
+   else if(e.code==='ECONNRESET')resolve(undefined);
+   else reject(e);
+  });
+ });
+ try{return await result;}finally{s.destroy();}
 }
+// Darwin may reset a connection already pending when the owning process
+// group dies. Reset/timeout is inconclusive, never evidence of closure.
+async function listening(port,probe=probeListener){
+ for(let i=0;i<5;i++){
+  const result=await probe(port);
+  if(result===true||result===false)return result;
+  if(i<4)await pause(50);
+ }
+ throw Error('Loopback listener observation unconfirmed');
+}
+test('worker listener probe retries uncertainty without treating reset as closure',async()=>{
+ const probe=states=>async()=>states.shift();
+ assert.equal(await listening(12345,probe([undefined,true])),true);
+ assert.equal(await listening(12345,probe([undefined,false])),false);
+ await assert.rejects(listening(12345,probe([undefined,undefined,undefined,undefined,undefined])),/unconfirmed/);
+ await assert.rejects(listening(12345,async()=>{throw Error('unexpected socket error');}),/unexpected socket error/);
+});
 async function until(check,ms=90000){
  const end=Date.now()+ms;
  do{if(await check())return;await pause(50);}while(Date.now()<end);

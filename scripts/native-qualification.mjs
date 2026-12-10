@@ -9,7 +9,23 @@ export const LIVE_TASK = 'Compute 2 + 3. Return only the number.';
 export const LIVE_TOOL_NAMES = ['', 'consilium_', 'consilium.', 'consilium-', 'consilium ']
   .flatMap(prefix => ['managed', 'managed_status'].map(name => prefix + name));
 const REQUEST_LIMIT = 3;
-const taskHash = createHash('sha256').update(JSON.stringify(LIVE_TASK)).digest('hex');
+const cases=Object.freeze({
+ 'arithmetic-legacy':Object.freeze({task:LIVE_TASK,answer:'5'}),
+ 'record-selection-v1':Object.freeze({task:'Records: A has priority 2; B has priority 7; C has priority 4. Return only the ID of the highest-priority record.',answer:'B'}),
+ 'dependency-order-v1':Object.freeze({task:'Task C depends on A; task B depends on C. Return the only valid execution order as comma-separated task IDs without spaces.',answer:'A,C,B'}),
+ 'literal-transform-v1':Object.freeze({task:'Convert the lowercase ASCII word ready to uppercase. Return only the transformed word.',answer:'READY'}),
+});
+export const NATIVE_CASE_IDS=Object.freeze(Object.keys(cases));
+export function nativeCase(id='arithmetic-legacy'){
+ if(!Object.hasOwn(cases,id))throw Error('Unknown preregistered native case');
+ const c=cases[id];
+ return Object.freeze({id,...c,taskHash:createHash('sha256').update(JSON.stringify(c.task)).digest('hex')});
+}
+export const NATIVE_CASES_SHA256=createHash('sha256').update(JSON.stringify(NATIVE_CASE_IDS.map(id=>nativeCase(id)))).digest('hex');
+export function nativePrompt(caseId){
+ const spec=nativeCase(caseId);
+ return 'First call managed_status with {} to inspect the local council. After receiving its result, call managed with execute true and the exact task '+JSON.stringify(spec.task)+'. Make one call at a time. After receiving the completed council result, reply with only its exact requested answer. Do not solve directly or repeat any tool call.';
+}
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -19,13 +35,14 @@ export function parseNativeSmokeArgs([exe, manifest, ...flags]) {
   const execute = flags.length === 1 && flags[0] === '--execute';
   const routed = flags[0] === '--router-manifest';
   const multi = routed && flags.length === 3 && flags[2] === '--multi-tool';
-  const live = routed && flags.length === 3 && flags[2] === '--autonomous-execute';
+  const live = routed && (flags.length === 3 || flags.length === 5 && flags[3] === '--case') && flags[2] === '--autonomous-execute';
+  const caseId=live&&flags.length===5?nativeCase(flags[4]).id:undefined;
   const routerFile = routed && (flags.length === 2 || multi || live) ? flags[1] : undefined;
   if (!exe || !manifest || !isAbsolute(exe) || !isAbsolute(manifest) ||
       (flags.length && !execute && !routerFile) || (routerFile && !isAbsolute(routerFile))) {
-    throw Error('Usage: node scripts/smoke-native-opencode.mjs <absolute-opencode-executable> <absolute-managed-manifest> [--execute | --router-manifest <absolute-router-manifest> [--multi-tool | --autonomous-execute]]');
+    throw Error('Usage: node scripts/smoke-native-opencode.mjs <absolute-opencode-executable> <absolute-managed-manifest> [--execute | --router-manifest <absolute-router-manifest> [--multi-tool | --autonomous-execute [--case <preregistered-id>]]]');
   }
-  return {exe, manifest, routerFile, execute, multi, live};
+  return {exe, manifest, routerFile, execute, multi, live,...(caseId?{caseId}:{})};
 }
 
 class QualificationProtocolError extends Error {}
@@ -113,7 +130,7 @@ function validStatus(value) {
     value.profileCount === 1 && value.expertCount === 1;
 }
 
-function receiptChecks(value, profileId, expertName) {
+function receiptChecks(value, profileId, expertName, spec) {
   const roles = Array.isArray(value?.roles) ? value.roles : [];
   const receipts = Array.isArray(value?.receipts) ? value.receipts : [];
   const sessions = Array.isArray(value?.sessions) ? value.sessions : [];
@@ -128,7 +145,7 @@ function receiptChecks(value, profileId, expertName) {
     completed: value?.status === 'completed',
     dispatched: value?.execution === true && value.dispatchAttempted === true,
     launchCount: value?.serverLaunches === 1,
-    taskMatches: value?.taskHash === taskHash,
+    taskMatches: value?.taskHash === spec.taskHash,
     rounds: value?.rounds === 1 && value.revisionRounds === 0,
     approvedRoles: roles.length === 1 && roles[0]?.agentId === profileId &&
       JSON.stringify(roles[0]?.phases) === '["expert","chair"]',
@@ -143,23 +160,23 @@ function receiptChecks(value, profileId, expertName) {
     expertPhase: validPhase(receipts[0], 'expert', expertName, false),
     chairPhase: validPhase(receipts[1], 'chair', 'general', true),
     answerText: typeof value?.answer === 'string',
-    answerCorrect: correctAnswer(value?.answer),
+    answerCorrect: spec.id==='arithmetic-legacy'?correctAnswer(value?.answer):typeof value?.answer==='string'&&value.answer.trim()===spec.answer,
   };
   return {
     valid: Object.values(checks).every(Boolean),
-    checks: {...checks, answerIncludesExpectedNumber: checks.answerText && /\b5\b/.test(value.answer)},
+    checks: {...checks,...(spec.id==='arithmetic-legacy'?{answerIncludesExpectedNumber: checks.answerText && /\b5\b/.test(value.answer)}:{})},
   };
 }
 
-function validArguments(args, execution) {
+function validArguments(args, execution, spec) {
   if (typeof args !== 'string' || args.length > 1024) return false;
   const value = parseQualificationJson(args);
   return record(value) && (execution
-    ? Object.keys(value).length === 2 && value.task === LIVE_TASK && value.execute === true
+    ? Object.keys(value).length === 2 && value.task === spec.task && value.execute === true
     : Object.keys(value).length === 0);
 }
 
-function verifyHistory(messages, emitted, resultBytes, checkCouncil) {
+function verifyHistory(messages, emitted, resultBytes, checkCouncil, spec) {
   if (!Array.isArray(messages)) throw new QualificationProtocolError('invalid-history');
   let calls = 0, results = 0, councilId;
   for (const message of messages) {
@@ -169,7 +186,7 @@ function verifyHistory(messages, emitted, resultBytes, checkCouncil) {
       const [call] = Array.isArray(message.tool_calls) ? message.tool_calls : [];
       if (message.role !== 'assistant' || !expected || message.tool_calls.length !== 1 || calls !== results ||
           call?.id !== expected.id || call.type !== 'function' || call.function?.name !== expected.name ||
-          !validArguments(call.function.arguments, calls === 1)) throw new QualificationProtocolError('uncorrelated-tool-history');
+          !validArguments(call.function.arguments, calls === 1,spec)) throw new QualificationProtocolError('uncorrelated-tool-history');
       calls++;
     }
     if (message?.role !== 'tool') continue;
@@ -204,11 +221,12 @@ function authorizedTools(tools) {
 
 /** Fail-closed gate for the live provider response. The transaction spans HTTP read,
  * model inference, any ownership handoff, and eligibility to send original bytes. */
-export function createNativeQualification({profileId, expertName, infer, releaseRouter, verifyCouncil, restartRouter}) {
+export function createNativeQualification({profileId, expertName, infer, releaseRouter, verifyCouncil, restartRouter,caseId}) {
+  const spec=nativeCase(caseId);
   const emitted = [], resultBytes = [];
   let requests = 0, inFlight = false, terminalStop = false, failure, failureDetail, councilLaunchId, initialUserMessages, councilChecks;
   const checkCouncil = value => {
-    const {valid, checks} = receiptChecks(value, profileId, expertName);
+    const {valid, checks} = receiptChecks(value, profileId, expertName,spec);
     councilChecks = checks;
     return valid;
   };
@@ -217,7 +235,7 @@ export function createNativeQualification({profileId, expertName, infer, release
   return {
     fail,
     assertHealthy,
-    snapshot: () => ({requests, failure, failureDetail, councilChecks, terminalStop, statusForwarded: emitted.length > 0,
+    snapshot: () => ({caseId:spec.id,taskHash:spec.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,requests, failure, failureDetail, councilChecks, terminalStop, statusForwarded: emitted.length > 0,
       executionForwarded: emitted.length === 2, statusCorrelated: resultBytes.length > 0,
       councilCorrelated: resultBytes.length === 2, councilLaunchId}),
     begin() {
@@ -241,7 +259,7 @@ export function createNativeQualification({profileId, expertName, infer, release
           const serializedUserMessages = JSON.stringify(userMessages);
           initialUserMessages ??= serializedUserMessages;
           if (initialUserMessages !== serializedUserMessages) throw new QualificationProtocolError('changed-user-history');
-          councilLaunchId = verifyHistory(request.messages, emitted, resultBytes, checkCouncil) ?? councilLaunchId;
+          councilLaunchId = verifyHistory(request.messages, emitted, resultBytes, checkCouncil,spec) ?? councilLaunchId;
           if (step === 2) {
             stage = 'council-launch-verification';
             await verifyCouncil(councilLaunchId);
@@ -256,11 +274,11 @@ export function createNativeQualification({profileId, expertName, infer, release
           stage = 'router-completion-validation';
           const {tool, finish, content} = parseCompletion(response);
           if (step === 2) {
-            if (finish !== 'stop' || content.trim() !== '5') throw new QualificationProtocolError('incorrect-final-answer');
+            if (finish !== 'stop' || content.trim() !== spec.answer) throw new QualificationProtocolError('incorrect-final-answer');
             terminalStop = true;
           } else {
             if (!tool || tool.name !== names[step] || emitted.some(call => call.id === tool.id) ||
-                !validArguments(tool.args, step === 1)) throw new QualificationProtocolError('invalid-tool-call');
+                !validArguments(tool.args, step === 1,spec)) throw new QualificationProtocolError('invalid-tool-call');
             if (step === 1) {
               stage = 'router-handoff';
               await releaseRouter();

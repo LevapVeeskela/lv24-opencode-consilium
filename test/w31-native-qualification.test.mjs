@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {createNativeQualification, LIVE_TASK} from '../scripts/native-qualification.mjs';
+import {createNativeQualification, LIVE_TASK, nativeCase, nativePrompt, NATIVE_CASE_IDS, NATIVE_CASES_SHA256, parseNativeSmokeArgs} from '../scripts/native-qualification.mjs';
 
 const statusName = 'consilium_managed_status';
 const managedName = 'consilium_managed';
@@ -53,10 +53,10 @@ const statusHistory = [userMessage, assistant(statusCall), result(statusCall, st
 const councilHistory = [...statusHistory, assistant(runCall), result(runCall, receipt)];
 const request = messages => ({stream: true, messages, tools});
 
-function harness({response = [tool(statusCall), tool(runCall), stop], release = async () => {}} = {}) {
+function harness({response = [tool(statusCall), tool(runCall), stop], release = async () => {},caseId} = {}) {
   const events = [];
   const gate = createNativeQualification({
-    profileId: 'approved', expertName: 'expert-one',
+    profileId: 'approved', expertName: 'expert-one',caseId,
     async infer(v) {events.push(['infer', v.messages]); return response.shift();},
     async releaseRouter() {events.push(['release']); await release();},
     async verifyCouncil(id) {events.push(['verify', id]);},
@@ -287,3 +287,43 @@ test('legacy function history cannot be inserted around an otherwise valid recei
  await assert.rejects(send([...statusHistory,{role:'function',name:'shell',content:'synthetic'}]));
  assert.equal(gate.snapshot().executionForwarded,false);assert.equal(events.some(([e])=>e==='release'),false);
 });
+
+test('preregistered cases are explicit live-only CLI choices and preserve the legacy default',()=>{
+ const [exe,council,router]=process.platform==='win32'?['C:\\native.exe','C:\\council.json','C:\\router.json']:['/native','/council.json','/router.json'];
+ const flags=[exe,council,'--router-manifest',router,'--autonomous-execute'];
+ assert.equal(nativeCase().task,LIVE_TASK);
+ assert.equal(new Set(NATIVE_CASE_IDS.map(id=>nativeCase(id).taskHash)).size,4);
+ assert.match(NATIVE_CASES_SHA256,/^[a-f0-9]{64}$/);
+ for(const id of NATIVE_CASE_IDS){
+  assert.equal(parseNativeSmokeArgs([...flags,'--case',id]).caseId,id);
+  assert.ok(nativePrompt(id).includes(JSON.stringify(nativeCase(id).task)));
+ }
+ assert.throws(()=>parseNativeSmokeArgs([...flags,'--case','constructor']),/Unknown preregistered/);
+ assert.throws(()=>parseNativeSmokeArgs([exe,council,'--execute','--case','record-selection-v1']),/Usage/);
+ assert.throws(()=>parseNativeSmokeArgs([exe,council,'--router-manifest',router,'--case','record-selection-v1']),/Usage/);
+ assert.throws(()=>nativeCase('unregistered'));
+});
+for(const caseId of NATIVE_CASE_IDS.slice(1)){
+ test('preregistered native case '+caseId+' binds task, receipt and exact final answer',async()=>{
+  const spec=nativeCase(caseId),taskCall=call('run-id',managedName,JSON.stringify({task:spec.task,execute:true}));
+  const correct={...receipt,taskHash:spec.taskHash,answer:spec.answer};
+  const finish=value=>stream([choice({content:value})],[choice({},'stop')]);
+  const history=value=>[...statusHistory,assistant(taskCall),result(taskCall,value)];
+  const ok=harness({caseId,response:[tool(statusCall),tool(taskCall),finish(spec.answer)]});
+  await ok.send([userMessage]);await ok.send(statusHistory);await ok.send(history(correct));
+  assert.equal(ok.gate.snapshot().terminalStop,true);
+  assert.equal(ok.gate.snapshot().taskHash,spec.taskHash);
+  assert.equal(ok.gate.snapshot().caseSuiteSha256,NATIVE_CASES_SHA256);
+  for(const bad of [{...correct,taskHash:receipt.taskHash},{...correct,answer:'incorrect'},{...correct,answer:spec.answer+' explanation'}]){
+   const x=harness({caseId,response:[tool(statusCall),tool(taskCall),finish(spec.answer)]});
+   await x.send([userMessage]);await x.send(statusHistory);await assert.rejects(x.send(history(bad)));
+   assert.equal(x.events.some(([e])=>e==='restart'),false);
+  }
+  const wrong=harness({caseId,response:[tool(statusCall),tool(runCall),finish(spec.answer)]});
+  await wrong.send([userMessage]);await assert.rejects(wrong.send(statusHistory));
+  assert.equal(wrong.events.some(([e])=>e==='release'),false);
+  const final=harness({caseId,response:[tool(statusCall),tool(taskCall),finish(spec.answer+' explanation')]});
+  await final.send([userMessage]);await final.send(statusHistory);await assert.rejects(final.send(history(correct)));
+  assert.equal(final.gate.snapshot().terminalStop,false);
+ });
+}

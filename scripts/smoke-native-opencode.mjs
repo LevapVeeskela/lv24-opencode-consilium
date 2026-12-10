@@ -8,10 +8,11 @@ import {sampleResourceFree} from '../dist/infrastructure/hardware.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
 import {createLaunchJournal,inspectLaunchRecovery} from '../dist/infrastructure/managed-launch-journal.js';
 import {fileURLToPath} from 'node:url';
-import {createNativeQualification,LIVE_TASK,LIVE_TOOL_NAMES,parseNativeSmokeArgs,parseQualificationJson} from './native-qualification.mjs';
+import {createNativeQualification,nativeCase,nativePrompt,NATIVE_CASES_SHA256,LIVE_TOOL_NAMES,parseNativeSmokeArgs,parseQualificationJson} from './native-qualification.mjs';
 // Explicit operator-only smoke. No credentials or global configuration inherited.
 const started=performance.now();
-const {exe,manifest,routerFile,execute,multi,live}=parseNativeSmokeArgs(process.argv.slice(2));
+const {exe,manifest,routerFile,execute,multi,live,caseId}=parseNativeSmokeArgs(process.argv.slice(2));
+const selectedCase=nativeCase(caseId);
 const evidenceDir=mkdtempSync(join(tmpdir(),'consilium-native-smoke-'));
 console.log('EVIDENCE_DIR='+evidenceDir);
 // Live evidence contains metrics and states only. Host config and transcripts
@@ -193,7 +194,7 @@ try{
    routerDeadline=(live?started:performance.now())+routerPlan.deadlineMs;
    if(live){
      checkDeadline(plan.deadlineMs+HANDOFF_CLEANUP_MS);
-     gate=createNativeQualification({profileId:council.profileId,expertName:plan.experts[0].name,infer:queryRouter,
+     gate=createNativeQualification({caseId:selectedCase.id,profileId:council.profileId,expertName:plan.experts[0].name,infer:queryRouter,
        async releaseRouter(){
          const first=routerRun;
          checkDeadline(plan.deadlineMs+HANDOFF_CLEANUP_MS);
@@ -300,7 +301,7 @@ const conf={update:'disable',model:'fixture/fixture',providers:{fixture:{name:ro
 const file=join(dir,'opencode.json');writeFileSync(file,JSON.stringify(conf));writeFileSync(join(config,'opencode.json'),JSON.stringify({...conf,plugins:[]}));
 const env=envSubset(['path','systemroot','windir','temp','tmp','systemdrive','programfiles','programdata','comspec','pathext']);
 Object.assign(env,{HOME:home,USERPROFILE:home,APPDATA:config,LOCALAPPDATA:data,XDG_CONFIG_HOME:config,XDG_DATA_HOME:data,XDG_CACHE_HOME:cache,XDG_STATE_HOME:state,OPENCODE_CONFIG_DIR:config,OPENCODE_CONFIG:file,OPENCODE_CONFIG_CONTENT:JSON.stringify(conf),OPENCODE_DISABLE_MODELS_FETCH:'1',OPENCODE_DISABLE_AUTOUPDATE:'1',OPENCODE_PASSWORD:randomBytes(32).toString('hex'),CONSILIUM_MANAGED_MANIFEST:hostManifest,CONSILIUM_MANAGED_ALLOW_EXECUTION:execute||live?'1':'0'});
-const prompt=live?`First call managed_status with {} to inspect the local council. After receiving its result, call managed with execute true and the exact task "${LIVE_TASK}". Make one call at a time. After receiving the completed council result, reply with only its numeric answer. Do not solve directly or repeat any tool call.`:multi?'First call managed_status with an empty object to inspect the local council. After receiving its result, call managed with task Compute 2 + 3 and execute false. Make two separate sequential tool calls; do not solve the math yourself. Report the plan status.':routerPlan?'Use the managed tool once to plan a council for task: Compute 2 + 3. Set execute to false. Do not solve directly; use the actual tool call. After the tool response, briefly report the status.':'Run the managed consilium tool for a local test.';
+const prompt=live?nativePrompt(selectedCase.id):multi?'First call managed_status with an empty object to inspect the local council. After receiving its result, call managed with task Compute 2 + 3 and execute false. Make two separate sequential tool calls; do not solve the math yourself. Report the plan status.':routerPlan?'Use the managed tool once to plan a council for task: Compute 2 + 3. Set execute to false. Do not solve directly; use the actual tool call. After the tool response, briefly report the status.':'Run the managed consilium tool for a local test.';
 const hostArgs=['run','--standalone','--model','fixture/fixture','--agent','general','--format','json','--archived',...(live?['--title','Consilium native qualification']:[]),prompt];
 const hostMarker=join(dir,'native-exit');
 if(live)checkDeadline();
@@ -366,7 +367,7 @@ if(live){
      hostCleanup&&routersClean&&councilPortClosed&&routerPortClosed&&deviceLeaseMissing&&journalsMatch&&scratchRemoved;
    if(!passed)process.exitCode=1;
    evidence('evidence.json',{qualification:passed?'autonomous-live-pass':'autonomous-live-failure',
-     ...state,...(!state?.failure&&!passed?{failure:gate?'final-cleanup':liveStage}:{}),
+     caseId:selectedCase.id,taskHash:selectedCase.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,...state,...(!state?.failure&&!passed?{failure:gate?'final-cleanup':liveStage}:{}),
      providerSource:'local-router',liveReplies,statusForwarded:liveReplies>=1,executionForwarded:liveReplies>=2,
      hostCompleted,hostCleanup,routers,councilLaunchId,councilPortClosed,routerPortClosed,deviceLeaseMissing,journalsMatch,scratchRemoved,
      ...(councilLaunchId?{councilServerLaunches:1,councilPhasesCompleted:2}:{})});

@@ -43,3 +43,19 @@ SHA-256: b6ac35a5be930fe11b6ee032fa6ef2c154fad1b50652374d8902183f8e178e94.
 ## Local verification and limitations
 
 Targeted Windows integration/provider/cancellation suite 48/48; supervisor/integration 6 passed, one POSIX-only skip. First WSL run collided with Windows clean/build of shared dist (four missing-module test failures); isolated rerun after build finished passed 54/54, including actual POSIX supervisor and MCP integration. Node module graph: 266 modules, 1140 unique edges, zero cycles or forbidden layer edges. No new independent safety audit, no proof of adversarial whole-directory rollback protection and no arbitrary descendant sandbox guarantee. Hosted final-SHA CI, external independent review/custody and live inference still required.
+
+## W31 next live smoke cases (prospective, no inference)
+
+The existing arithmetic-legacy smoke remains the historical default; do not repeat its completed operation or remove its durable ledger. Three distinct fixed synthetic tasks are preregistered in scripts/native-qualification.mjs: record-selection-v1 (record ID selection), dependency-order-v1 (unique dependency order), literal-transform-v1 (ASCII transformation). These are intentionally small public diagnostic cases, not blind holdout tasks or a broad benchmark.
+
+The operator must explicitly select one of these cases with the existing autonomous execution flag:
+
+    node scripts/smoke-native-opencode.mjs <absolute-opencode-executable> <absolute-managed-manifest> --router-manifest <absolute-router-manifest> --autonomous-execute --case record-selection-v1
+
+Use the same command with dependency-order-v1 and literal-transform-v1, sequentially only, following hardware and shared lease admission. The current authorization is CPU-only; do not execute these commands until separate GPU authorization. Use the existing approved manifests and budgets; do not reclaim a retained lease, retry ambiguous execution, bypass the durable operation ledger, or change the case suite after seeing live results. Stop on resource, ownership or cleanup failure. Preserve negative receipts. No arbitrary task or answer may be supplied through the new flag.
+
+For new cases, the gate requires exact trimmed answer in the correlated council result and final stop, plus the exact case task hash, one status call, one managed execution call, prior router cleanup, one council launch/two phases, journal correlation, router readmission, natural host exit, port closure and lease release. No thresholds or safety checks are relaxed. Evidence records case ID, task hash and frozen suite hash without writing the task or answer into the public evidence report. Tests exercise the case matrix with synthetic provider responses and the existing CPU-only integration remains an arithmetic fixture; none are new real OpenCode/model execution. The legacy arithmetic case retains its previously declared accepted council formats.
+
+For W34, macOS run 48610263789 failed with ECONNRESET while observing a terminating listener after killing a synthetic coordinator (1117 pass, 1 fail, 8 skips). The fixture now treats reset/timeout as inconclusive, retries at most five times, and only returns false on ECONNREFUSED. Repeated uncertainty fails the test rather than counting as closure. Existing production confirmLoopbackClosed behavior is unchanged; the test changes do not establish physical macOS inference or arbitrary process-tree attestation.
+
+Frozen diagnostic suite SHA-256: ee335c161fb42a1eb148e53ead55ebba49afab399abe5de7b6948d5afb080dc4. WSL targeted W31/W34: 41/41 passed. This records local synthetic diagnostics, not model performance.
