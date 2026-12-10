@@ -31,6 +31,21 @@ const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const correctAnswer = value => typeof value === 'string' && /^(?:5|\*\*5\*\*|2\s*\+\s*3\s*=\s*5|The (?:result|answer) is 5)\.?$/i.test(value.trim());
 
+// Diagnostic categories are deliberately not scoring rules. Never include
+// model text, substrings or hashes of low-entropy answers in public evidence.
+export function describeNativeAnswer(value,caseId,phase='council'){
+ const spec=nativeCase(caseId);
+ if(typeof value!=='string')return 'missing';
+ const text=value.trim();
+ if(!text)return 'empty';
+ if(text===spec.answer)return 'exact';
+ if(phase==='council'&&spec.id==='arithmetic-legacy'&&correctAnswer(value))return 'legacy-accepted';
+ if(text.toUpperCase()===spec.answer.toUpperCase())return 'case-only';
+ if(text.replace(/[ \t\r\n]+/g,'')===spec.answer)return 'whitespace-only';
+ const wrapped=/^(?:\*\*([^\r\n]+)\*\*|\x60([^\r\n]+)\x60)$/.exec(text);
+ if(wrapped&&(wrapped[1]??wrapped[2])===spec.answer)return 'markdown-wrapper';
+ return 'other';
+}
 export function parseNativeSmokeArgs([exe, manifest, ...flags]) {
   const execute = flags.length === 1 && flags[0] === '--execute';
   const routed = flags[0] === '--router-manifest';
@@ -224,10 +239,15 @@ function authorizedTools(tools) {
 export function createNativeQualification({profileId, expertName, infer, releaseRouter, verifyCouncil, restartRouter,caseId}) {
   const spec=nativeCase(caseId);
   const emitted = [], resultBytes = [];
-  let requests = 0, inFlight = false, terminalStop = false, failure, failureDetail, councilLaunchId, initialUserMessages, councilChecks;
+  let requests = 0, inFlight = false, terminalStop = false, failure, failureDetail, councilLaunchId, initialUserMessages, councilChecks, councilAnswerDiagnostic, finalAnswerDiagnostic, observedCouncilLaunchId;
   const checkCouncil = value => {
     const {valid, checks} = receiptChecks(value, profileId, expertName,spec);
     councilChecks = checks;
+    councilAnswerDiagnostic=describeNativeAnswer(value?.answer,spec.id);
+    // An observed ID is not a verified launch. In a quality-only failure
+    // retain the structurally correlated ID for read-only terminal inspection.
+    if(Object.entries(checks).every(([k,v])=>k==='answerCorrect'||k==='answerIncludesExpectedNumber'||v===true))
+      observedCouncilLaunchId=value.sessions[0].launchRunId;
     return valid;
   };
   const fail = reason => {failure ??= reason;};
@@ -235,7 +255,7 @@ export function createNativeQualification({profileId, expertName, infer, release
   return {
     fail,
     assertHealthy,
-    snapshot: () => ({caseId:spec.id,taskHash:spec.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,requests, failure, failureDetail, councilChecks, terminalStop, statusForwarded: emitted.length > 0,
+    snapshot: () => ({caseId:spec.id,taskHash:spec.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,requests, failure, failureDetail, councilChecks, councilAnswerDiagnostic, finalAnswerDiagnostic, observedCouncilLaunchId, terminalStop, statusForwarded: emitted.length > 0,
       executionForwarded: emitted.length === 2, statusCorrelated: resultBytes.length > 0,
       councilCorrelated: resultBytes.length === 2, councilLaunchId}),
     begin() {
@@ -274,6 +294,7 @@ export function createNativeQualification({profileId, expertName, infer, release
           stage = 'router-completion-validation';
           const {tool, finish, content} = parseCompletion(response);
           if (step === 2) {
+            finalAnswerDiagnostic=finish==='stop'?describeNativeAnswer(content,spec.id,'final'):'unexpected-finish';
             if (finish !== 'stop' || content.trim() !== spec.answer) throw new QualificationProtocolError('incorrect-final-answer');
             terminalStop = true;
           } else {

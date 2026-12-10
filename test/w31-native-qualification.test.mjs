@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {createNativeQualification, LIVE_TASK, nativeCase, nativePrompt, NATIVE_CASE_IDS, NATIVE_CASES_SHA256, parseNativeSmokeArgs} from '../scripts/native-qualification.mjs';
+import {createNativeQualification, LIVE_TASK, nativeCase, nativePrompt, describeNativeAnswer, NATIVE_CASE_IDS, NATIVE_CASES_SHA256, parseNativeSmokeArgs} from '../scripts/native-qualification.mjs';
 
 const statusName = 'consilium_managed_status';
 const managedName = 'consilium_managed';
@@ -327,3 +327,33 @@ for(const caseId of NATIVE_CASE_IDS.slice(1)){
   assert.equal(final.gate.snapshot().terminalStop,false);
  });
 }
+
+test('answer diagnostics are bounded categories, never broaden acceptance or authorize readmission',async()=>{
+ const caseId='dependency-order-v1',spec=nativeCase(caseId);
+ const taskCall=call('run-id',managedName,JSON.stringify({task:spec.task,execute:true}));
+ const valid={...receipt,taskHash:spec.taskHash,answer:spec.answer};
+ for(const [answer,category] of [['A, C, B','whitespace-only'],['a,c,b','case-only'],['**A,C,B**','markdown-wrapper'],['private synthetic unexpected answer','other'],['   ','empty'],[undefined,'missing']]){
+  const x=harness({caseId,response:[tool(statusCall),tool(taskCall)]});
+  await x.send([userMessage]);await x.send(statusHistory);
+  await assert.rejects(x.send([...statusHistory,assistant(taskCall),result(taskCall,{...valid,answer})]));
+  const state=x.gate.snapshot();
+  assert.equal(state.councilAnswerDiagnostic,category);
+  assert.equal(state.councilCorrelated,false);assert.equal(state.terminalStop,false);
+  assert.equal(state.councilLaunchId,undefined);
+  assert.equal(state.observedCouncilLaunchId,category==='missing'?undefined:launchRunId);
+  assert.equal(x.events.some(([e])=>e==='verify'||e==='restart'),false);
+  assert.equal(JSON.stringify(state).includes('private synthetic unexpected answer'),false);
+ }
+ const x=harness({caseId,response:[tool(statusCall),tool(taskCall)]});
+ await x.send([userMessage]);await x.send(statusHistory);
+ await assert.rejects(x.send([...statusHistory,assistant(taskCall),result(taskCall,{...valid,taskHash:receipt.taskHash,answer:'wrong'})]));
+ assert.equal(x.gate.snapshot().observedCouncilLaunchId,undefined);
+ assert.equal(describeNativeAnswer('**5**','arithmetic-legacy'),'legacy-accepted');
+ assert.equal(describeNativeAnswer('**5**','arithmetic-legacy','final'),'markdown-wrapper');
+ const finish=stream([choice({content:'A, C, B'})],[choice({},'stop')]);
+ const final=harness({caseId,response:[tool(statusCall),tool(taskCall),finish]});
+ await final.send([userMessage]);await final.send(statusHistory);
+ await assert.rejects(final.send([...statusHistory,assistant(taskCall),result(taskCall,valid)]));
+ assert.equal(final.gate.snapshot().finalAnswerDiagnostic,'whitespace-only');
+ assert.equal(final.gate.snapshot().terminalStop,false);
+});

@@ -350,7 +350,7 @@ if(live){
    const routers=routerRuns.map(run=>run.terminal);
    const routersClean=teardown.slice(1).every(result=>result.status==='fulfilled'&&result.value.routerCleanup&&result.value.portClosed&&result.value.leaseReleased&&result.value.evidenceRecorded);
    const state=gate?.snapshot();
-   let journalsMatch=false;
+   let journalsMatch=false,rejectedCouncilJournalCorrelation=false;
    if(routerPlan&&plan&&lease){
      try{
        const council=plan.launches[0];
@@ -359,6 +359,13 @@ if(live){
        journalsMatch=!!councilLaunchId&&routers.length===2&&routers.every(run=>run?.runId)&&
          new Set([routers[0].runId,councilLaunchId,routers[1].runId]).size===3&&
          journalSetMatches(routers[0].runId,councilLaunchId,routers[1].runId);
+       const observed=state?.observedCouncilLaunchId,first=routers[0]?.runId;
+       // A rejected answer must never authorize router readmission. Verify
+       // its terminal launch separately, without promoting the run to PASS.
+       if(state?.failureDetail==='invalid-council-result'&&state.councilChecks?.answerCorrect===false&&
+          routers.length===1&&routersClean&&councilPortClosed&&routerPortClosed&&deviceLeaseMissing&&
+          observed&&first&&observed!==first&&journalSetMatches(first,observed))
+         rejectedCouncilJournalCorrelation=verifyLaunch(observed,council.profileId,council.deviceId,council.port);
      }catch{}
    }
    // Scratch can be removed once the native host and router owners are reaped.
@@ -369,7 +376,7 @@ if(live){
    evidence('evidence.json',{qualification:passed?'autonomous-live-pass':'autonomous-live-failure',
      caseId:selectedCase.id,taskHash:selectedCase.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,...state,...(!state?.failure&&!passed?{failure:gate?'final-cleanup':liveStage}:{}),
      providerSource:'local-router',liveReplies,statusForwarded:liveReplies>=1,executionForwarded:liveReplies>=2,
-     hostCompleted,hostCleanup,routers,councilLaunchId,councilPortClosed,routerPortClosed,deviceLeaseMissing,journalsMatch,scratchRemoved,
+     hostCompleted,hostCleanup,routers,councilLaunchId,councilPortClosed,routerPortClosed,deviceLeaseMissing,journalsMatch,rejectedCouncilJournalCorrelation,scratchRemoved,
      ...(councilLaunchId?{councilServerLaunches:1,councilPhasesCompleted:2}:{})});
  }else{
    if(hostOwner&&!hostOwner.closed&&!await awaitManagedServerCleanup(hostOwner))process.exitCode=1;
