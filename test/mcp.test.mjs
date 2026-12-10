@@ -19,6 +19,7 @@ test('getMcpTools содержит все инструменты', () => {
     'consilium_list_agents',
     'consilium_list_runs',
     'consilium_managed_deliberation',
+    'consilium_managed_status',
     'consilium_replay',
     'consilium_run',
     'consilium_sarif'

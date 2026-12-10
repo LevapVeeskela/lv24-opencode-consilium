@@ -205,3 +205,20 @@ test('resolveInside отклоняет симлинк, ведущий наруж
     rmSync(outside, { recursive: true, force: true });
   }
 });
+
+test('duplicate pending MCP ids cannot inherit queued cancellation', async () => {
+  const call = id => ({jsonrpc:'2.0', id, method:'tools/call', params:{name:'consilium_list_agents',arguments:{}}});
+  const replies = await runServer([
+    call('same'), call('same'), call(1), call('1'),
+    {jsonrpc:'2.0',method:'notifications/cancelled',params:{requestId:'same'}}
+  ]);
+  assert.equal(replies.filter(r=>r.error?.code===-32600).length,1);
+  assert.equal(replies.find(r=>r.error)?.id,null);
+  assert.ok(replies.find(r=>r.id===1)?.result);
+  assert.ok(replies.find(r=>r.id==='1')?.result);
+  assert.equal(replies.filter(r=>r.id==='same').length,0);
+});
+test('MCP rejects null, compound and unsafe numeric tool ids', async()=>{
+  const replies=await runServer([null, {}, 1.5, 9007199254740992].map(id=>({jsonrpc:'2.0',id,method:'tools/call',params:{name:'consilium_list_agents',arguments:{}}})));
+  assert.equal(replies.length,4);assert.ok(replies.every(r=>r.error?.code===-32600&&r.id===null));
+});

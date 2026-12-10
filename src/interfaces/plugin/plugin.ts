@@ -7,7 +7,7 @@
 import { isRecord } from '../../shared/record.js';
 import type { ConsiliumConfig } from '../../domain/types.js';
 import { runConsiliumTool, type ToolRunArgs } from './tool-run.js';
-import {runManagedTool,managedToolConfigured,managedFailureSummary,MANAGED_TOOL_SCHEMA} from './managed-tool.js';
+import {runManagedTool,managedToolConfigured,managedFailureSummary,MANAGED_TOOL_SCHEMA,managedToolStatus,MANAGED_STATUS_SCHEMA} from './managed-tool.js';
 
 export const TOOL_NAMESPACE = 'consilium';
 export const TOOL_NAME = 'run';
@@ -257,6 +257,7 @@ export async function registerConsilium(
       name: TOOL_NAMESPACE,
       description: 'Council of expert AI agents (Consilium)'
     });
+    if(managedToolConfigured())editor.add({name:'managed_status',description:'Read the configured local council status and advisory device lease state; no inference or launch.',input:MANAGED_STATUS_SCHEMA,options:{codemode:false},execute:async(input)=>({content:[{type:'text' as const,text:JSON.stringify(managedToolStatus(input),null,2)}]})});
     if(managedToolConfigured())editor.add({name:'managed',description:'Plan or execute operator-approved local managed deliberation; defaults to dry-run.',input:MANAGED_TOOL_SCHEMA,options:{codemode:false},execute:async(input,context)=>{const r=await runManagedTool(input,{signal:context.signal});if(!['planned','completed'].includes(r.status))throw Error(managedFailureSummary(r));return {content:[{type:'text' as const,text:JSON.stringify(r,null,2)}]};}});
     editor.add({
       name: TOOL_NAME,

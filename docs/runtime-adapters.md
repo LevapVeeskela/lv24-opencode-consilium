@@ -2454,3 +2454,15 @@ terminal; no accepted or ambiguous job is automatically replayed. A new
 lease or occupied port blocks restart without mutation. Startup failures
 without a verified service receipt do not qualify. See the example
 supervised-managed-service.json and W29 acceptance report.
+
+## W30: managed status and correlated tool routing
+
+Native managed_status and MCP consilium_managed_status return read-only
+operator-configured topology and advisory lease state, without network,
+process launch, paths or lease identifiers. A missing lease is not proof
+of idleness. The smoke harness accepts --multi-tool after --router-manifest
+and requires exactly one status followed by one dry-run plan, matching
+call/result identity, final model stop and natural host termination. See
+W30 report for a positive Gemma run and negative Qwen duplicate-call run.
+The diagnostic script replays four known synthetic failures with direct
+and derive/review responses; it is exploratory, not a qualification gate.

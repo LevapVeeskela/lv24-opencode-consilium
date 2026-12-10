@@ -15,8 +15,9 @@ export interface McpToolDef {
   };
 }
 
-import {MANAGED_TOOL_SCHEMA} from '../plugin/managed-tool.js';
+import {MANAGED_TOOL_SCHEMA,MANAGED_STATUS_SCHEMA} from '../plugin/managed-tool.js';
 export const MCP_TOOLS: McpToolDef[] = [
+  {name:'consilium_managed_status',description:'Read operator-configured council status and advisory lease state without launching or making network requests.',inputSchema:MANAGED_STATUS_SCHEMA},
   {name:'consilium_managed_deliberation',description:'Plan or execute a local text-only council using an operator-configured managed manifest. Execution requires explicit execute and operator enablement; no executable or model paths may be supplied by callers.',inputSchema:MANAGED_TOOL_SCHEMA},
   {
     name: 'consilium_run',

@@ -44,12 +44,28 @@ test('native managed execution single-flight denies concurrent execution but all
  const manifest=join(dir,'manifest.json');writeFileSync(manifest,JSON.stringify({managedDeliberation:{launches:[a],experts:[{name:'review',profileId:'local'}],chair:'local',rounds:1,findings:false,revisionRounds:0,task:'Template',deadlineMs:10000,perPhaseDeadlineMs:5000,maxOutputTokens:128,reuseResident:true,allowLaunch:true}}));
  const keys=['CONSILIUM_MANAGED_MANIFEST','CONSILIUM_MANAGED_ALLOW_EXECUTION'],previous=keys.map(k=>process.env[k]);t.after(()=>keys.forEach((k,i)=>{if(previous[i]===undefined)delete process.env[k];else process.env[k]=previous[i];}));
  process.env[keys[0]]=manifest;process.env[keys[1]]='1';
- const {runManagedTool}=await import('../dist/interfaces/plugin/managed-tool.js');
+ const {runManagedTool,managedToolStatus}=await import('../dist/interfaces/plugin/managed-tool.js');
+ const status=managedToolStatus({});
+ assert.equal(status.status,'completed');assert.equal(status.execution,false);assert.equal(status.network,false);assert.equal(status.leaseState,'missing');assert.equal(status.executionEnabled,true);
+ assert.ok(!JSON.stringify(status).includes(dir));assert.ok(!JSON.stringify(status).includes('Template'));
+ assert.throws(()=>managedToolStatus({deviceId:'foreign'}));
+ const lease=tryDeviceLease(dir,'test');assert.equal(managedToolStatus({}).leaseState,'present');assert.equal(lease.release(),true);
+ const {executeTool}=await import('../dist/interfaces/mcp/handlers/dispatch.js');
+ const mcp=await executeTool('consilium_managed_status',{},undefined);
+ assert.deepEqual(JSON.parse(mcp.content[0].text),status);
+ const {registerConsilium}=await import('../dist/interfaces/plugin/plugin.js');
+ const tools=[];await registerConsilium({tool:{transform:async f=>f({add:t=>tools.push(t)})}});
+ const native=tools.find(t=>t.name==='managed_status');assert.ok(native);
+ assert.deepEqual(JSON.parse((await native.execute({},{})).content[0].text),status);
+
  const first=runManagedTool({task:'first',execute:true});
+ assert.equal(managedToolStatus({}).hostExecutionActive,true);
  const second=await runManagedTool({task:'second',execute:true});assert.deepEqual(second,{status:'busy',execution:false});
  assert.equal((await runManagedTool({task:'preview'})).status,'planned');
  const result=await first;assert.equal(result.execution,false);assert.notEqual(result.status,'completed');
  assert.notEqual((await runManagedTool({task:'third',execute:true})).status,'busy');
+ assert.equal(managedToolStatus({}).hostExecutionActive,false);
+ process.env.CONSILIUM_MANAGED_MANIFEST=join(dir,'missing');assert.equal(managedToolStatus({}).status,'unavailable');
 });
 
 test('persistent cloud budget refuses a symlink ledger without altering target',async t=>{

@@ -115,9 +115,21 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
   let transportClosed = false;
   let pendingToolCalls = 0;
   const queuedIds = new Set<string>();
+  const pendingIds = new Set<string>();
   const cancelledIds = new Set<string>();
 
   const enqueueToolCall = (line: string, id: unknown): void => {
+    const key = requestIdKey(id);
+    if (key === null || (typeof id === 'number' && !Number.isSafeInteger(id))) {
+      writeJsonLine(stdout, jsonRpcError(null, -32600, 'Invalid Request: tool id must be a string or safe integer'));
+      return;
+    }
+    // Never let a second in-flight call with the same id inherit cancellation.
+    // Use null for the rejection to avoid completing the original client call.
+    if (pendingIds.has(key)) {
+      writeJsonLine(stdout, jsonRpcError(null, -32600, 'Invalid Request: duplicate pending tool id'));
+      return;
+    }
     if (pendingToolCalls >= MAX_PENDING_TOOL_CALLS) {
       writeJsonLine(
         stdout,
@@ -126,8 +138,8 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
       return;
     }
 
-    const key = requestIdKey(id);
-    if (key !== null) queuedIds.add(key);
+    pendingIds.add(key);
+    queuedIds.add(key);
     pendingToolCalls += 1;
 
     queue = queue
@@ -144,6 +156,8 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
         process.stderr.write(`MCP handler error: ${describeError(error)}\n`);
       })
       .finally(() => {
+        pendingIds.delete(key);
+        cancelledIds.delete(key);
         pendingToolCalls -= 1;
       });
   };
@@ -170,7 +184,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
             if (typeof oldest === 'string') cancelledIds.delete(oldest);
           }
         }
-        if (target === undefined || target === getActiveRunRequestId()) {
+        if (key !== null && target === getActiveRunRequestId()) {
           cancelActiveConsilium();
         }
         return;

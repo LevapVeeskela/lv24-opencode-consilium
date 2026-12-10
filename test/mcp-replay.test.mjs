@@ -563,6 +563,7 @@ test('consilium_replay: схема инструмента и полный спи
     'consilium_list_agents',
     'consilium_list_runs',
     'consilium_managed_deliberation',
+    'consilium_managed_status',
     'consilium_replay',
     'consilium_run',
     'consilium_sarif'
