@@ -233,3 +233,12 @@ test('Consilium.run: секрет из ответа модели маскиру�
     cleanupDir(dir);
   }
 });
+
+test('redactDeep preserves __proto__ as own data without prototype mutation',()=>{
+ const source=JSON.parse('{"__proto__":{"text":"Bearer fixturetoken12345"},"constructor":"ordinary"}');
+ const copy=redactDeep(source,redactHighConfidenceSecrets);
+ assert.equal(Object.getPrototypeOf(copy),Object.prototype);
+ assert.equal(Object.hasOwn(copy,'__proto__'),true);
+ assert.equal(copy.__proto__.text,'Bearer ***');
+ assert.equal(copy.constructor,'ordinary');assert.equal({}.text,undefined);
+});

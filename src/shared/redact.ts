@@ -90,7 +90,7 @@ export function redactDeep<T>(value: T, redact: (text: string) => string): T {
     if (prototype !== Object.prototype && prototype !== null) return value;
     const copy: Record<string, unknown> = {};
     for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
-      copy[key] = redactDeep(item, redact);
+      Object.defineProperty(copy,key,{value:redactDeep(item,redact),enumerable:true,writable:true,configurable:true});
     }
     return copy as T;
   }

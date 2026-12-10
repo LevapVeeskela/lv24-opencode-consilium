@@ -20,7 +20,7 @@ import {
   canonicalizePath,
   resolveInside
 } from '../../shared/paths.js';
-import { redactDeep, redactSecrets } from '../../shared/redact.js';
+import { redactSecrets } from '../../shared/redact.js';
 import { isRecord } from '../../shared/record.js';
 import { formatArtifact } from '../../domain/artifacts/artifacts/format.js';
 import { ID_PATTERN, type ArtifactRef, type ArtifactRun } from '../../domain/artifacts/artifacts/types.js';
@@ -113,6 +113,22 @@ function ensureArtifactGitignore(root: string): void {
 }
 
 /** Копия запуска с замаскированными секретами */
+// Normalize to JSON before redaction so custom serialization cannot bypass it.
+function redactArtifactMetadata(value:unknown):unknown {
+  const raw=JSON.stringify(value);
+  if(raw===undefined)return undefined;
+  if(Buffer.byteLength(raw)>MAX_ARTIFACT_BYTES)throw Error('Artifact exceeds size limit');
+  const normalized:unknown=parseStrictJson(raw);
+  const visit=(item:unknown):unknown=>{
+    if(typeof item==='string')return redactSecrets(item);
+    if(Array.isArray(item))return item.map(visit);
+    if(isRecord(item))return Object.fromEntries(Object.entries(item).map(([key,val])=>[
+      key,/^(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|token|client[_-]?secret|secret|password|authorization)$/i.test(key)&&val!=null?'***':visit(val)
+    ]));
+    return item;
+  };
+  return visit(normalized);
+}
 function redactRun(run: ArtifactRun): ArtifactRun {
   return {
     ...run,
@@ -126,8 +142,8 @@ function redactRun(run: ArtifactRun): ArtifactRun {
     })),
     // Находки (claim/evidence) и согласие цитируют код и ответы моделей:
     // маскируем и их, иначе секрет попадал в run.json в обход полей выше.
-    ...(run.metadata === undefined ? {} : { metadata: redactDeep(run.metadata, redactSecrets) }),
-    ...(run.consensus === undefined ? {} : { consensus: redactDeep(run.consensus, redactSecrets) })
+    ...(run.metadata === undefined ? {} : { metadata: redactArtifactMetadata(run.metadata) as Record<string,unknown> }),
+    ...(run.consensus === undefined ? {} : { consensus: redactArtifactMetadata(run.consensus) })
   };
 }
 
@@ -182,6 +198,7 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
   }
 
   assertSafeId(run.id);
+  if(run.id.length>120||run.id.endsWith('.')||/^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(run.id))throw Error('Nonportable artifact ID');
   const preflight=redactRun(validateArtifactRun(run,'new artifact'));
   if(Buffer.byteLength(JSON.stringify(preflight,null,2)+'\n')>MAX_ARTIFACT_BYTES)throw Error('Artifact exceeds size limit');
   mkdirSync(root, { recursive: true });
@@ -251,13 +268,14 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
  * состояния policy gate: его должен видеть `consilium sarif --run latest`.
  */
 export function annotateArtifactMetadata(dir: string, patch: Record<string, unknown>): void {
-  const file = path.join(path.resolve(dir), 'run.json');
-  const data: unknown = parseStrictJson(readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text);
-  if (!isRecord(data)) {
-    throw new Error(`Некорректный артефакт ${file}: корень должен быть объектом`);
-  }
-  const metadata = isRecord(data['metadata']) ? data['metadata'] : {};
-  const updated = { ...data, metadata: { ...metadata, ...patch } };
+  const canonicalDir=realpathSync.native(path.resolve(dir));
+  const file = path.join(canonicalDir, 'run.json');
+  const data=validateArtifactRun(parseStrictJson(readBoundedRegularFile(file, MAX_ARTIFACT_BYTES).text),file);
+  assertSafeId(data.id);
+  if(data.id!==path.basename(canonicalDir))throw Error('Artifact ID does not match directory');
+  if(!isRecord(patch))throw Error('Invalid metadata patch');
+  const metadata = isRecord(data.metadata) ? data.metadata : {};
+  const updated = { ...data, metadata: redactArtifactMetadata({...metadata,...patch}) };
   const serialized = JSON.stringify(updated, null, 2) + "\n";
   if (Buffer.byteLength(serialized) > MAX_ARTIFACT_BYTES) throw new Error('Artifact exceeds size limit');
   writeFileAtomic(file, serialized);

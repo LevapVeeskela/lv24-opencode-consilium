@@ -60,12 +60,12 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
       for (;;) {
         const end = buffer.indexOf('\n');
         if(end<0) break;
-        const line=buffer.slice(0,end).trim(); buffer=buffer.slice(end+1);
-        if(!line) continue;
+        const line=buffer.slice(0,end); buffer=buffer.slice(end+1);
+        if(/^[ \t\r]*$/.test(line)) continue;
         try {
           const response: unknown = parseStrictJson(line);
           if(!isRecord(response) || response.jsonrpc!=='2.0') throw new Error('protocol');
-          if(response.id===undefined){if(typeof response.method!=='string'||response.result!==undefined||response.error!==undefined)throw Error('Invalid notification');continue;}
+          if(response.id===undefined){if(typeof response.method!=='string'||!response.method.trim()||response.result!==undefined||response.error!==undefined)throw Error('Invalid notification');continue;}
           if(response.error!==undefined || !isRecord(response.result)) throw new Error('RPC failure');
           if(phase===0 && response.id===1) {
             if(response.result.protocolVersion!=='2024-11-05') throw new Error('protocol version');
@@ -75,7 +75,7 @@ function createGatewayStdioTransport(command: string, args: readonly string[] = 
           } else if(phase===1 && response.id===2) {
             const result=response.result;
             if(result.isError!==undefined&&result.isError!==false) throw new Error('tool failed');
-            if(!Array.isArray(result.content)||result.content.length!==1||!isRecord(result.content[0])||typeof result.content[0].text!=='string') throw new Error('tool content');
+            if(!Array.isArray(result.content)||result.content.length!==1||!isRecord(result.content[0])||result.content[0].type!=='text'||typeof result.content[0].text!=='string') throw new Error('tool content');
             finish(undefined,parseStrictJson(result.content[0].text));
             return;
           } else throw new Error('unexpected response ID');

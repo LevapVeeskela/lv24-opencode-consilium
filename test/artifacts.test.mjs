@@ -12,6 +12,7 @@ import {
   resolveArtifactRoot,
   saveArtifact
 } from '../dist/artifacts.js';
+import {annotateArtifactMetadata} from '../dist/infrastructure/artifacts/store.js';
 import { PathContainmentError } from '../dist/shared/paths.js';
 
 function makeRun(id, overrides = {}) {
@@ -353,4 +354,28 @@ test('explicit run.json path cannot bypass directory identity, and reserved expe
  assert.throws(()=>loadArtifact(file,root),/ID does not match/);
  assert.throws(()=>loadArtifact(ref.dir,root),/ID does not match/);
  assert.deepEqual(listArtifacts(root),[]);
+});
+
+test('artifact annotations validate identity and version, redact structured secrets and preserve own keys',t=>{
+ const root=makeTemp();t.after(()=>cleanup(root));
+ const ref=saveArtifact(makeRun('annotation',{metadata:{keep:'yes',password:'fixture-password'}}),{root});
+ const file=path.join(ref.dir,'run.json');
+ const patch=JSON.parse('{"nested":{"apiKey":"fixture-value","text":"Bearer fixturetoken12345"},"__proto__":{"tag":"own"}}');
+ annotateArtifactMetadata(ref.dir,patch);
+ const raw=readFileSync(file,'utf8'),stored=JSON.parse(raw);
+ assert.equal(stored.metadata.keep,'yes');assert.equal(stored.metadata.password,'***');
+ assert.equal(stored.metadata.nested.apiKey,'***');assert.equal(stored.metadata.nested.text,'Bearer ***');
+ assert.equal(Object.hasOwn(stored.metadata,'__proto__'),true);
+ assert.equal(stored.metadata.__proto__.tag,'own');assert.equal({}.tag,undefined);
+ assert.doesNotMatch(raw,/fixture-password|fixture-value|fixturetoken12345/);
+ for(const changed of [{...stored,id:'other'},{...stored,version:2}]){
+  const bytes=JSON.stringify(changed);writeFileSync(file,bytes);
+  assert.throws(()=>annotateArtifactMetadata(ref.dir,{added:true}));
+  assert.equal(readFileSync(file,'utf8'),bytes);
+ }
+});
+test('new artifacts reject nonportable identifiers before allocating files',t=>{
+ const root=makeTemp();t.after(()=>cleanup(root));
+ for(const id of ['CON','nul.txt','COM1','LPT9','ends.','x'.repeat(121)])assert.throws(()=>saveArtifact(makeRun(id),{root}),/Nonportable/);
+ assert.deepEqual(readdirSync(root),[]);
 });

@@ -139,3 +139,32 @@ test('gateway stdio waits for its owned subprocess close before resolving a rece
  assert.ok(Number.isSafeInteger(r.pid)&&r.pid>0);
  assert.throws(()=>process.kill(r.pid,0),e=>e.code==='ESRCH');
 });
+
+test('real gateway rejects malformed UTF-8, non-JSON whitespace, ambiguous envelopes and wrong content type',async t=>{
+ const dir=temp(t),script=join(dir,'gateway-framing.mjs');
+ writeFileSync(script,[
+ "import {createInterface} from 'node:readline';",
+ "const mode=process.argv[2];",
+ "for await(const line of createInterface({input:process.stdin})){",
+ " const m=JSON.parse(line);",
+ " if(m.method==='initialize'){console.log(JSON.stringify({jsonrpc:'2.0',id:1,result:{protocolVersion:'2024-11-05'}}));continue;}",
+ " if(m.method!=='tools/call')continue;",
+ " const valid=JSON.stringify({jsonrpc:'2.0',id:2,result:{content:[{type:'text',text:'{\"ok\":true}'}]}});",
+ " if(mode==='bom')process.stdout.write('\\uFEFF'+valid+'\\n');",
+ " else if(mode==='nbsp')process.stdout.write('\\u00a0'+valid+'\\n');",
+ " else if(mode==='utf8')process.stdout.write(Buffer.concat([Buffer.from([255]),Buffer.from(valid+'\\n')]));",
+ " else if(mode==='duplicate')console.log(valid.replace('\"id\":2','\"id\":1,\"id\":2'));",
+ " else if(mode==='body-duplicate')console.log(JSON.stringify({jsonrpc:'2.0',id:2,result:{content:[{type:'text',text:'{\"ok\":false,\"ok\":true}'}]}}));",
+ " else if(mode==='wrong-type')console.log(valid.replace('\"type\":\"text\"','\"type\":\"image\"'));",
+ " else if(mode==='empty-notification')console.log('{\"jsonrpc\":\"2.0\",\"method\":\"\"}\\n'+valid);",
+ " else if(mode==='crlf')process.stdout.write(' \\t'+valid+'\\r\\n');",
+ " else process.stdout.write(valid);",
+ "}"
+ ].join('\n'));
+ const {createClusterStdioTransport}=await import('../dist/infrastructure/opencode/relay-stdio.js');
+ const call=mode=>createClusterStdioTransport(process.execPath,[script,mode])('list_devices',{},1500);
+ assert.deepEqual(await call('crlf'),{ok:true});
+ for(const mode of ['bom','nbsp','utf8','duplicate','body-duplicate','wrong-type','empty-notification','incomplete']){
+  await assert.rejects(call(mode),undefined,mode);
+ }
+});
