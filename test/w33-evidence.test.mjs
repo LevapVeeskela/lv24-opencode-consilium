@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,makeCells,summarize,aggregate,effectiveSteps,stageJobs} from '../scripts/w33-development.mjs';
-import {verifyDevelopment} from '../scripts/verify-w33-development.mjs';
+import {verifyDevelopment,diagnoseDevelopment} from '../scripts/verify-w33-development.mjs';
 import {tryDeviceLease} from '../dist/infrastructure/device-lease.js';
 import {createLaunchJournal} from '../dist/infrastructure/managed-launch-journal.js';
 const hash=v=>createHash('sha256').update(v).digest('hex'),digest=v=>hash(JSON.stringify(v));
@@ -90,4 +90,34 @@ test('optimization evidence proves agreement skip and rejects unauthorized extra
  const cell=events.findIndex(e=>e.event==='cell'&&e.arm==='mixed-agreement'&&e.id===mixed.find(r=>r.attempts.length===2).id);
  const c=events[cell];events.splice(cell,0,{event:'intent',rep:c.rep,id:c.id,arm:c.arm,role:'chair',family:'primary'});
  saveEvents();assert.throws(()=>verifyDevelopment(dir));
+});
+
+test('verified diagnostics retain exact scores, chair skip counts and unavailable pairs without answer text',t=>{
+ const {dir}=fixture(t,false,true);
+ const result=verifyDevelopment(dir,{diagnostics:true}),d=result.diagnostics;
+ assert.equal(d.qualification,false);
+ const a=d.arms.find(x=>x.arm==='mixed-agreement');
+ assert.equal(a.formats.exact,28);assert.equal(a.chair.skippedCorrect,26);assert.equal(a.chair.bothCorrect,2);
+ assert.deepEqual(a.pairedAgainstSingle,{bothCorrect:28,improved:0,regressed:0,bothIncorrect:0,unavailable:0});
+ assert.equal(a.byCase.length,14);
+ assert.doesNotMatch(JSON.stringify(d),/disagreement|10,2,3|Die Datei ist leer/);
+ const failed=fixture(t,true);
+ const f=verifyDevelopment(failed.dir,{allowFailed:true,diagnostics:true}).diagnostics;
+ for(const arm of f.arms)assert.equal(arm.pairedAgainstSingle.unavailable,1);
+ assert.equal(f.arms.find(x=>x.arm==='single').formats.unavailable,1);
+});
+test('descriptive phase diagnostics distinguish wrong agreement and recovery without regrading formatting',()=>{
+ const cell=(rep,arm,answer,answers,roles,status='completed')=>({rep,id:'coding',arm,status,answer,expected:'X,Y',answers,attempts:roles.map(role=>({role})),correct:status==='completed'&&answer==='X,Y'});
+ const rows=[
+  cell(1,'single','wrong',['wrong'],['solve']),
+  cell(2,'single','X,Y',['X,Y'],['solve']),
+  cell(1,'mixed-agreement','X,Y',['bad','worse','X,Y'],['solve','review','chair']),
+  cell(2,'mixed-agreement','X, Y',['X, Y','X, Y'],['solve','review']),
+ ];
+ const d=diagnoseDevelopment(rows,['single','mixed-agreement']).arms[1];
+ assert.equal(d.chair.recovered,1);assert.equal(d.chair.skippedIncorrect,1);
+ assert.equal(d.formats.exact,1);assert.equal(d.formats['whitespace-only'],1);
+ assert.equal(d.pairedAgainstSingle.improved,1);assert.equal(d.pairedAgainstSingle.regressed,1);
+ assert.equal(d.byCase[0].correct,1);
+ assert.doesNotMatch(JSON.stringify(d),/bad|worse|X, Y/);
 });
