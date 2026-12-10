@@ -337,3 +337,20 @@ test('loadArtifact accepts a canonical latest reference under an aliased root, n
   symlinkSync(root, path.join(other, 'outside-link'), 'junction');
   assert.throws(() => loadArtifact(path.join(other,'outside-link',id), alias), /вне каталога артефактов/);
 });
+
+test('artifact preflight refuses oversize or unsupported records before creating a run directory',t=>{
+ const root=makeTemp();t.after(()=>cleanup(root));
+ assert.throws(()=>saveArtifact(makeRun('oversized',{text:'x'.repeat(1048576)}),{root}),/size limit/);
+ assert.throws(()=>saveArtifact(makeRun('unknown-version',{version:2}),{root}),/Unsupported artifact version/);
+ assert.throws(()=>saveArtifact(makeRun('a..b'),{root}));
+ assert.deepEqual(readdirSync(root),[]);
+});
+test('explicit run.json path cannot bypass directory identity, and reserved expert names are portable',t=>{
+ const root=makeTemp();t.after(()=>cleanup(root));
+ const ref=saveArtifact(makeRun('portable',{experts:['CON','nul.txt','COM1','LPT9','ordinary'].map(agent=>({agent,success:true,text:'fixture'}))}),{root});
+ assert.deepEqual(readdirSync(path.join(ref.dir,'experts')).sort(),['_COM1.md','_CON.md','_LPT9.md','_nul.txt.md','ordinary.md'].sort());
+ const file=path.join(ref.dir,'run.json'),run=JSON.parse(readFileSync(file,'utf8'));run.id='other';writeFileSync(file,JSON.stringify(run));
+ assert.throws(()=>loadArtifact(file,root),/ID does not match/);
+ assert.throws(()=>loadArtifact(ref.dir,root),/ID does not match/);
+ assert.deepEqual(listArtifacts(root),[]);
+});

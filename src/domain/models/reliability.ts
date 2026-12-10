@@ -51,7 +51,7 @@ function findEntry(
 ): ModelReliability | undefined {
   const key = model.trim();
   if (key.length === 0) return undefined;
-  const direct = store.models[key];
+  const direct = Object.hasOwn(store.models,key)?store.models[key]:undefined;
   if (direct !== undefined) return direct;
   const lower = key.toLowerCase();
   for (const [candidate, entry] of Object.entries(store.models)) {
@@ -70,7 +70,7 @@ function findEntry(
 export function reliabilityBonus(model: string, store?: ReliabilityStore): number {
   if (store === undefined) return 0;
   const entry = findEntry(store, model);
-  if (entry === undefined || entry.attempts < MIN_BONUS_ATTEMPTS) return 0;
+  if (entry === undefined || !Number.isSafeInteger(entry.attempts) || entry.attempts < MIN_BONUS_ATTEMPTS) return 0;
 
   const attempts = entry.attempts;
   const successRate = clamp01(entry.successes / attempts);

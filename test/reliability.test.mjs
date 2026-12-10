@@ -431,3 +431,27 @@ test('calls: запись статистики best-effort не бросает �
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('reliability identifiers are own data keys, not prototype authority',t=>{
+ const dir=tempDir('reliability-own');t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const absent={version:1,models:{}};
+ for(const key of ['__proto__','constructor','toString']){
+  assert.equal(reliabilityBonus(key,absent),0);
+  recordModelAttempt({model:key,ok:true,latencyMs:1,dir});
+ }
+ const store=loadReliability(dir);
+ for(const key of ['__proto__','constructor','toString']){
+  assert.ok(Object.hasOwn(store.models,key));assert.equal(store.models[key].attempts,1);
+ }
+ assert.equal(Object.getPrototypeOf(store.models),Object.prototype);
+ assert.equal(Object.prototype.attempts,undefined);
+ assert.equal({}.successes,undefined);
+});
+test('reliability rejects duplicate keys and oversized snapshots without changing the source',t=>{
+ const dir=tempDir('reliability-bounded');t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ mkdirSync(join(dir,'.consilium'));const file=join(dir,'.consilium','reliability.json');
+ for(const bytes of ['{"version":1,"models":{},"models":{"test":{}}}',Buffer.alloc(1048577,32)]){
+  writeFileSync(file,bytes);assert.deepEqual(loadReliability(dir),{version:1,models:{}});
+  assert.deepEqual(readFileSync(file),Buffer.from(bytes));
+ }
+});

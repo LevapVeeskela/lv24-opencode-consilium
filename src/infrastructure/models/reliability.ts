@@ -3,7 +3,8 @@
  * @module lv24-opencode-consilium
  */
 
-import { readFileSync } from 'node:fs';
+import {readBoundedRegularFile} from '../bounded-regular-file.js';
+import {parseStrictJson} from '../../shared/strict-json.js';
 import { resolve } from 'node:path';
 import { writeFileAtomic } from '../../shared/fs.js';
 import { isRecord } from '../../shared/record.js';
@@ -106,14 +107,14 @@ function sanitizeEntry(value: unknown): ModelReliability | undefined {
 export function loadReliability(dir?: string): ReliabilityStore {
   let raw: string;
   try {
-    raw = readFileSync(reliabilityPath(dir), 'utf8');
+    raw = readBoundedRegularFile(reliabilityPath(dir),1048576).text;
   } catch {
     return emptyReliabilityStore();
   }
 
   let data: unknown;
   try {
-    data = JSON.parse(raw);
+    data = parseStrictJson(raw);
   } catch {
     return emptyReliabilityStore();
   }
@@ -127,9 +128,9 @@ export function loadReliability(dir?: string): ReliabilityStore {
   const models: Record<string, ModelReliability> = {};
   for (const [key, value] of Object.entries(data['models'])) {
     const model = key.trim();
-    if (model.length === 0) continue;
+    if (model.length === 0 || Buffer.byteLength(model)>1024) continue;
     const entry = sanitizeEntry(value);
-    if (entry !== undefined) models[model] = entry;
+    if (entry !== undefined) Object.defineProperty(models,model,{value:entry,writable:true,enumerable:true,configurable:true});
   }
 
   capModels(models);
@@ -173,9 +174,9 @@ function errorField(errorCode: string | undefined): keyof Pick<
 export function recordModelAttempt(input: ModelAttemptRecord): ReliabilityStore {
   const store = loadReliability(input.dir);
   const key = input.model.trim();
-  if (key.length === 0) return store;
+  if (key.length === 0 || Buffer.byteLength(key)>1024) return store;
 
-  const entry = store.models[key] ?? {
+  const entry = (Object.hasOwn(store.models,key)?store.models[key]:undefined) ?? {
     attempts: 0,
     successes: 0,
     rateLimited: 0,
@@ -201,7 +202,7 @@ export function recordModelAttempt(input: ModelAttemptRecord): ReliabilityStore 
       : 0;
   entry.totalLatencyMs = addCount(entry.totalLatencyMs, latency);
   entry.lastUsedAt = new Date().toISOString();
-  store.models[key] = entry;
+  Object.defineProperty(store.models,key,{value:entry,writable:true,enumerable:true,configurable:true});
   capModels(store.models, key);
 
   try {

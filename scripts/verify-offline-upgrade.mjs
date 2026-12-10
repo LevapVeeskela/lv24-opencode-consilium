@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
 import {readEvidenceBytes} from './verify-release-readiness.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
@@ -33,9 +34,21 @@ try{
  const sentinel=join(state,'upgrade-sentinel.json'),config=join(consumer,'consilium.config.json');
  const bytes=Buffer.from('{"schemaVersion":1,"fixture":"do-not-overwrite"}\n');
  writeFileSync(sentinel,bytes,{flag:'wx'});writeFileSync(config,bytes,{flag:'wx'});
+ // Generate real persisted version-1 data using the old package's own writers.
+ const artifactRoot=join(state,'runs'),relFile=join(state,'reliability.json');
+ const legacyRun={version:1,id:'upgrade-legacy',createdAt:'2026-01-01T00:00:00.000Z',task:'Synthetic compatibility',success:true,text:'Legacy result',experts:[{agent:'review',model:'fixture/model',success:true,text:'Legacy expert'}],models:{review:'fixture/model'},metadata:{fixture:true}};
+ // Use a proper file URL below for both Windows and POSIX.
+ const relUrl=JSON.stringify(pathToFileURL(join(installed,'dist/infrastructure/models/reliability.js')).href);
+ run(['--input-type=module','-e',"import {saveArtifact} from 'lv24-opencode-consilium/artifacts';import {recordModelAttempt} from "+relUrl+";saveArtifact("+JSON.stringify(legacyRun)+",{root:"+JSON.stringify(artifactRoot)+"});recordModelAttempt({model:'fixture/model',ok:true,latencyMs:12,dir:"+JSON.stringify(consumer)+"});"]);
+ const runFile=join(artifactRoot,legacyRun.id,'run.json'),oldRun=readFileSync(runFile),oldRel=readFileSync(relFile);
  install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);report.to=pkg().version;
  assert.deepEqual(readFileSync(sentinel),bytes);assert.deepEqual(readFileSync(config),bytes);
  report.userFilesPreserved=true;
+ assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
+ const result=JSON.parse(run(['--input-type=module','-e',"import {loadArtifact,listArtifacts} from 'lv24-opencode-consilium/artifacts';import {loadReliability,reliabilityBonus} from "+relUrl+";const root="+JSON.stringify(artifactRoot)+";const r=loadArtifact('upgrade-legacy',root);const rel=loadReliability("+JSON.stringify(consumer)+");console.log(JSON.stringify({run:r,ids:listArtifacts(root).map(x=>x.id),entry:rel.models['fixture/model'],bonus:reliabilityBonus('fixture/model',rel)}));"]));
+ assert.deepEqual(result.run,legacyRun);assert.deepEqual(result.ids,['upgrade-legacy']);assert.equal(result.entry.attempts,1);assert.equal(result.entry.successes,1);assert.equal(result.entry.totalLatencyMs,12);assert.equal(result.bonus,0);
+ assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
+ report.legacyArtifactRead=true;report.legacyReliabilityRead=true;report.legacyFilesUnchanged=true;
  // The sentinel is deliberately not a real consilium config. Do not feed it
  // to an executing tool. Version/help/import checks require no inference.
  assert.ok(cli('--help').length>100);

@@ -68,7 +68,8 @@ function sanitizeAgentName(name: string): string {
   if (clean.length === 0 || clean === '.' || clean === '..') {
     return '_';
   }
-  return clean;
+  // DOS device names remain reserved even with a .md extension.
+  return /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(clean)?'_'+clean:clean;
 }
 
 /** Возвращает канонический (с разрешёнными симлинками) корень артефактов */
@@ -164,6 +165,7 @@ function validateArtifactRun(data: unknown, source: string): ArtifactRun {
       throw new Error(`Некорректный артефакт ${source}: поле эксперта "success" должно быть boolean`);
     }
   }
+  if(data['version']!==1)throw Error('Unsupported artifact version');
   return data as unknown as ArtifactRun;
 }
 
@@ -179,6 +181,9 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
     throw new Error(`Некорректный id артефакта: "${run.id}"`);
   }
 
+  assertSafeId(run.id);
+  const preflight=redactRun(validateArtifactRun(run,'new artifact'));
+  if(Buffer.byteLength(JSON.stringify(preflight,null,2)+'\n')>MAX_ARTIFACT_BYTES)throw Error('Artifact exceeds size limit');
   mkdirSync(root, { recursive: true });
   ensureArtifactGitignore(root);
 
@@ -187,7 +192,12 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
   let finalId = run.id;
   let counter = 2;
   let dir: string;
+  let stored:ArtifactRun,serialized:string;
   for (;;) {
+    if(counter>10002)throw Error('Artifact ID collision limit');
+    stored=finalId===run.id?preflight:{...preflight,id:finalId};
+    serialized=JSON.stringify(stored,null,2)+'\n';
+    if(Buffer.byteLength(serialized)>MAX_ARTIFACT_BYTES)throw Error('Artifact exceeds size limit');
     dir = path.join(root, finalId);
     try {
       mkdirSync(dir);
@@ -205,9 +215,6 @@ export function saveArtifact(run: ArtifactRun, options: { root?: string }): Arti
   const expertsDir = path.join(dir, 'experts');
   mkdirSync(expertsDir, { recursive: true });
 
-  const stored: ArtifactRun = redactRun(finalId === run.id ? run : { ...run, id: finalId });
-  const serialized = JSON.stringify(stored, null, 2) + '\n';
-  if (Buffer.byteLength(serialized) > MAX_ARTIFACT_BYTES) throw new Error('Artifact exceeds size limit');
   writeFileAtomic(path.join(dir, 'report.md'), formatArtifact(stored));
 
   const usedNames = new Set<string>();
@@ -276,7 +283,7 @@ function tryReadRef(
     if (!isRecord(data)) {
       return null;
     }
-    const { id, createdAt } = data;
+    const { id, createdAt } = validateArtifactRun(data,runFile);
     if (typeof id !== 'string' || id !== path.basename(dir) || !ID_PATTERN.test(id) || id.includes('..') || typeof createdAt !== 'string') {
       return null;
     }
@@ -411,5 +418,7 @@ export function loadArtifact(idOrPath: string, root: string): ArtifactRun {
   } catch {
     throw new Error(`Некорректный JSON артефакта: ${file}`);
   }
-  return validateArtifactRun(data, file);
+  const artifact=validateArtifactRun(data,file);
+  if(path.basename(file)==='run.json'&&artifact.id!==path.basename(path.dirname(file)))throw Error('Artifact ID does not match directory');
+  return artifact;
 }

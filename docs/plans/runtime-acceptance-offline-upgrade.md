@@ -25,3 +25,11 @@ Prior verified archive 71fdf11 passed the real upgrade. Evidence D:/TEMP/consili
 A stop marker is checked again after the reservation and checkpoint become durable, before returning admission authority. If a stop appeared during checkpoint publication, retain the reservation and deny dispatch. A deterministic test inserts the marker exactly at checkpoint rename. This narrows the race; a marker arriving after the final check cannot revoke previously admitted operations, and no atomic transaction with a remote API exists. Whole-directory rollback remains outside the trusted-directory design.
 
 Targeted Windows 24/24 PASS. Independent audit, live tests, hosted CI and release authorization remain unverified. The next exact-source report and upgraded package receipt are generated outside the repository to avoid changing the source SHA after qualification.
+
+## Persisted v1 compatibility extension
+
+The upgrade drill now generates an actual artifact and reliability snapshot using the retained 1.13.0 package writers before installing 1.14.0. The new reader must return the same complete version-1 artifact, list its ID, read the expected attempts/success/latency counters, and leave the serialized files byte-identical. This remains a bounded synthetic compatibility fixture, not a claim about every possible historical workspace. First extended upgrade to the c7a502c archive passed; evidence D:/TEMP/consilium-offline-upgrade-7UdIiS/upgrade-evidence.json.
+
+Reliability model identifiers use own properties rather than inherited JavaScript prototype entries. Reads are bounded to 1 MiB and reject ambiguous JSON; corrupt statistics still fall back to empty advisory state, not execution authority. Artifact saves validate shape/version and size before allocating a run directory, cap collision attempts, and make reserved DOS expert filenames portable. Explicit run.json loading validates the directory ID; list reads validate the complete record. The initial targeted suite caught a changed malformed-shape diagnostic; corrected validation order, rerun 42/42 passed. No guarantee against arbitrary concurrent malicious filesystem mutation.
+
+Job was online when queried, but a read-only system command was denied by the device policy (SCOPE_DENIED, full_autonomous required). No attempt to bypass the policy, no physical cluster qualification.
