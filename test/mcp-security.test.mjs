@@ -308,3 +308,28 @@ test('MCP stalled output stops admission rather than accumulating unbounded writ
  assert.equal(stdout.destroyed,true);await running;
  assert.ok(peak>0&&peak<=8*1024*1024);stdin.destroy();
 });
+
+test('MCP stops idle admission when stdout closes or finishes without an error',{timeout:5000},async()=>{
+ for(const mode of ['close','finish','already-closed']){
+  const stdin=new PassThrough(),stdout=new PassThrough();
+  const previousLog=console.log;
+  if(mode==='already-closed'){stdout.destroy();await new Promise(r=>setImmediate(r));}
+  const running=assert.rejects(startMcpServer({stdin,stdout,version:'test'}),/output transport unavailable or saturated/);
+  if(mode==='close')stdout.destroy();
+  if(mode==='finish')stdout.end();
+  await running;
+  assert.equal(stdin.listenerCount('data'),0);
+  assert.equal(stdout.listenerCount('close'),0);
+  assert.equal(stdout.listenerCount('finish'),0);
+  assert.equal(console.log,previousLog);
+  stdin.destroy();
+ }
+});
+test('MCP applies one shared pending-request cap when control requests arrive first',async()=>{
+ const controls=Array.from({length:32},(_,id)=>({jsonrpc:'2.0',id,method:'ping'}));
+ const tools=Array.from({length:16},(_,id)=>({jsonrpc:'2.0',id:id+32,method:'tools/call',params:{name:'consilium_list_agents',arguments:{}}}));
+ const replies=await runServer([...controls,...tools]);
+ assert.equal(replies.filter(x=>x.result).length,32);
+ assert.equal(replies.filter(x=>x.error?.code===-32000).length,16);
+ assert.ok(replies.filter(x=>x.error?.code===-32000).every(x=>x.id>=32));
+});

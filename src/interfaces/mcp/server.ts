@@ -18,6 +18,7 @@ import { isRecord } from './validation.js';
 
 /** Максимум одновременно принятых (ожидающих или выполняющихся) tool-call. */
 const MAX_PENDING_TOOL_CALLS = 16;
+const MAX_PENDING_REQUESTS=32;
 const MAX_CANCELLED_IDS = 256;
 const MAX_PENDING_TOOL_BYTES=8*1024*1024;
 const MAX_BUFFERED_OUTPUT_BYTES=8*1024*1024;
@@ -120,13 +121,17 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     process.stderr.write(`MCP stdout error: ${describeError(error)}\n`);
   };
 
+  const onOutputClosed=()=>failOutput();
   try {
     stdout.on('error', onOutputError);
+    stdout.on('close',onOutputClosed);
+    stdout.on('finish',onOutputClosed);
   } catch {
     // A custom stream may not support event listeners.
   }
 
   let queue: Promise<void> = Promise.resolve();
+  const controls=new Set<Promise<void>>();
   let pendingToolCalls = 0,pendingBytes=0;
   const queuedIds = new Set<string>();
   const pendingIds = new Set<string>();
@@ -144,7 +149,7 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
       send(jsonRpcError(null, -32600, 'Invalid Request: duplicate pending tool id'));
       return;
     }
-    if (pendingToolCalls >= MAX_PENDING_TOOL_CALLS||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES) {
+    if (pendingToolCalls >= MAX_PENDING_TOOL_CALLS||pendingIds.size>=MAX_PENDING_REQUESTS||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES) {
       send(
         jsonRpcError(normalizeRequestId(id), -32000, 'Server busy: pending tool count or byte limit')
       );
@@ -231,13 +236,14 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     if(key===null&&isRecord(parsed)&&typeof parsed['method']==='string')return;
     if(key===null){send(jsonRpcError(null,-32600,'Invalid Request'));return;}
     const bytes=Buffer.byteLength(line);
-    if(pendingIds.size>=MAX_PENDING_TOOL_CALLS*2||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES){
+    if(pendingIds.size>=MAX_PENDING_REQUESTS||pendingBytes+bytes>MAX_PENDING_TOOL_BYTES){
       send(jsonRpcError(normalizeRequestId(isRecord(parsed)?parsed['id']:undefined),-32000,'Server busy: too many pending requests'));return;
     }
     pendingIds.add(key);pendingBytes+=bytes;
-    void processInputRequest(parsed, send, version).catch((error:unknown)=>{
+    const control=processInputRequest(parsed, send, version).catch((error:unknown)=>{
       process.stderr.write('MCP control handler error: '+describeError(error)+'\n');
-    }).finally(()=>{pendingIds.delete(key);pendingBytes-=bytes;});
+    }).finally(()=>{pendingIds.delete(key);pendingBytes-=bytes;controls.delete(control);});
+    controls.add(control);
   };
 
   function cleanup(): void {
@@ -247,24 +253,29 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     process.off('SIGTERM', onSignal);
     try {
       stdout.off('error', onOutputError);
+      stdout.off('close',onOutputClosed);
+      stdout.off('finish',onOutputClosed);
     } catch {
       // Ignore streams without removeListener support.
     }
   }
 
+  const drain=()=>Promise.all([queue,...controls]);
   let shuttingDown=false;
   function onSignal(): void {
     if(shuttingDown)return;
     shuttingDown=true;transportClosed=true;
-    cancelActiveConsilium();
+    readAbort.abort();cancelActiveConsilium();
     const timer=setTimeout(()=>{cleanup();process.exit(1);},15000);
-    void queue.then(()=>{clearTimeout(timer);cleanup();process.exit(0);},()=>{clearTimeout(timer);cleanup();process.exit(1);});
+    void drain().then(()=>{clearTimeout(timer);cleanup();process.exit(0);},()=>{clearTimeout(timer);cleanup();process.exit(1);});
   }
 
   process.on('SIGINT', onSignal);
   process.on('SIGTERM', onSignal);
 
   try {
+    const state=stdout as NodeJS.WritableStream&{destroyed?:boolean;writableEnded?:boolean;closed?:boolean};
+    if(state.destroyed||state.writableEnded||state.closed)failOutput();
     await readLines(stdin, handleLine, () => {
       send(
         jsonRpcError(null, -32700, 'Parse error: input line exceeds 4 MiB')
@@ -273,13 +284,15 @@ export async function startMcpServer(opts: StartMcpServerOptions = {}): Promise<
     // Транспорт закрыт — отменяем активный запуск, не начинаем новые и не висим дольше таймаута.
     transportClosed = true;
     cancelActiveConsilium();
-    await Promise.race([
-      queue,
-      new Promise<void>(resolveTimeout => {
-        const timer = setTimeout(resolveTimeout, 15000);
-        timer.unref();
-      })
-    ]);
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    try{
+      await Promise.race([
+        drain(),
+        new Promise<never>((_,rejectTimeout)=>{
+          timer=setTimeout(()=>rejectTimeout(Error('MCP shutdown cleanup unconfirmed')),15000);
+        })
+      ]);
+    }finally{if(timer!==undefined)clearTimeout(timer);}
   } finally {
     cleanup();
   }
