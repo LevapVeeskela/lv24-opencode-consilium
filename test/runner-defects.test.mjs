@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { main } from '../dist/cli.js';
@@ -18,33 +20,28 @@ import {
 import { executeOpenCode } from '../dist/infrastructure/opencode/spawn.js';
 import { buildConfiguredFallbackChain } from '../dist/infrastructure/opencode/calls.js';
 
-function sleep(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
-
-function isProcessAlive(pid) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error?.code === 'EPERM';
-  }
-}
-
 test('таймаут оставляет SIGKILL-таймер: потомок, игнорирующий SIGTERM, добивается', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'consilium-kill-timer-'));
-  const pidFile = join(dir, 'child.pid');
-  const previousPidFile = process.env.CONSILIUM_TEST_PID_FILE;
-  process.env.CONSILIUM_TEST_PID_FILE = pidFile;
-  let pid;
+  let connection;
+  let connectionClosed;
+  const server = createServer(socket => {
+    connection = socket;
+    connectionClosed = new Promise(resolve => {
+      let error;
+      socket.once('error', value => { error = value; });
+      socket.once('close', () => resolve(error));
+    });
+  });
   try {
-    // Дочерний node-процесс игнорирует SIGTERM. Если settle снимает таймер
-    // эскалации, он переживёт таймаут и останется висеть после запуска совета.
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    // The fixture holds this connection until it exits. Closing it from the
+    // parent is a cleanup fallback if the escalation assertion fails.
     const script = [
-      "const fs = require('node:fs');",
       "process.on('SIGTERM', () => {});",
-      'fs.writeFileSync(process.env.CONSILIUM_TEST_PID_FILE, String(process.pid));',
-      'setInterval(() => {}, 1000);'
+      `const socket = require('node:net').createConnection(${server.address().port}, '127.0.0.1');`,
+      "socket.on('error', () => process.exit(1));",
+      "socket.on('close', () => process.exit(0));",
     ].join('\n');
 
     const outcome = await executeOpenCode({
@@ -55,30 +52,16 @@ test('таймаут оставляет SIGKILL-таймер: потомок, и
     });
 
     assert.equal(outcome.timedOut, true);
-    assert.ok(existsSync(pidFile), 'дочерний процесс должен записать pid');
-    pid = Number(readFileSync(pidFile, 'utf8'));
-    assert.ok(Number.isInteger(pid) && pid > 0);
-
-    // На Windows taskkill /F убивает сразу; на POSIX SIGKILL приходит через 2 с.
-    const deadline = Date.now() + 3500;
-    while (Date.now() < deadline && isProcessAlive(pid)) {
-      await sleep(100);
-    }
-    assert.equal(
-      isProcessAlive(pid),
-      false,
-      'процесс, игнорирующий SIGTERM, должен получить SIGKILL после таймаута'
-    );
+    assert.ok(connection, 'дочерний процесс должен соединиться с тестовым сервером');
+    const socketError = await Promise.race([
+      connectionClosed,
+      once(AbortSignal.timeout(3500), 'abort').then(() => assert.fail('Дочерний процесс пережил таймаут')),
+    ]);
+    if (socketError) assert.equal(socketError.code, 'ECONNRESET');
+    assert.equal(connection.destroyed, true);
   } finally {
-    if (pid !== undefined && isProcessAlive(pid)) {
-      try {
-        process.kill(pid, 'SIGKILL');
-      } catch {
-        // Процесс уже завершился
-      }
-    }
-    if (previousPidFile === undefined) delete process.env.CONSILIUM_TEST_PID_FILE;
-    else process.env.CONSILIUM_TEST_PID_FILE = previousPidFile;
+    connection?.destroy();
+    await new Promise(resolve => server.close(resolve));
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 });
