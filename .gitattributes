@@ -1,3 +1,12 @@
 
 # W33 corpus identity is a hash of exact committed bytes.
 /eval/w33-development.json text eol=lf
+
+# Match the shipped legal text, executable shebangs and CLI help across checkouts.
+/LICENSE text eol=lf
+/NOTICE text eol=lf
+/bin/cli.js text eol=lf
+/bin/mcp.js text eol=lf
+/src/interfaces/cli/help.ts text eol=lf
+/docs/architecture/*.mmd text eol=lf
+/llms.txt text eol=lf
