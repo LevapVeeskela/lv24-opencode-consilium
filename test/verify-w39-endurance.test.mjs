@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,randomUUID} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -205,4 +207,17 @@ test('evidence written during a read is unqualified and repeated inspection make
  const before=snapshot();assert.deepEqual(f.diagnose(absent),f.diagnose(absent));assert.deepEqual(snapshot(),before);
  const r=f.diagnose(()=>{appendFileSync(f.log,'{}\n');return absent();});
  assert.equal(r.state,'evidence-unavailable');assert.ok(r.unavailable.includes('snapshot-changed'));assert.equal(r.retryAuthorized,false);
+});
+
+test('complete request lines survive an unfinished tail and inaccessible campaigns do not imply missing receipts',t=>{
+ const f=interrupted(t,{completed:true});
+ appendFileSync(f.log,'{"index":2');
+ const r=f.diagnose(absent);
+ assert.equal(r.state,'evidence-corrupt');assert.equal(r.requests.at(-1).state,'recorded-completed');
+ const script=fileURLToPath(new URL('../scripts/inspect-w39-interruption.mjs',import.meta.url));
+ const child=spawnSync(process.execPath,[script,join(f.dir,'missing'),f.pin],{encoding:'utf8'});
+ assert.equal(child.status,2);
+ const plan=JSON.parse(child.stdout).recoveryPlan;
+ assert.equal(plan.state,'evidence-unavailable');assert.deepEqual(plan.unavailable,['campaign-evidence']);
+ assert.equal(plan.confirmed.campaignTerminalObserved,null);assert.deepEqual(plan.missing,[]);
 });

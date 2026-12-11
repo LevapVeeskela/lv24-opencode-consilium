@@ -40,14 +40,16 @@ export function planRecovery(report){
  const state=campaignState(report),e=report.evidence;
  const completed=state==='confirmed-completed';
  const missing=new Set(e?.missing??[]);
- if(!report.terminalObserved)missing.add('campaign-terminal-receipt');
+ if(report.terminalObserved===false)missing.add('campaign-terminal-receipt');
  const blockers=[...new Set([...(completed?[]:[state]),...missing,...(e?.conflicts??[]),...(e?.unavailable??[]),...(e?.corrupt??[])])];
  return {schemaVersion:1, disposition:completed?'no-recovery-needed':'manual-reconciliation-required',
  state,campaign:report.campaign??null,generation:e?.generation??null,runId:e?.runId??null,leaseId:e?.leaseId??null,
  configurationHash:e?.configurationHash??null,caseHash:e?.caseHash??null,
  verifiedJobs:report.verified?.verifiedJobs??0,unverifiedLogs:[...report.unreceiptedLogs],
  confirmed:{verifiedGenerations:report.verified?.verifiedGenerations??0,campaignTerminalObserved:report.terminalObserved??null,...e?.confirmed},
- assumptions:e?.assumptions??[],conflicts:e?.conflicts??[],missing:[...missing],unavailable:e?.unavailable??[],corrupt:e?.corrupt??[],blockers,
+ assumptions:e?.assumptions??[],conflicts:e?.conflicts??[],missing:[...missing],
+ unavailable:e?.unavailable??(report.evidenceFailure==='unavailable'?['campaign-evidence']:[]),
+ corrupt:e?.corrupt??(report.evidenceFailure==='corrupt'?['campaign-evidence']:[]),blockers,
  requests:[...(report.verifiedRequests??[]),...(e?.requests??[])],
  actions:completed?[]:['preserve-evidence','reconcile-durable-journals','confirm-process-and-port-ownership','obtain-explicit-recovery-authorization'],
  operatorApprovals:completed?[]:['read-protected-evidence-if-needed','approve-run-specific-recovery-before-any-mutation'],

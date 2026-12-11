@@ -18,8 +18,8 @@ export function evidenceFailure(error){
  return 'corrupt';
 }
 function readLog(raw,generation){
- assert.ok(raw.endsWith('\n'),'Unfinished log line');
- const [header,...lines]=raw.slice(0,-1).split(/\r?\n/);
+ const records=raw.split(/\r?\n/),unfinished=records.pop()!=='';
+ const [header,...lines]=records;
  assert.ok(header?.startsWith('EVIDENCE_DIR=')&&lines.length<=13,'Invalid log framing');
  const rows=[];
  let summary;
@@ -34,7 +34,7 @@ function readLog(raw,generation){
   rows.push({generation,requestId:value.requestId,clientStatus:value.status});
  }
  // The log's paths are hints only. Never read an unreceipted path supplied by it.
- return {rows,runId:summary?.terminal?.attempts?.[0]?.runId};
+ return {rows,runId:summary?.terminal?.attempts?.[0]?.runId,unfinished};
 }
 
 function inspectObservation(observe,ports,hints){
@@ -74,6 +74,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  for(const log of unreceiptedLogs){
   const value=read(log,()=>readLog(snapshot(join(dir,log),131072),Number(log.slice(11,14))));
   if(!value)continue;
+  if(value.unfinished)corrupt.add(log);
   if(runUuid(value.runId))logRuns.add(value.runId);
   for(const row of value.rows){
    if(seen.has(row.requestId)){conflicts.add('duplicate-request-id');row.duplicate=true;}
