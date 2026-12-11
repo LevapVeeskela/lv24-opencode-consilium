@@ -144,24 +144,25 @@ function interrupted(t,{completed=false}={}){
  const scope={runId,leaseId:lease.leaseId,deviceId:'device',...managedCouncilIdentity(parseManagedCouncil(f.council))};
  const record=createServiceRequestLedger(f.lease,scope)(requestId);
  if(completed)record('completed');
- const at='2026-12-10T10:00:00.000Z',startedAt='2026-12-10T09:59:54.000Z';
+ const at='2026-12-10T10:00:00.000Z',startedAt='2026-12-10T09:59:54.000Z',identity='win32:639009000000000000';
  const intent={schemaVersion:1,...scope,mode:'service',profiles:['fixture'],ports:[12345],servicePort:12346,
-  coordinatorPid:20,coordinatorStartedAt:startedAt,createdAt:at,requestLedgerVersion:1};
+  coordinatorPid:20,coordinatorIdentity:identity,createdAt:at,requestLedgerVersion:1};
  const journal=join(f.lease,`managed-council-${runId}.json`),log=join(f.dir,'generation-002.log');
  const events=[{kind:'server-start',profileId:'fixture',pid:21,at},{kind:'worker-start',pid:22,at,requestId}];
  const writeEvents=()=>writeFileSync(journal+'.events',events.map(e=>JSON.stringify(e)).join('\n')+'\n');
  const row={index:1,requestId,status:completed?'completed':'unconfirmed',answerPresent:completed};
  const writeLog=(rows=[row])=>writeFileSync(log,['EVIDENCE_DIR=untrusted-path',...rows.map(r=>JSON.stringify(r))].join('\n')+'\n');
- const terminal={...intent,status:'cancelled',execution:true,ownedProcessesExited:true,portsClosed:true,leaseStatus:'released',service:{accepted:1,completed:Number(completed),rows:[{requestId,status:row.status}]}};
+ const terminal={...intent,status:completed?'completed':'partial',execution:true,ownedProcessesExited:true,portsClosed:true,leaseStatus:'released',service:{reason:'operator-stop',accepted:1,completed:Number(completed),rows:[{requestId,status:row.status}]}};
  put(journal,intent);writeEvents();writeLog();
  const diagnose=observe=>planRecovery(inspectInterruption(f.dir,f.pin,{observe}));
- return {...f,runId,requestId,leaseDir:f.lease,lease,at,startedAt,scope,intent,terminal,journal,log,row,events,writeEvents,writeLog,diagnose};
+ return {...f,runId,requestId,leaseDir:f.lease,lease,at,startedAt,identity,scope,intent,terminal,journal,log,row,events,writeEvents,writeLog,diagnose};
 }
 const absent=()=>({status:'observed',processes:[],listeners:[]});
+const listening=f=>({status:'observed',processes:[{pid:20,startedAt:f.startedAt,identity:f.identity}],listeners:[{port:12346,pid:20}]});
 
 test('run, lease and request are correlated, with active and absent process observations kept distinct',t=>{
  const f=interrupted(t);
- const r=f.diagnose(()=>({status:'observed',processes:[{pid:20,startedAt:f.startedAt}],listeners:[{port:12346,pid:20}]}));
+ const r=f.diagnose(()=>listening(f));
  assert.equal(r.state,'active-execution');assert.equal(r.runId,f.runId);assert.equal(r.leaseId,f.scope.leaseId);
  assert.equal(r.generation,2);assert.equal(r.campaign.id,f.pin);assert.equal(r.requests.at(-1).state,'execution-unconfirmed');
  assert.equal(r.configurationHash,f.scope.configurationHash);assert.equal(r.caseHash,f.scope.caseHash);
@@ -175,6 +176,7 @@ test('correlated request completion remains partial until the campaign has its o
  assert.equal(r.requests.at(-1).state,'recorded-completed');assert.equal(r.retryAuthorized,false);
  assert.ok(f.lease.release());put(f.journal+'.result',f.terminal);
  assert.equal(f.diagnose(absent).state,'confirmed-interrupted');
+ assert.ok(f.diagnose(()=>listening(f)).conflicts.includes('released-coordinator-still-listening'));
 });
 
 test('contradictory request, run, lease, event sequence and duplicate IDs block recovery',t=>{
@@ -193,6 +195,35 @@ test('PID reuse and foreign listeners cannot be taken as ownership',t=>{
  assert.equal(r.state,'contradictory-evidence');assert.ok(r.conflicts.includes('listener-owner-unresolved'));
  assert.ok(r.conflicts.includes('coordinator-pid-reused'));assert.equal(r.leaseReleaseAuthorized,false);
 });
+
+test('active state demands a stable OS identity and affirmative port ownership',t=>{
+ const f=interrupted(t);
+ const unknown=listening(f);
+ delete unknown.processes[0].identity;
+ assert.equal(f.diagnose(()=>unknown).state,'execution-unconfirmed');
+ const reused=listening(f);
+ reused.processes[0].identity='win32:639009000000000001';
+ assert.equal(f.diagnose(()=>reused).state,'contradictory-evidence');
+ const changed={...listening(f),unstablePids:[20]};
+ assert.equal(f.diagnose(()=>changed).state,'evidence-unavailable');
+ const ambiguous=listening(f);ambiguous.listeners.push({port:12346,pid:null});
+ assert.equal(f.diagnose(()=>ambiguous).state,'execution-unconfirmed');
+ assert.equal(f.diagnose(()=>{assert.ok(f.lease.release());return listening(f);}).state,'evidence-unavailable');
+});
+
+test('client completion and worker launch contradict a skipped durable request',t=>{
+ const f=interrupted(t);
+ const request=inspectDurableIntentPath(f);
+ put(request.replace('.intent.json','.terminal.json'),{...JSON.parse(readFileSync(request,'utf8')),status:'skipped'});
+ f.writeLog([{...f.row,status:'completed',answerPresent:true}]);
+ assert.ok(f.diagnose(absent).conflicts.includes('request-evidence-mismatch'));
+ assert.equal(f.diagnose(absent).requests.at(-1).state,'contradictory');
+});
+
+function inspectDurableIntentPath(f){
+ const key=hash(JSON.stringify([f.scope.deviceId,f.requestId]));
+ return join(f.leaseDir,`managed-service-request-${key}.intent.json`);
+}
 
 test('partial JSON, duplicate decoded keys and unfinished journal lines fail closed',t=>{
  const f=interrupted(t);

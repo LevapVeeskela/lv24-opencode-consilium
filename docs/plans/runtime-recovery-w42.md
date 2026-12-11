@@ -6,7 +6,7 @@ Run the diagnostic from a built checkout on an operator-owned copy of the campai
 node scripts/inspect-w39-interruption.mjs <absolute-campaign-directory> <plan-sha256>
 ```
 
-`--run-id <UUID>` supplies a candidate durable council run when legacy logs cannot identify it. `--observe-local` optionally queries process start times and TCP listener owners on the campaign's host. Use it on that host only. Windows uses CIM and `Get-NetTCPConnection`. Linux uses `ps` and `ss` and may hide the owner of another user's socket. A launcher PID can belong to a wrapper around the actual listener. Inspect such ownership with the supported host tools before drawing a conclusion. Offline reports mark live observations unavailable. There is no live observer on macOS.
+`--run-id <UUID>` supplies a candidate durable council run when legacy logs cannot identify it. `--observe-local` optionally samples process creation identities before and after the TCP owner query. Use it on the campaign's host only. Windows uses `Get-Process` and `Get-NetTCPConnection`. Linux uses `/proc`, `ps` and `ss` and may hide the owner of another user's socket. A launcher PID can belong to a wrapper around the actual listener. Inspect such ownership with the supported host tools before drawing a conclusion. Offline reports mark live observations unavailable. There is no live observer on macOS.
 
 The JSON report includes the pinned campaign, manifest digest, generation, durable run and lease IDs, case and configuration hashes, classified requests, and observed terminal and cleanup evidence. A valid read-only inspection can report active, partial, unresolved or contradictory execution. Exit code 2 reports a problem opening or validating the campaign itself. Check `recoveryPlan.state` and `recoveryPlan.disposition` on every invocation, including exit code 0.
 
@@ -16,7 +16,7 @@ The JSON report includes the pinned campaign, manifest digest, generation, durab
 | `confirmed-failed` | The campaign recorded a validated failure and the verified prefix carries forward. |
 | `confirmed-interrupted` | A linked run records cancellation and terminal cleanup. The campaign still needs reconciliation. |
 | `partial-execution` | Current-generation requests have correlated completion evidence and the campaign still lacks qualification. |
-| `active-execution` | A linked generation has a matching retained lease, coordinator start observation and service listener owner. |
+| `active-execution` | A linked generation has a matching retained lease, a stable recorded coordinator creation identity and a confirmed service listener owner. Legacy PID hints can surface possible reuse. |
 | `execution-unconfirmed` | Evidence is insufficient to classify execution. Missing PIDs, ports or lease alone leave cleanup unproven. |
 | `contradictory-evidence` / `evidence-corrupt` / `evidence-unavailable` | Recover evidence or obtain an approved run-specific operating decision before any state change. |
 

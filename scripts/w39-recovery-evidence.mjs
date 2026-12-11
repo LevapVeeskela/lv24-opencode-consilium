@@ -10,6 +10,7 @@ export const runUuid=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4
 const digest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
 const pid=value=>Number.isSafeInteger(value)&&value>0&&value<=2147483647;
 const time=value=>typeof value==='string'&&Number.isFinite(Date.parse(value));
+const identity=value=>typeof value==='string'&&/^(?:win32:\d{17,19}|linux:[a-f0-9-]{36}:\d+)$/.test(value);
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const statuses=['completed','unconfirmed','busy','unauthorized','cancelled','skipped','failed'];
 
@@ -42,9 +43,12 @@ function inspectObservation(observe,ports,hints){
  if(raw?.status!=='observed'||!Array.isArray(raw.processes)||!Array.isArray(raw.listeners))return {status:'unavailable'};
  const processes=hints.map(h=>{
   const row=raw.processes.find(p=>p.pid===h.pid);
-  const start=Date.parse(row?.startedAt),event=Date.parse(h.at),recorded=Date.parse(h.startedAt);
-  const status=!row?'absent':!Number.isFinite(start)?'unknown':start>event+2000?'pid-reused':
-   Number.isFinite(recorded)&&Math.abs(start-recorded)<=2000?'start-matches':'identity-unconfirmed';
+  const start=Date.parse(row?.startedAt),event=Date.parse(h.at);
+  let status='identity-unconfirmed';
+  if(raw.unstablePids?.includes(h.pid))status='unstable';
+  else if(!row)status='absent';
+  else if(identity(h.identity)&&identity(row.identity))status=h.identity===row.identity?'identity-matches':'pid-reused';
+  else if(Number.isFinite(start)&&start>event+2000)status='pid-reused';
   return {pid:h.pid,role:h.role,status};
  });
  const listeners=ports.map(port=>{
@@ -58,14 +62,22 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  const {plan,manifest,profile,service,runIds,requests:verifiedRequests}=context;
  const conflicts=new Set(),missing=new Set(),unavailable=new Set(),corrupt=new Set();
  const notes={conflicts,missing,unavailable,corrupt};
+ const ledgerSnapshots=new Map();
  const snapshots=new Map();
  const snapshot=(path,limit)=>{
-  const raw=readEvidence(path,limit);
-  snapshots.set(path,{raw,limit});
-  return raw;
+  try{
+   const raw=readEvidence(path,limit);
+   snapshots.set(path,{raw,limit});
+   return raw;
+  }catch(e){if(e?.code==='ENOENT')snapshots.set(path,{raw:null,limit});throw e;}
  };
  const read=(name,fn)=>{
   try{return fn();}catch(e){(e?.code==='ENOENT'?missing:notes[evidenceFailure(e)]).add(name);return undefined;}
+ };
+ const inspectRequest=requestId=>inspectServiceRequest(plan.leaseDir,plan.deviceId,requestId);
+ const readRequest=requestId=>{
+  if(!ledgerSnapshots.has(requestId))ledgerSnapshots.set(requestId,read('request-ledger',()=>inspectRequest(requestId)));
+  return ledgerSnapshots.get(requestId);
  };
  const rows=[],candidateRuns=new Set(),logRuns=new Set(),seen=new Set(verifiedRequests.map(row=>row.requestId));
  const generation=unreceiptedLogs.length===1?Number(unreceiptedLogs[0].slice(11,14)):null;
@@ -79,7 +91,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
   for(const row of value.rows){
    if(seen.has(row.requestId)){conflicts.add('duplicate-request-id');row.duplicate=true;}
    seen.add(row.requestId);
-   row.ledger=read('request-ledger',()=>inspectServiceRequest(plan.leaseDir,plan.deviceId,row.requestId));
+   row.ledger=readRequest(row.requestId);
    if(row.ledger)candidateRuns.add(row.ledger.runId);
    rows.push(row);
   }
@@ -93,7 +105,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  const lease=read('device-lease',()=>inspectDeviceLease(plan.leaseDir,plan.deviceId));
  if(lease?.status==='invalid')unavailable.add('device-lease');
  const ports=[profile.port,service.port], hints=[], workers=new Set(), terminalRows=new Map();
- let journal,terminal,cleanup=false,observations={status:'unavailable'};
+ let journal,terminal,terminalReason=null,cleanup=false,observations={status:'unavailable'};
  if(!runId)missing.add('run-id-binding');
  else{
   const path=join(plan.leaseDir,`managed-council-${runId}.json`);
@@ -109,7 +121,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
       !digest(journal.configurationHash)||!digest(journal.caseHash)||!same(journal.ports,[profile.port])||journal.servicePort!==service.port||!same(journal.profiles,[profile.profileId]))conflicts.add('journal-intent-identity');
    const identity=read('managed-configuration',()=>managedCouncilIdentity(parseManagedCouncil(manifest.council)));
    if(identity&&(journal.caseHash!==identity.caseHash||journal.configurationHash!==identity.configurationHash))conflicts.add('manifest-journal-hash-mismatch');
-   if(pid(journal.coordinatorPid)&&time(journal.createdAt))hints.push({pid:journal.coordinatorPid,at:journal.createdAt,startedAt:journal.coordinatorStartedAt,role:'coordinator'});
+   if(pid(journal.coordinatorPid)&&time(journal.createdAt))hints.push({pid:journal.coordinatorPid,at:journal.createdAt,identity:journal.coordinatorIdentity,role:'coordinator'});
    else missing.add('coordinator-identity');
    const events=read('journal-events',()=>{
     const raw=snapshot(path+'.events',8192);
@@ -138,6 +150,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
     cleanup=terminal.ownedProcessesExited===true&&terminal.portsClosed===true&&terminal.leaseStatus==='released';
     if(terminal.service!==undefined){
      const s=terminal.service;
+     if(['operator-stop','deadline-or-cancelled','idle','job-limit','listener-error','job-unconfirmed'].includes(s?.reason))terminalReason=s.reason;
      if(!Array.isArray(s?.rows)||s.rows.length>12||s.accepted!==s.rows.length||s.completed!==s.rows.filter(row=>row?.status==='completed').length)conflicts.add('terminal-request-count');
      else for(const row of s.rows){
       if(!runUuid(row?.requestId)||terminalRows.has(row.requestId)||!statuses.includes(row.status))conflicts.add('terminal-request-identity');
@@ -150,12 +163,14 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
    observations=inspectObservation(observe,ports,hints);
    const current=observations.processes?.find(p=>p.role==='coordinator');
    if(current?.status==='pid-reused')conflicts.add('coordinator-pid-reused');
+   if(current?.status==='unstable')unavailable.add('unstable-coordinator-identity');
    for(const listener of observations.listeners??[]){
     if(listener.ownerUnavailable)missing.add('listener-owner-unavailable');
     const allowed=hints.filter(h=>h.role===(listener.port===service.port?'coordinator':'server-start')).map(h=>h.pid);
     // Managed launchers can own children with a different PID. Report that
     // ownership as unresolved rather than assuming it is the journaled group.
     if(listener.owners.some(owner=>!allowed.includes(owner)))conflicts.add('listener-owner-unresolved');
+    if(listener.port===service.port&&cleanup&&current?.status==='identity-matches'&&listener.owners.includes(current.pid))conflicts.add('released-coordinator-still-listening');
    }
   }else if(terminal)conflicts.add('terminal-without-intent');
  }
@@ -165,7 +180,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  for(const requestId of new Set([...workers,...terminalRows.keys()])){
   if(rows.some(row=>row.requestId===requestId))continue;
   if(seen.has(requestId))conflicts.add('duplicate-request-id');
-  rows.push({generation,requestId,clientStatus:null,ledger:read('request-ledger',()=>inspectServiceRequest(plan.leaseDir,plan.deviceId,requestId))});
+  rows.push({generation,requestId,clientStatus:null,ledger:readRequest(requestId)});
  }
  let generationBound=false;
  const requests=rows.map(({ledger,duplicate,...row})=>{
@@ -173,7 +188,8 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
   const bindingMatches=ledger&&journal&&['runId','leaseId','deviceId','configurationHash','caseHash'].every(k=>ledger[k]===journal[k]);
   if(row.clientStatus!==null&&(bindingMatches||logRuns.has(runId)&&terminalStatus!==null))generationBound=true;
   const disagrees=duplicate||ledger&&journal&&!bindingMatches||row.clientStatus==='completed'&&terminal&&terminalStatus!=='completed'||
-   terminalStatus&&ledger&&terminalStatus!==ledger.status||ledger?.status==='completed'&&journal?.requestLedgerVersion===1&&!workerObserved;
+   terminalStatus&&ledger&&terminalStatus!==ledger.status||ledger?.status==='completed'&&journal?.requestLedgerVersion===1&&!workerObserved||
+   bindingMatches&&ledger.status==='skipped'&&workerObserved||row.clientStatus==='completed'&&ledger?.status!=null&&ledger.status!=='completed';
   if(disagrees)conflicts.add('request-evidence-mismatch');
   if(!ledger)missing.add('durable-request-identity');
   const state=disagrees?'contradictory':bindingMatches&&ledger.status==='completed'&&workerObserved?'recorded-completed':
@@ -182,15 +198,24 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  });
  for(const [path,{raw,limit}] of snapshots){
   try{if(readEvidence(path,limit)!==raw)unavailable.add('snapshot-changed');}
+  catch(e){if(raw!==null||e?.code!=='ENOENT')unavailable.add('snapshot-changed');}
+ }
+ for(const [requestId,previous] of ledgerSnapshots){
+  if(previous===undefined)continue;
+  try{if(!same(previous,inspectRequest(requestId)))unavailable.add('snapshot-changed');}
+  catch{unavailable.add('snapshot-changed');}
+ }
+ if(lease!==undefined){
+  try{if(!same(lease,inspectDeviceLease(plan.leaseDir,plan.deviceId)))unavailable.add('snapshot-changed');}
   catch{unavailable.add('snapshot-changed');}
  }
  if(!generationBound)missing.add('generation-run-binding');
  const coordinator=observations.processes?.find(p=>p.role==='coordinator');
- const live=coordinator?.status==='start-matches'&&lease?.status==='present'&&lease.leaseId===journal?.leaseId&&
-  observations.listeners.some(p=>p.port===service.port&&p.owners.includes(coordinator.pid));
+ const live=coordinator?.status==='identity-matches'&&lease?.status==='present'&&lease.leaseId===journal?.leaseId&&
+  !observations.listeners.some(p=>p.ownerUnavailable)&&observations.listeners.some(p=>p.port===service.port&&same(p.owners,[coordinator.pid]));
  return {generation,runId,leaseId:runUuid(journal?.leaseId)?journal.leaseId:null,
   configurationHash:digest(journal?.configurationHash)?journal.configurationHash:null,caseHash:digest(journal?.caseHash)?journal.caseHash:null,
-  requests,confirmed:{generationBound,intentObserved:!!journal,terminalObserved:!!terminal,terminalCleanupRecorded:cleanup,terminalStatus:typeof terminal?.status==='string'?terminal.status:null,lease:lease??null,observations},
+  requests,confirmed:{generationBound,intentObserved:!!journal,terminalObserved:!!terminal,terminalCleanupRecorded:cleanup,terminalStatus:typeof terminal?.status==='string'?terminal.status:null,terminalReason,lease:lease??null,observations},
   assumptions:[...(operatorRunId?['operator-run-id-is-a-candidate']:[]),...(logRuns.size?['log-run-id-is-unqualified']:[])],
   conflicts:[...conflicts],missing:[...missing],unavailable:[...unavailable],corrupt:[...corrupt],live};
 }

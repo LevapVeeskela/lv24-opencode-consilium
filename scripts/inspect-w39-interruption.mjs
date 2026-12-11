@@ -25,13 +25,15 @@ export function inspectInterruption(dir,pin,options={}){
 function campaignState(report){
  const e=report.evidence,v=report.verified;
  if(report.evidenceFailure)return `evidence-${report.evidenceFailure}`;
+ if(e?.unavailable.includes('snapshot-changed'))return 'evidence-unavailable';
  if(e?.conflicts.length)return 'contradictory-evidence';
  if(e?.corrupt.length)return 'evidence-corrupt';
  if(e?.unavailable.length)return 'evidence-unavailable';
  if(v?.status==='verified-completed'&&v.enduranceCompleted===true&&report.terminalObserved===true&&report.unreceiptedLogs.length===0)return 'confirmed-completed';
  if(e?.live&&e.confirmed.generationBound&&!e.confirmed.terminalCleanupRecorded)return 'active-execution';
  if(v?.status==='verified-prefix-of-failed-campaign')return 'confirmed-failed';
- if(e?.confirmed.generationBound&&e.confirmed.terminalCleanupRecorded&&e.confirmed.terminalStatus==='cancelled')return 'confirmed-interrupted';
+ if(e?.confirmed.generationBound&&e.confirmed.terminalCleanupRecorded&&
+    (e.confirmed.terminalStatus==='cancelled'||['operator-stop','deadline-or-cancelled'].includes(e.confirmed.terminalReason)&&['completed','partial'].includes(e.confirmed.terminalStatus)))return 'confirmed-interrupted';
  if(e?.requests.some(r=>r.state==='recorded-completed'))return 'partial-execution';
  return 'execution-unconfirmed';
 }

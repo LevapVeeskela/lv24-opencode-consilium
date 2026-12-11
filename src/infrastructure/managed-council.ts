@@ -22,6 +22,7 @@ import {parseManagedCloud,managedCloudCredentialState,managedCloudBudgetPrefligh
 import {readApiBudget} from './api-budget-ledger.js';
 import {parseServicePolicy,checkServiceCredential,serveCouncilQueue} from './managed-service-queue.js';
 import {createServiceRequestLedger} from './managed-service-ledger.js';
+import {processCreationIdentity} from './managed-process-identity.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(v);
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -88,7 +89,9 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(p.service&&!await available(p.service.port)){result.status='port-busy';return result;}
   if(ctl.signal.aborted){result.status='cancelled';return result;}
   // Journal is a prelaunch recovery hint, never an authorization to kill a PID.
-  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,leaseId:lease.leaseId,ports:p.launches.map(l=>l.port),...(p.service?{servicePort:p.service.port}:{}),coordinatorPid:process.pid,coordinatorStartedAt:new Date(Date.now()-process.uptime()*1000).toISOString(),createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
+  const coordinatorIdentity=p.service?processCreationIdentity(process.pid):undefined;
+  if(ctl.signal.aborted){result.status='cancelled';return result;}
+  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,leaseId:lease.leaseId,ports:p.launches.map(l=>l.port),...(p.service?{servicePort:p.service.port}:{}),coordinatorPid:process.pid,coordinatorIdentity,createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
   dir=mkdtempSync(join(realpathSync(first.leaseDir),'council-owned-'));
   const key=randomBytes(32).toString('hex'),keyPath=join(dir,'key');writeFileSync(keyPath,key+'\n',{flag:'wx',mode:0o600});
   const agents:{id:string;kind:string;transport:string;api:{provider:string;model:string;port:number;maxOutputTokens:number;stream:boolean}}[]=[];
