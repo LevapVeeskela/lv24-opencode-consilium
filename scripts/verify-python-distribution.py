@@ -13,7 +13,6 @@ import sys
 import tarfile
 import tempfile
 import venv
-import zipfile
 
 
 def sha(path):
@@ -80,25 +79,27 @@ def main():
         return result.stdout
 
     try:
-        # Only tracked Python files, no old build/ or dist/ artifacts.
-        src_zip = scratch / "python.zip"
-        subprocess.run(["git", "archive", "--format=zip", "-o", str(src_zip),
-                        head, "python"], cwd=root, check=True, timeout=30)
-        with zipfile.ZipFile(src_zip) as z:
-            z.extractall(scratch)
-        source = scratch / "python"
         dist = evidence / "dist"
-        dist.mkdir()
-        run("build", [sys.executable, "-m", "build", "--no-isolation",
-                      "--outdir", str(dist)], source)
+        repeat = scratch / "repeat"
+        builder = root / "scripts/build_python_distribution.py"
+        for stage, output in (("build", dist), ("build-repeat", repeat)):
+            result = run(stage, [sys.executable, str(builder), str(output)], root)
+            build_info = json.loads(result.splitlines()[-1])
+            if build_info["head"] != head:
+                raise RuntimeError("Build source changed")
         wheels = list(dist.glob("*.whl"))
         sdists = list(dist.glob("*.tar.gz"))
         if len(wheels) != 1 or len(sdists) != 1 or len(list(dist.iterdir())) != 2:
             raise RuntimeError("Unexpected Python distribution set")
         wheel, sdist = wheels[0], sdists[0]
+        report["artifacts"] = {p.name: sha(p) for p in (wheel, sdist)}
+        repeated = {p.name: sha(p) for p in repeat.iterdir()}
+        if repeated != report["artifacts"]:
+            raise RuntimeError("Python distribution hashes differ between independent builds")
+        report["reproducible"] = True
+        report["sourceDateEpoch"] = build_info["sourceDateEpoch"]
         run("twine", [sys.executable, "-m", "twine", "check", "--strict",
                       str(wheel), str(sdist)], consumer)
-        report["artifacts"] = {p.name: sha(p) for p in (wheel, sdist)}
         # The sdist must be self-contained for its shipped launcher tests.
         # Only extract regular files and directories from this freshly built
         # trusted distribution; reject paths escaping the single root.
@@ -115,8 +116,8 @@ def main():
                 raise RuntimeError("Unexpected sdist member")
             tar.extractall(unpacked, members=members)
         source_dist = unpacked / next(iter(prefixes))
-        if not (source_dist / "tests/test_cli.py").is_file() or (
-                source_dist / "tests/test_portable_package.py").exists():
+        launch_tests = source_dist / "tests"
+        if not (launch_tests / "test_cli.py").is_file() or {p.name for p in launch_tests.iterdir()} != {"test_cli.py"}:
             raise RuntimeError("Unexpected sdist test inventory")
         run("sdist-tests", [sys.executable, "-m", "unittest", "discover",
                             "-s", "tests", "-v"], source_dist)

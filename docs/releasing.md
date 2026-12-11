@@ -110,3 +110,21 @@ runtime-qualification workflow repeats build, tests and packaging
 on Windows, Linux and macOS (Node 24); check budget settings before
 dispatch. Reproducibility means repeated packing of a single build
 on a given host, not byte-identical cross-OS builds.
+
+## Verified Python artifact gate
+
+The PyPI workflow and the local verifier use the same release builder.
+It exports the tracked Python tree at `HEAD`, uses the commit time for
+wheel timestamps, and writes the sdist with stable tar and gzip metadata.
+Retain the reported commit, Python version, build requirements and hashes
+when reproducing an artifact.
+
+```bash
+python -m pip install -r scripts/python-build-requirements.txt twine
+python scripts/build_python_distribution.py python/dist
+python scripts/verify-python-distribution.py <absolute-npm-tarball> <sha256>
+```
+
+Choose a new output directory for each release build. The offline verifier
+compares hashes from two independent source exports before installing the
+wheel against the pinned npm archive and checking the launcher and MCP.
