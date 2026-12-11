@@ -141,23 +141,36 @@ export function readEndurancePlan(dir,expectedPlanSha256){
  assert.ok(int(m.deadlineMs,120000,240000)&&int(c.deadlineMs,120000,m.deadlineMs));
  return {plan:p,manifest:m,profile,service};
 }
-export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity}={}){
- const {plan:p,manifest,profile,service}=readEndurancePlan(dir,expectedPlanSha256);
+function readVerifiedPrefix(dir,expectedPlanSha256){
+ const context=readEndurancePlan(dir,expectedPlanSha256);
+ const {plan:p,manifest,profile,service}=context;
  // Snapshot names first: never read the active generation's mutable log.
  const names=readdirSync(dir);
  const completed=names.filter(x=>/^generation-\d{3}\.json$/.test(x)).sort();
  assert.ok(completed.length<=p.maxGenerations);
- const terminalPresent=names.includes('result.json');
  const runs=new Set(),ids=new Set(),latencies=[],rows=[],requests=[];
  for(const [i,name] of completed.entries()){
   const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
   const r=json(join(dir,name),32768);
   verifyGeneration(dir,r,index,p,manifest,profile,service,runs,ids,latencies,requests);rows.push(r);
  }
+ return {...context,names,completed,runs,ids,latencies,rows,requests};
+}
+
+/** Validate an unpublished candidate against the committed prefix. */
+export function verifyNextEnduranceGeneration(dir,pin,receipt){
+ const {plan,manifest,profile,service,names,runs,ids,latencies,rows,requests}=readVerifiedPrefix(dir,pin);
+ assert.ok(!names.includes('result.json')&&rows.length<plan.maxGenerations,'Campaign is closed or at its generation limit');
+ verifyGeneration(dir,receipt,rows.length+1,plan,manifest,profile,service,runs,ids,latencies,requests);
+}
+
+export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity}={}){
+ const {plan:p,manifest,profile,service,names,completed,runs,ids,latencies,rows,requests}=readVerifiedPrefix(dir,expectedPlanSha256);
+ const terminalPresent=names.includes('result.json');
  const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
  const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
  // Expose only identities from the verified prefix for cross-generation duplicate detection.
- collectIdentity?.({plan:p,manifest,profile,service,runIds:[...runs],requests});
+ collectIdentity?.({plan:p,manifest,profile,service,runIds:[...runs],requests,receipts:rows});
  if(!terminalPresent){
   assert.ok(allowIncomplete,'Campaign has no terminal result; use --allow-incomplete for prefix inspection');
   return report;

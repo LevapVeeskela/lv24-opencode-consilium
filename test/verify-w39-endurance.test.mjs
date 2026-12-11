@@ -7,6 +7,7 @@ import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirS
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {verifyEndurance} from '../scripts/verify-w39-endurance.mjs';
+import {openEnduranceJournal} from '../scripts/w39-campaign-journal.mjs';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
 import {createServiceRequestLedger} from '../dist/infrastructure/managed-service-ledger.js';
 import {tryDeviceLease} from '../dist/infrastructure/device-lease.js';
@@ -50,6 +51,57 @@ test('verifies correlated complete W39 evidence and computes nearest-rank latenc
  assert.equal(r.status,'verified-completed');assert.equal(r.enduranceCompleted,true);
  assert.equal(r.verifiedJobs,12);assert.equal(r.p50Ms,105);assert.equal(r.p95Ms,111);
  assert.equal(r.releaseReady,false);
+});
+
+function prepareCheckpointFixture(t){
+ const f=fixture(t),receipt=JSON.parse(readFileSync(f.receiptPath,'utf8')),log=readFileSync(f.logPath,'utf8');
+ const plan=JSON.parse(readFileSync(f.planPath,'utf8')),request='{"stage":"smoke"}\n';
+ plan.manifest=join(f.dir,'manifest.json');plan.requestSha256=hash(request);
+ writeFileSync(plan.manifest,readFileSync(f.manifest));
+ writeFileSync(join(f.dir,'request.json'),request);put(f.planPath,plan);
+ for(const path of [f.logPath,f.receiptPath,f.resultPath])rmSync(path);
+ return {...f,receipt,log,pin:hash(readFileSync(f.planPath))};
+}
+
+test('campaign journal checkpoints a verified generation and publishes one terminal result',t=>{
+ const f=prepareCheckpointFixture(t),campaign=openEnduranceJournal(f.dir,f.pin);
+ const generation=campaign.startGeneration();
+ assert.equal(generation.generation,1);
+ assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
+ assert.throws(()=>campaign.startGeneration(),/No generation/);
+ generation.append(f.log);
+ assert.equal(verifyEndurance(f.dir,f.pin,{allowIncomplete:true}).verifiedJobs,0);
+ generation.checkpoint(f.receipt);
+ assert.throws(()=>generation.checkpoint(f.receipt),/already attempted/);
+ assert.equal(campaign.finish(62).completedJobs,12);
+ assert.equal(verifyEndurance(f.dir,f.pin).status,'verified-completed');
+ assert.throws(()=>campaign.finish(62),/closed/);
+ assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
+});
+
+test('interrupted or invalid checkpoint cannot be counted or restarted',t=>{
+ const f=prepareCheckpointFixture(t),campaign=openEnduranceJournal(f.dir,f.pin);
+ const generation=campaign.startGeneration();
+ generation.append('partial line');
+ assert.throws(()=>generation.checkpoint(f.receipt),/Generation log digest mismatch/);
+ assert.throws(()=>campaign.startGeneration(),/No generation/);
+ assert.throws(()=>campaign.finish(62),/unresolved generation/);
+ assert.equal(campaign.finish(62,'generation-unconfirmed').completedJobs,0);
+ assert.equal(verifyEndurance(f.dir,f.pin,{allowIncomplete:true}).status,'verified-prefix-of-failed-campaign');
+ assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
+});
+
+test('a process exit leaves its generation unqualified and closes admission across processes',t=>{
+ const f=prepareCheckpointFixture(t),journalUrl=new URL('../scripts/w39-campaign-journal.mjs',import.meta.url);
+ const program=`import {openEnduranceJournal} from ${JSON.stringify(journalUrl.href)};
+ openEnduranceJournal(process.argv[1],process.argv[2]).startGeneration().append('partial');`;
+ const child=spawnSync(process.execPath,['--input-type=module','-e',program,f.dir,f.pin],{encoding:'utf8',timeout:5000});
+ assert.equal(child.status,0,child.stderr);
+ const recovery=inspectInterruption(f.dir,f.pin);
+ assert.equal(recovery.verified.verifiedGenerations,0);
+ assert.deepEqual(recovery.unreceiptedLogs,['generation-001.log']);
+ assert.equal(recovery.retryAuthorized,false);
+ assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
 });
 test('prefix inspection excludes an unfinished mutable log; requires explicit flag',t=>{
  const f=fixture(t);rmSync(f.resultPath);

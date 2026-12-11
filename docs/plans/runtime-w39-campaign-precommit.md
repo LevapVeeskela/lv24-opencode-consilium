@@ -25,6 +25,13 @@ The first verification checks the pinned inputs against the local checkout
 and compiled output. The endurance verifier reports a zero-generation prefix for a newly prepared
 directory. A prepared plan grants no execution authority.
 
-The execution harness still needs to enforce this plan, record live
-telemetry and publish durable generation checkpoints. Reconcile the original
-W39 interruption and obtain operator authorization before any live stage.
+The campaign journal reserves a prepared directory once. Generation logs are
+synced as they arrive. A checkpoint appears only after its complete receipt
+and durable request records verify against the earlier prefix. The terminal
+result is derived from the committed prefix. An unreceipted generation or a
+missing terminal result still requires reconciliation. Never reuse the same
+campaign directory after the run has started.
+
+The execution harness still needs to connect this journal to the service
+drill and enforce the telemetry limits. Reconcile the original W39
+interruption and obtain operator authorization before any live stage.
