@@ -83,6 +83,7 @@ class MainTests(unittest.TestCase):
         os.environ.pop("CONSILIUM_NPM_VERSION", None)
         os.environ["CONSILIUM_TEST_LOG"] = str(self.log_path)
 
+        self.node = shutil.which("node.exe") if os.name == "nt" else None
         self._write_fake_npx()
 
     def _restore_env(self):
@@ -98,11 +99,10 @@ class MainTests(unittest.TestCase):
 
         if os.name == "nt":
             launcher = self.bin_dir / "npx.cmd"
-            content = '@echo off\r\n"{0}" "%~dp0fake_npx.py" %*\r\n'.format(
-                sys.executable
-            )
-            with launcher.open("w", encoding="utf-8", newline="") as handle:
-                handle.write(content)
+            launcher.write_text("@echo off\r\nexit /b 99\r\n", encoding="ascii")
+            npm_bin = self.bin_dir / "node_modules" / "npm" / "bin"
+            npm_bin.mkdir(parents=True)
+            (npm_bin / "npx-cli.js").write_text(_FAKE_NPX_CLI_JS, encoding="utf-8")
         else:
             launcher = self.bin_dir / "npx"
             content = (
@@ -119,6 +119,10 @@ class MainTests(unittest.TestCase):
             )
 
     def _invoke(self, args, *, env=None, path=None, cwd=None, entry=main):
+        if path is None and os.name == "nt":
+            if self.node is None:
+                self.skipTest("Node.js is required for Windows launcher fixtures")
+            path = os.pathsep.join([str(self.bin_dir), str(Path(self.node).parent)])
         call_env = {
             "PATH": str(self.bin_dir if path is None else path),
             "CONSILIUM_TEST_LOG": str(self.log_path),
@@ -213,7 +217,7 @@ class MainTests(unittest.TestCase):
         path = os.pathsep.join([str(node_dir), str(Path(node).parent)])
 
         code, stderr = self._invoke(
-            ["review", "a&b", "100%", "x^y", "Москва"], path=path
+            ["review", "a&b", "100%", "x^y", "%CONSILIUM_TEST_LOG%", "two words", "Москва"], path=path
         )
 
         self.assertEqual(code, 3)
@@ -227,9 +231,36 @@ class MainTests(unittest.TestCase):
                 "a&b",
                 "100%",
                 "x^y",
+                "%CONSILIUM_TEST_LOG%",
+                "two words",
                 "Москва",
             ],
         )
+
+    def test_unknown_windows_shim_fails_closed_for_cli_and_mcp(self):
+        from lv24_opencode_consilium import cli
+        for extension in (".cmd", ".bat", ".ps1", ""):
+            for entry in (main, mcp_main):
+                with self.subTest(extension=extension, entry=entry.__module__):
+                    with mock.patch.object(cli.os, "name", "nt"), mock.patch.object(
+                        cli.shutil, "which", return_value=r"C:\unknown\npx" + extension
+                    ), mock.patch.object(cli, "_node_launcher", return_value=None), mock.patch.object(
+                        cli.subprocess, "run"
+                    ) as run, contextlib.redirect_stderr(io.StringIO()) as stderr:
+                        self.assertEqual(entry(["review", "a&b", "%PATH%", "x^y"]), 127)
+                        run.assert_not_called()
+                        self.assertIn("script fallback is disabled", stderr.getvalue())
+
+    def test_windows_node_resolution_rejects_non_executable_fallback(self):
+        node_dir = self.root / "unknown-node"
+        npm_bin = node_dir / "node_modules" / "npm" / "bin"
+        npm_bin.mkdir(parents=True)
+        shim = node_dir / "npx.cmd"
+        shim.write_text("", encoding="utf-8")
+        (npm_bin / "npx-cli.js").write_text("", encoding="utf-8")
+        for fallback in (None, r"C:\unknown\node.cmd", r"C:\unknown\node.ps1"):
+            with mock.patch("lv24_opencode_consilium.cli.shutil.which", return_value=fallback):
+                self.assertIsNone(_node_launcher(str(shim), platform="nt"))
 
     def test_uses_env_override_and_inherits_it(self):
         code, stderr = self._invoke(
