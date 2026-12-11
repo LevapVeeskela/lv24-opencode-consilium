@@ -86,3 +86,28 @@ test('refuses malformed generation identity, unconfirmed cleanup and duplicate J
  writeFileSync(f.receiptPath,JSON.stringify(receipt).replace('"jobs":12','"jobs":1,"jobs":12'));
  assert.throws(()=>verifyEndurance(f.dir,f.pin),/Duplicate JSON/);
 });
+
+import {inspectInterruption} from '../scripts/inspect-w39-interruption.mjs';
+test('interruption inventory excludes unreceipted rows from qualification',t=>{
+ const f=fixture(t);rmSync(f.resultPath);
+ writeFileSync(join(f.dir,'generation-002.log'),'untrusted partial bytes');
+ const r=inspectInterruption(f.dir,f.pin);
+ assert.deepEqual(r.unreceiptedLogs,['generation-002.log']);
+ assert.equal(r.verified.verifiedJobs,12);
+ assert.equal(r.terminalObserved,false);
+ assert.equal(r.executionState,'unknown');
+ assert.equal(r.retryAuthorized,false);
+ assert.equal(r.leaseReleaseAuthorized,false);
+});
+test('completed inventory never authorizes retry or lease release',t=>{
+ const f=fixture(t),r=inspectInterruption(f.dir,f.pin);
+ assert.deepEqual(r.unreceiptedLogs,[]);
+ assert.equal(r.terminalObserved,true);
+ assert.equal(r.executionState,'recorded-completed');
+ assert.equal(r.retryAuthorized,false);
+ assert.equal(r.leaseReleaseAuthorized,false);
+});
+test('inventory fails closed on invalid pin',t=>{
+ const f=fixture(t);
+ assert.throws(()=>inspectInterruption(f.dir,'f'.repeat(64)),/Plan digest mismatch/);
+});
