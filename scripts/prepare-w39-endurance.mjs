@@ -71,12 +71,12 @@ function writeExclusive(path,text){
  try{writeFileSync(fd,text);fsyncSync(fd);}finally{closeSync(fd);}
 }
 
-function campaignInputs(council){
+function campaignInputs(council,telemetryVersion){
  const [profile]=council.launches;
  const runner=fileURLToPath(new URL('./soak-managed-service.mjs',import.meta.url));
  return {runnerSha256:digestFile(runner,1024**2),distSha256:digestBuild(join(root,'dist')),
   binarySha256:digestFile(profile.executable,1024**3),modelSha256:digestFile(profile.modelFile,maxModelBytes),
-  ...managedCouncilIdentity(council)};
+  ...managedCouncilIdentity(council),...(telemetryVersion===1?{campaignRunnerSha256:hash(JSON.stringify(['run-w39-endurance.mjs','w39-campaign-runner.mjs','w39-campaign-journal.mjs','verify-w39-endurance.mjs','prepare-w39-endurance.mjs'].map(name=>digestFile(join(root,'scripts',name),1024**2))))}:{})};
 }
 
 export function prepareEnduranceCampaign(specPath,campaignDir){
@@ -95,10 +95,10 @@ export function prepareEnduranceCampaign(specPath,campaignDir){
  assert.equal(profile.leaseDir,raw.council.launches[0].leaseDir,'Manifest lease path changed during parsing');
  assert.equal(profile.deviceId,raw.council.launches[0].deviceId,'Manifest device changed during parsing');
  const manifest=join(resolve(campaignDir),'manifest.json');
- const plan={schemaVersion:1,head,stage:request.stage,targetSeconds:request.targetSeconds,maxGenerations:request.maxGenerations,
+ const plan={schemaVersion:1,telemetryVersion:1,head,stage:request.stage,targetSeconds:request.targetSeconds,maxGenerations:request.maxGenerations,
   jobsPerGeneration:12,maxJobs:request.maxGenerations*12,noRetry:true,releaseAuthorized:false,
   manifest,manifestSha256:hash(manifestText),leaseDir:profile.leaseDir,deviceId:profile.deviceId,
-  requestSha256:hash(specText),...campaignInputs(council),limits:request.limits};
+  requestSha256:hash(specText),...campaignInputs(council,1),limits:request.limits};
  assert.equal(git('rev-parse','HEAD'),head,'Source changed while preparing W39');
  assert.equal(git('status','--porcelain'),'','Source changed while preparing W39');
  mkdirSync(campaignDir,{mode:0o700});
@@ -119,7 +119,7 @@ export function verifyPreparedEnduranceCampaign(campaignDir,pin){
  for(const field of ['stage','targetSeconds','maxGenerations','limits'])assert.deepEqual(plan[field],request[field],`Prepared ${field} mismatch`);
  assert.equal(git('rev-parse','HEAD'),plan.head,'Prepared source mismatch');
  assert.equal(git('status','--porcelain'),'','Verify W39 from a clean checkout');
- const actual=campaignInputs(parseSupervisedManagedService(manifest).p);
+ const actual=campaignInputs(parseSupervisedManagedService(manifest).p,plan.telemetryVersion);
  for(const [field,digest] of Object.entries(actual))assert.equal(plan[field],digest,`Prepared ${field} mismatch`);
  assert.equal(git('rev-parse','HEAD'),plan.head,'Source changed while verifying W39');
  assert.equal(git('status','--porcelain'),'','Source changed while verifying W39');

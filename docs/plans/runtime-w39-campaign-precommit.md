@@ -32,6 +32,29 @@ result is derived from the committed prefix. An unreceipted generation or a
 missing terminal result still requires reconciliation. Never reuse the same
 campaign directory after the run has started.
 
-The execution harness still needs to connect this journal to the service
-drill and enforce the telemetry limits. Reconcile the original W39
-interruption and obtain operator authorization before any live stage.
+The source-controlled runner connects the prepared campaign and journal to the
+same one-generation drill. New plans bind the multi-generation runner and
+telemetry schema. Historical receipts remain readable without telemetry.
+
+```bash
+node scripts/run-w39-endurance.mjs <absolute-campaign-directory> <plan-sha256>
+# LIVE ONLY after history reconciliation and explicit resource authorization:
+node scripts/run-w39-endurance.mjs <absolute-campaign-directory> <plan-sha256> --execute --history-reconciled --resource-approved
+```
+
+Without flags the command verifies inputs without launching a model. The
+execution flags are operator attestations, not independent proof of approval
+or reconciliation. Use an exclusive maintenance window and the managed
+service's normal device admission. The runner currently requires a single
+NVIDIA GPU visible to nvidia-smi; missing or ambiguous telemetry stops
+admission. It samples host CPU, available RAM, free VRAM and GPU temperature
+before, during and after a generation, records authenticated queue snapshots
+between jobs and records job throughput and per-request wall latency (not
+token throughput). Generation logs retain the historical format; separate
+synced telemetry records are bound to the generation receipt by SHA-256.
+A sample, journal or checkpoint failure stops the campaign; cancellation
+requests cleanup and never replays a generation. The verifier checks the
+recorded telemetry, not independent live execution attestation.
+
+Reconcile the original W39 interruption and obtain operator authorization
+before any live stage. The live runner has not yet been qualified on hardware.

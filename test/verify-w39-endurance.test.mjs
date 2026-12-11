@@ -304,3 +304,34 @@ test('complete request lines survive an unfinished tail and inaccessible campaig
  assert.equal(plan.state,'evidence-unavailable');assert.deepEqual(plan.unavailable,['campaign-evidence']);
  assert.equal(plan.confirmed.campaignTerminalObserved,null);assert.deepEqual(plan.missing,[]);
 });
+
+import {runW39Campaign} from '../scripts/w39-campaign-runner.mjs';
+test('runner with real journal preserves unreceipted generation and refuses reopening',async t=>{
+ const f=prepareCheckpointFixture(t),plan=JSON.parse(readFileSync(f.planPath));
+ plan.limits={pollIntervalMs:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
+ const good={ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15};
+ let starts=0;
+ const result=await runW39Campaign({plan,verify:()=>{},openJournal:()=>openEnduranceJournal(f.dir,f.pin),
+  observe:()=>good,recordObservation:()=>{},drill:async({append})=>{starts++;append('partial');throw Error('interrupted');}});
+ assert.equal(starts,1);assert.equal(result.completedJobs,0);assert.equal(result.failure,'generation-unconfirmed');
+ assert.equal(verifyEndurance(f.dir,f.pin,{allowIncomplete:true}).verifiedJobs,0);
+ assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
+});
+test('telemetry-bound receipts require valid resource samples, queue sequence and throughput',t=>{
+ const f=fixture(t),plan=JSON.parse(readFileSync(f.planPath)),receipt=JSON.parse(readFileSync(f.receiptPath)),result=JSON.parse(readFileSync(f.resultPath));
+ plan.telemetryVersion=1;plan.campaignRunnerSha256='c'.repeat(64);
+ plan.limits={pollIntervalMs:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
+ put(f.planPath,plan);const pin=hash(readFileSync(f.planPath));result.planSha256=pin;
+ const host=phase=>({kind:'host',generation:1,phase,elapsedSeconds:phase==='preflight'?0:phase==='terminal'?61:30,
+  sample:{ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15},reason:null});
+ const rows=[host('preflight'),...Array.from({length:12},(_,i)=>({kind:'queue',accepted:i,completed:i,queued:0,active:false,closing:false})),
+  host('running'),{kind:'throughput',completedJobs:12,elapsedMs:60000,jobsPerSecond:.2,latencyMs:f.evidence.rows.map(r=>r.wallMs)},host('terminal')];
+ const path=join(f.dir,'generation-001.telemetry.jsonl');
+ const save=()=>{writeFileSync(path,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');receipt.telemetrySha256=hash(readFileSync(path));put(f.receiptPath,receipt);result.rows=[receipt];put(f.resultPath,result);};
+ assert.throws(()=>verifyEndurance(f.dir,pin),/Telemetry digest required/);
+ save();assert.equal(verifyEndurance(f.dir,pin).verifiedJobs,12);
+ appendFileSync(path,'tampered');assert.throws(()=>verifyEndurance(f.dir,pin),/Telemetry digest mismatch/);
+ rows.at(-1).sample.gpuTempC=90;save();assert.throws(()=>verifyEndurance(f.dir,pin));
+ rows.at(-1).sample.gpuTempC=45;rows[2].queued=1;save();assert.throws(()=>verifyEndurance(f.dir,pin));
+ rows[2].queued=0;rows.at(-2).jobsPerSecond=99;save();assert.throws(()=>verifyEndurance(f.dir,pin));
+});
