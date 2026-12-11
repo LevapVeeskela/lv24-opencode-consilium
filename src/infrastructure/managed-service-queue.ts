@@ -4,6 +4,7 @@ import {timingSafeEqual,randomUUID} from 'node:crypto';
 import {isRecord} from '../shared/record.js';
 import {parseStrictJson} from '../shared/strict-json.js';
 import {parseLocalBenchmarkCase} from '../domain/models/local-benchmark.js';
+import type {ServiceRequestLedger} from './managed-service-ledger.js';
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
 export function parseServicePolicy(v:unknown){
  if(!isRecord(v)||Object.keys(v).length!==5||!int(v.port,1024,65535)||!int(v.idleMs,1000,120000)||!int(v.maxJobs,1,16)||!int(v.queueLimit,1,4)||!int(v.jobTimeoutMs,1000,120000))throw Error('Invalid service policy');
@@ -20,25 +21,35 @@ function parseTask(v:unknown){
  return {requestId:v.requestId,task};
 }
 type JobResult={status:string;answer?:string;report?:unknown;cleanupConfirmed?:boolean};
-type Job={requestId:string;task:string;res:ServerResponse;queuedAt:number;disconnected:boolean};
-export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,timeoutMs:number)=>Promise<JobResult>,signal:AbortSignal){
+type Job={requestId:string;task:string;res:ServerResponse;queuedAt:number;disconnected:boolean;record?:Exclude<ReturnType<ServiceRequestLedger>,null>};
+export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,timeoutMs:number,requestId:string)=>Promise<JobResult>,signal:AbortSignal,admit?:ServiceRequestLedger){
  const p=parseServicePolicy(policy),key=Buffer.from('Bearer '+serviceKey()),queue:Job[]=[],seen=new Set<string>(),rows:Record<string,unknown>[]=[];
  let active=false,closing=false,accepted=0,completed=0,reason='idle',last=performance.now(),resolveDone:()=>void=()=>{};
  const done=new Promise<void>(r=>resolveDone=r);
  const reply=(res:ServerResponse,status:number,value:unknown)=>{if(!res.destroyed&&!res.writableEnded){res.writeHead(status,{'content-type':'application/json','cache-control':'no-store','connection':'close'});res.end(JSON.stringify(value));}};
- const finish=(why:string)=>{if(closing)return;closing=true;reason=why;for(const j of queue.splice(0)){rows.push({requestId:j.requestId,status:'skipped',queueMs:Math.round(performance.now()-j.queuedAt)});reply(j.res,503,{requestId:j.requestId,status:'skipped'});}server.close();server.closeIdleConnections?.();if(!active)resolveDone();};
+ const skip=(j:Job)=>{
+  let status='skipped';
+  try{j.record?.('skipped');}catch{status='unconfirmed';}
+  rows.push({requestId:j.requestId,status,queueMs:Math.round(performance.now()-j.queuedAt)});
+  reply(j.res,503,{requestId:j.requestId,status});
+ };
+ const finish=(why:string)=>{if(closing)return;closing=true;reason=why;for(const j of queue.splice(0))skip(j);server.close();server.closeIdleConnections?.();if(!active)resolveDone();};
  const drain=async()=>{
   if(active||closing)return;
   const j=queue.shift();if(!j)return;
   active=true;const start=performance.now();
   try{
-   if(j.disconnected){rows.push({requestId:j.requestId,status:'skipped',queueMs:Math.round(start-j.queuedAt)});return;}
-   const r=await run(j.task,p.jobTimeoutMs);
+   if(j.disconnected){skip(j);return;}
+   const r=await run(j.task,p.jobTimeoutMs,j.requestId);
    const ok=r.status==='completed'&&r.cleanupConfirmed===true&&typeof r.answer==='string'&&r.answer.trim().length>0&&Buffer.byteLength(r.answer)<=30000;
+   j.record?.(ok?'completed':'unconfirmed');
    rows.push({requestId:j.requestId,status:ok?'completed':'unconfirmed',queueMs:Math.round(start-j.queuedAt),wallMs:Math.round(performance.now()-start),...(r.report===undefined?{}:{report:r.report})});
    if(ok){completed++;reply(j.res,200,{requestId:j.requestId,status:'completed',answer:r.answer});}
    else{reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});if(r.cleanupConfirmed!==true)finish('job-unconfirmed');}
-  }catch{rows.push({requestId:j.requestId,status:'unconfirmed',queueMs:Math.round(start-j.queuedAt)});reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});finish('job-unconfirmed');}
+  }catch{
+   try{j.record?.('unconfirmed');}catch{/* Retain the incomplete claim. */}
+   rows.push({requestId:j.requestId,status:'unconfirmed',queueMs:Math.round(start-j.queuedAt)});reply(j.res,502,{requestId:j.requestId,status:'unconfirmed'});finish('job-unconfirmed');
+  }
   finally{active=false;last=performance.now();if(closing)resolveDone();else if(accepted>=p.maxJobs&&!queue.length)finish('job-limit');else void drain();}
  };
 
@@ -55,8 +66,11 @@ export async function serveCouncilQueue(policy:ServicePolicy,run:(task:string,ti
    try{for await(const b of req){n+=b.length;if(n>32768){req.destroy();return;}chunks.push(b);}}finally{clearTimeout(bodyTimer);}
    const job=parseTask(parseStrictJson(new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(Buffer.concat(chunks))));
    if(closing||accepted>=p.maxJobs||queue.length>=p.queueLimit||seen.has(job.requestId)){reply(res,429,{status:'busy'});return;}
+   let record:ReturnType<ServiceRequestLedger>|undefined;
+   try{record=admit?.(job.requestId);}catch{reply(res,503,{requestId:job.requestId,status:'unconfirmed'});finish('job-unconfirmed');return;}
+   if(record===null){reply(res,429,{status:'busy'});return;}
    seen.add(job.requestId);accepted++;last=performance.now();
-   const j={...job,res,queuedAt:last,disconnected:false};
+   const j={...job,res,queuedAt:last,disconnected:false,record};
    res.once('close',()=>{if(!res.writableEnded)j.disconnected=true;});
    queue.push(j);void drain();
   }catch{reply(res,400,{status:'invalid'});}

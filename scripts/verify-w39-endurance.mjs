@@ -7,6 +7,8 @@ import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {openCheckedFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
+import {inspectServiceRequest} from '../dist/infrastructure/managed-service-ledger.js';
+import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
 
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -14,7 +16,7 @@ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab]
 const int=(x,a,b)=>Number.isSafeInteger(x)&&x>=a&&x<=b;
 const num=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;
 // Preserve the exact UTF-8 bytes (including any BOM) for digest checks.
-function read(p,max=1024*1024){
+export function readEvidence(p,max=1024*1024){
  const {fd,stat}=openCheckedFile(p,constants.O_RDONLY,max);
  const same=x=>x.isFile()&&['dev','ino','size','mtimeNs','ctimeNs'].every(k=>x[k]===stat[k]);
  try{
@@ -24,6 +26,7 @@ function read(p,max=1024*1024){
   return new TextDecoder('utf8',{fatal:true,ignoreBOM:true}).decode(bytes.subarray(0,n));
  }finally{closeSync(fd);}
 }
+const read=readEvidence;
 const json=(p,max)=>parseStrictJson(read(p,max));
 const exists=p=>{try{lstatSync(p);return true;}catch(e){if(e.code==='ENOENT')return false;throw e;}};
 const lines=s=>s.split(/\r?\n/).filter(x=>x.length);
@@ -34,7 +37,7 @@ function containedPath(root,p){
  assert.ok(rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel),'Evidence path outside campaign parent');
  return resolve(p);
 }
-function verifyGeneration(dir,receipt,index,p,profile,service,runs,ids,latencies){
+function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,latencies,requests){
  assert.equal(receipt.generation,index);
  assert.ok(uuid(receipt.runId)&&!runs.has(receipt.runId),'Repeated or invalid run ID');
  assert.equal(receipt.jobs,12);assert.equal(receipt.cleanupVerified,true);
@@ -95,14 +98,28 @@ function verifyGeneration(dir,receipt,index,p,profile,service,runs,ids,latencies
  assert.equal(ts.reason,'job-limit');assert.equal(ts.accepted,12);assert.equal(ts.completed,12);
  assert.ok(Array.isArray(ts.rows)&&ts.rows.length===12);
  assert.deepEqual(ts.rows.map(x=>[x.requestId,x.status]),r.rows.map(x=>[x.requestId,x.status]),'Durable request identity mismatch');
- const events=lines(read(journal+'.events',8192)).map(parseStrictJson);
+ const eventText=read(journal+'.events',8192);
+ assert.ok(eventText.endsWith('\n'),'Unfinished launch event');
+ const events=eventText.trimEnd().split(/\r?\n/).map(parseStrictJson);
  assert.equal(events.length,13);assert.equal(events[0].kind,'server-start');
  assert.equal(events[0].profileId,profile.profileId);
  assert.ok(events.slice(1).every(e=>e.kind==='worker-start'));
  assert.ok(events.every(e=>int(e.pid,1,2147483647)&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))));
+ assert.ok(events.every((e,i)=>i===0||Date.parse(e.at)>=Date.parse(events[i-1].at)),'Out of order launch event');
+ const usesLedger=j.requestLedgerVersion!==undefined||terminal.requestLedgerVersion!==undefined||events.some(e=>e.requestId!==undefined);
+ if(usesLedger){
+  assert.equal(j.requestLedgerVersion,1);assert.equal(terminal.requestLedgerVersion,1);
+  const identity=managedCouncilIdentity(parseManagedCouncil(manifest.council));
+  assert.equal(j.caseHash,identity.caseHash);assert.equal(j.configurationHash,identity.configurationHash);
+  assert.deepEqual(events.slice(1).map(e=>e.requestId),r.rows.map(row=>row.requestId),'Worker request identity mismatch');
+  for(const {requestId} of r.rows){
+   assert.deepEqual(inspectServiceRequest(p.leaseDir,p.deviceId,requestId),{runId:j.runId,leaseId:j.leaseId,deviceId:j.deviceId,...identity,status:'completed'},'Request ledger mismatch');
+  }
+ }
  runs.add(receipt.runId);
+ requests.push(...r.rows.map(({requestId})=>({requestId,generation:index,runId:j.runId,leaseId:j.leaseId,state:'qualified-in-prefix'})));
 }
-export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false}={}){
+export function readEndurancePlan(dir,expectedPlanSha256){
  assert.ok(isAbsolute(dir)&&hash(expectedPlanSha256),'Absolute directory and externally retained plan digest required');
  const planText=read(join(dir,'plan.json'),32768);
  assert.equal(sha(planText),expectedPlanSha256,'Plan digest mismatch');
@@ -122,19 +139,25 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false}={
  assert.equal(profile.leaseDir,p.leaseDir);assert.equal(profile.deviceId,p.deviceId);
  assert.equal(service.maxJobs,12);assert.ok(int(service.jobTimeoutMs,15000,120000));
  assert.ok(int(m.deadlineMs,120000,240000)&&int(c.deadlineMs,120000,m.deadlineMs));
+ return {plan:p,manifest:m,profile,service};
+}
+export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity}={}){
+ const {plan:p,manifest,profile,service}=readEndurancePlan(dir,expectedPlanSha256);
  // Snapshot names first: never read the active generation's mutable log.
  const names=readdirSync(dir);
  const completed=names.filter(x=>/^generation-\d{3}\.json$/.test(x)).sort();
  assert.ok(completed.length<=p.maxGenerations);
  const terminalPresent=names.includes('result.json');
- const runs=new Set(),ids=new Set(),latencies=[],rows=[];
+ const runs=new Set(),ids=new Set(),latencies=[],rows=[],requests=[];
  for(const [i,name] of completed.entries()){
   const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
   const r=json(join(dir,name),32768);
-  verifyGeneration(dir,r,index,p,profile,service,runs,ids,latencies);rows.push(r);
+  verifyGeneration(dir,r,index,p,manifest,profile,service,runs,ids,latencies,requests);rows.push(r);
  }
  const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
  const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
+ // Expose only identities from the verified prefix for cross-generation duplicate detection.
+ collectIdentity?.({plan:p,manifest,profile,service,runIds:[...runs],requests});
  if(!terminalPresent){
   assert.ok(allowIncomplete,'Campaign has no terminal result; use --allow-incomplete for prefix inspection');
   return report;

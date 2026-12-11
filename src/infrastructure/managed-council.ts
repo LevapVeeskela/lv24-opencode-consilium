@@ -21,6 +21,7 @@ import {projectCouncilWorkerReport} from './managed-worker-report.js';
 import {parseManagedCloud,managedCloudCredentialState,managedCloudBudgetPreflight} from '../domain/models/managed-cloud.js';
 import {readApiBudget} from './api-budget-ledger.js';
 import {parseServicePolicy,checkServiceCredential,serveCouncilQueue} from './managed-service-queue.js';
+import {createServiceRequestLedger} from './managed-service-ledger.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(v);
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -57,7 +58,7 @@ function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv){
 }
 type Owned=ReturnType<typeof own>;
 export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
- const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',...managedCouncilIdentity(p),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
+ const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',...managedCouncilIdentity(p),...(p.service?{requestLedgerVersion:1}:{}),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
  if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
  if(p.service){try{checkServiceCredential();}catch{return {...base,status:'credential-missing',execution:false};}}
@@ -75,8 +76,8 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  const launchedPorts:number[]=[];
  const journal=join(realpathSync(first.leaseDir),'managed-council-'+base.runId+'.json');
  let eventIdentity:FileIdentity|undefined;
- const event=(kind:string,pid:number|undefined,profileId?:string)=>{
-  const path=journal+'.events',line=JSON.stringify({kind,pid:pid??null,profileId,at:new Date().toISOString()})+'\n';
+ const event=(kind:string,pid:number|undefined,profileId?:string,requestId?:string)=>{
+  const path=journal+'.events',line=JSON.stringify({kind,pid:pid??null,profileId,requestId,at:new Date().toISOString()})+'\n';
   const fd=eventIdentity?openCheckedFile(path,constants.O_WRONLY|constants.O_APPEND,8192-Buffer.byteLength(line),eventIdentity).fd:openSync(path,'wx',0o600);
   try{writeFileSync(fd,line);fsyncSync(fd);const st=fstatSync(fd,{bigint:true});eventIdentity={dev:st.dev,ino:st.ino};}finally{closeSync(fd);}
  };
@@ -87,7 +88,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(p.service&&!await available(p.service.port)){result.status='port-busy';return result;}
   if(ctl.signal.aborted){result.status='cancelled';return result;}
   // Journal is a prelaunch recovery hint, never an authorization to kill a PID.
-  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,leaseId:lease.leaseId,ports:p.launches.map(l=>l.port),...(p.service?{servicePort:p.service.port}:{}),coordinatorPid:process.pid,createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
+  const fd=openSync(journal,'wx',0o600);try{writeFileSync(fd,JSON.stringify({...base,deviceId:first.deviceId,leaseId:lease.leaseId,ports:p.launches.map(l=>l.port),...(p.service?{servicePort:p.service.port}:{}),coordinatorPid:process.pid,coordinatorStartedAt:new Date(Date.now()-process.uptime()*1000).toISOString(),createdAt:new Date().toISOString()})+'\n');fsyncSync(fd);journalCreated=true;}finally{closeSync(fd);}
   dir=mkdtempSync(join(realpathSync(first.leaseDir),'council-owned-'));
   const key=randomBytes(32).toString('hex'),keyPath=join(dir,'key');writeFileSync(keyPath,key+'\n',{flag:'wx',mode:0o600});
   const agents:{id:string;kind:string;transport:string;api:{provider:string;model:string;port:number;maxOutputTokens:number;stream:boolean}}[]=[];
@@ -105,7 +106,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   }
   if(ctl.signal.aborted||remaining()<1000){result.status='cancelled';return result;}
   result.startupWallMs=Math.round(performance.now()-start);result.serverLaunches=children.length;
-  const invoke=async(cases:typeof p.cases,timeoutMs:number)=>{
+  const invoke=async(cases:typeof p.cases,timeoutMs:number,requestId?:string)=>{
    const deadline=Math.min(remaining(),timeoutMs);
    if(deadline<1000||ctl.signal.aborted||children.some(c=>c.exited||c.failed))return {status:'unconfirmed'};
    const started=performance.now();
@@ -116,7 +117,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    try{
     if(expired())return {status:'unconfirmed'};
     w=own(process.execPath,[fileURLToPath(new URL('../interfaces/worker/managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key,...channel.env});
-    event('worker-start',w.c.pid);
+    event('worker-start',w.c.pid,undefined,requestId);
     while(!w.owner.closed&&!w.failed&&!channel.failed&&!expired())await pause(50);
     // POSIX watchdog terminates its own private group on child exit.
     finished=w.owner.closed&&w.owner.ready&&!w.failed&&!expired()&&(w.owner.mode==='posix-watchdog'?w.owner.childExitedOk===true&&w.c.signalCode==='SIGKILL':w.c.exitCode===0);
@@ -140,7 +141,12 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(p.service){
    let serverLost=false;
    const watch=setInterval(()=>{if(children.some(c=>c.exited||c.failed)){serverLost=true;ctl.abort();}},200);
-   try{serviceAttempted=true;const service=await serveCouncilQueue(p.service,(task,ms)=>invoke([{id:'task',task,expected:null}],ms),ctl.signal);result.service=service;result.status=serverLost?'unconfirmed':service.status;}finally{clearInterval(watch);}
+   try{
+    const admit=createServiceRequestLedger(first.leaseDir,{runId:base.runId,leaseId:lease.leaseId,deviceId:first.deviceId,caseHash:base.caseHash,configurationHash:base.configurationHash});
+    serviceAttempted=true;
+    const service=await serveCouncilQueue(p.service,(task,ms,requestId)=>invoke([{id:'task',task,expected:null}],ms,requestId),ctl.signal,admit);
+    result.service=service;result.status=serverLost?'unconfirmed':service.status;
+   }finally{clearInterval(watch);}
   }else Object.assign(result,await invoke(p.cases,remaining()));
   return result;
  }catch{return result;}

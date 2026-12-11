@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createHash,randomUUID} from 'node:crypto';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync} from 'node:fs';
+import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {verifyEndurance} from '../scripts/verify-w39-endurance.mjs';
+import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
+import {createServiceRequestLedger} from '../dist/infrastructure/managed-service-ledger.js';
+import {tryDeviceLease} from '../dist/infrastructure/device-lease.js';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const put=(p,v)=>writeFileSync(p,JSON.stringify(v,null,2));
@@ -12,8 +15,11 @@ function fixture(t){
  const root=mkdtempSync(join(tmpdir(),'w39-verify-test-'));t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const dir=join(root,'campaign'),lease=join(root,'lease'),evidenceDir=join(root,'consilium-service-soak-fixture');
  for(const d of [dir,lease,evidenceDir])mkdirSync(d);
- const manifest=join(root,'manifest.json'),profile={profileId:'fixture',leaseDir:lease,deviceId:'device',port:12345};
- put(manifest,{maxStarts:1,deadlineMs:240000,council:{deadlineMs:240000,launches:[profile],experts:[{profileId:'fixture'}],chair:'fixture',service:{port:12346,maxJobs:12,jobTimeoutMs:20000}}});
+ const manifest=join(root,'manifest.json'),profile={profileId:'fixture',leaseDir:lease,deviceId:'device',port:12345,
+  executable:join(root,process.platform==='win32'?'llama-server.exe':'llama-server'),modelFile:join(root,'test.gguf'),gpuIndex:0,gpuLayers:0,
+  contextTokens:4096,kv:'f16',cpuMoe:false,need:{ramMiB:1,vramMiB:0},reserve:{ramMiB:0,vramMiB:0},startupMs:1000,requestTimeoutMs:1000,allowLaunch:true};
+ const council={allowLaunch:true,deadlineMs:240000,launches:[profile],experts:[{name:'fixture',profileId:'fixture'}],chair:'fixture',service:{port:12346,maxJobs:12,jobTimeoutMs:20000,queueLimit:1,idleMs:15000}};
+ put(manifest,{maxStarts:1,deadlineMs:240000,council});
  const plan={schemaVersion:1,head:'a'.repeat(40),targetSeconds:60,maxGenerations:2,jobsPerGeneration:12,maxJobs:24,noRetry:true,manifest,manifestSha256:hash(readFileSync(manifest)),runnerSha256:'b'.repeat(64),leaseDir:lease,deviceId:'device',releaseAuthorized:false};
  const planPath=join(dir,'plan.json');put(planPath,plan);const pin=hash(readFileSync(planPath));
  const runId=randomUUID(),leaseId=randomUUID();
@@ -35,7 +41,7 @@ function fixture(t){
   put(resultPath,{schemaVersion:1,head:plan.head,planSha256:pin,status:'completed',failure:null,elapsedSeconds:62,generations:1,completedJobs:12,p50Ms:105,p95Ms:111,rows:[receipt],releaseAuthorized:false});
  };
  refresh();
- return {dir,pin,planPath,manifest,evidence,evidencePath,logPath,receiptPath,resultPath,journalPath,disk,refresh};
+ return {dir,pin,planPath,manifest,council,lease,evidence,evidencePath,logPath,receiptPath,resultPath,journalPath,disk,refresh};
 }
 test('verifies correlated complete W39 evidence and computes nearest-rank latency',t=>{
  const f=fixture(t),r=verifyEndurance(f.dir,f.pin);
@@ -110,4 +116,93 @@ test('completed inventory never authorizes retry or lease release',t=>{
 test('inventory fails closed on invalid pin',t=>{
  const f=fixture(t);
  assert.throws(()=>inspectInterruption(f.dir,'f'.repeat(64)),/Plan digest mismatch/);
+});
+
+import {planRecovery} from '../scripts/inspect-w39-interruption.mjs';
+test('recovery plan requires manual reconciliation for interrupted evidence',t=>{
+ const f=fixture(t);rmSync(f.resultPath);
+ writeFileSync(join(f.dir,'generation-002.log'),'partial');
+ const p=planRecovery(inspectInterruption(f.dir,f.pin));
+ assert.equal(p.disposition,'manual-reconciliation-required');
+ assert.equal(p.verifiedJobs,12);
+ assert.deepEqual(p.unverifiedLogs,['generation-002.log']);
+ assert.equal(p.retryAuthorized,false);
+ assert.equal(p.leaseReleaseAuthorized,false);
+});
+test('completed campaign requires no recovery but grants no authority',t=>{
+ const f=fixture(t),p=planRecovery(inspectInterruption(f.dir,f.pin));
+ assert.equal(p.disposition,'no-recovery-needed');
+ assert.deepEqual(p.actions,[]);
+ assert.equal(p.retryAuthorized,false);
+});
+
+function interrupted(t,{completed=false}={}){
+ const f=fixture(t),lease=tryDeviceLease(f.lease,'device'),runId=randomUUID(),requestId=randomUUID();
+ rmSync(f.resultPath);
+ const scope={runId,leaseId:lease.leaseId,deviceId:'device',...managedCouncilIdentity(parseManagedCouncil(f.council))};
+ const record=createServiceRequestLedger(f.lease,scope)(requestId);
+ if(completed)record('completed');
+ const at='2026-12-10T10:00:00.000Z',startedAt='2026-12-10T09:59:54.000Z';
+ const intent={schemaVersion:1,...scope,mode:'service',profiles:['fixture'],ports:[12345],servicePort:12346,
+  coordinatorPid:20,coordinatorStartedAt:startedAt,createdAt:at,requestLedgerVersion:1};
+ const journal=join(f.lease,`managed-council-${runId}.json`),log=join(f.dir,'generation-002.log');
+ const events=[{kind:'server-start',profileId:'fixture',pid:21,at},{kind:'worker-start',pid:22,at,requestId}];
+ const writeEvents=()=>writeFileSync(journal+'.events',events.map(e=>JSON.stringify(e)).join('\n')+'\n');
+ const row={index:1,requestId,status:completed?'completed':'unconfirmed',answerPresent:completed};
+ const writeLog=(rows=[row])=>writeFileSync(log,['EVIDENCE_DIR=untrusted-path',...rows.map(r=>JSON.stringify(r))].join('\n')+'\n');
+ const terminal={...intent,status:'cancelled',execution:true,ownedProcessesExited:true,portsClosed:true,leaseStatus:'released',service:{accepted:1,completed:Number(completed),rows:[{requestId,status:row.status}]}};
+ put(journal,intent);writeEvents();writeLog();
+ const diagnose=observe=>planRecovery(inspectInterruption(f.dir,f.pin,{observe}));
+ return {...f,runId,requestId,leaseDir:f.lease,lease,at,startedAt,scope,intent,terminal,journal,log,row,events,writeEvents,writeLog,diagnose};
+}
+const absent=()=>({status:'observed',processes:[],listeners:[]});
+
+test('run, lease and request are correlated, with active and absent process observations kept distinct',t=>{
+ const f=interrupted(t);
+ const r=f.diagnose(()=>({status:'observed',processes:[{pid:20,startedAt:f.startedAt}],listeners:[{port:12346,pid:20}]}));
+ assert.equal(r.state,'active-execution');assert.equal(r.runId,f.runId);assert.equal(r.leaseId,f.scope.leaseId);
+ assert.equal(r.generation,2);assert.equal(r.campaign.id,f.pin);assert.equal(r.requests.at(-1).state,'execution-unconfirmed');
+ assert.equal(r.configurationHash,f.scope.configurationHash);assert.equal(r.caseHash,f.scope.caseHash);
+ assert.equal(f.diagnose(absent).state,'execution-unconfirmed');
+ assert.ok(f.diagnose(absent).missing.includes('terminal-cleanup'));
+});
+
+test('correlated request completion remains partial until the campaign has its own receipt',t=>{
+ const f=interrupted(t,{completed:true}),r=f.diagnose(absent);
+ assert.equal(r.state,'partial-execution');assert.equal(r.verifiedJobs,12);
+ assert.equal(r.requests.at(-1).state,'recorded-completed');assert.equal(r.retryAuthorized,false);
+ assert.ok(f.lease.release());put(f.journal+'.result',f.terminal);
+ assert.equal(f.diagnose(absent).state,'confirmed-interrupted');
+});
+
+test('contradictory request, run, lease, event sequence and duplicate IDs block recovery',t=>{
+ const f=interrupted(t,{completed:true});
+ f.writeLog([f.row,{...f.row,index:2}]);assert.ok(f.diagnose(absent).conflicts.includes('duplicate-request-id'));f.writeLog();
+ put(f.journal,{...f.intent,runId:randomUUID()});assert.ok(f.diagnose(absent).conflicts.includes('journal-intent-identity'));
+ put(f.journal,{...f.intent,leaseId:randomUUID()});assert.ok(f.diagnose(absent).conflicts.includes('different-lease-owner-without-cleanup'));put(f.journal,f.intent);
+ f.events.reverse();f.writeEvents();assert.ok(f.diagnose(absent).conflicts.includes('journal-event-sequence'));
+ f.events.reverse();f.events[1].requestId=randomUUID();f.writeEvents();assert.ok(f.diagnose(absent).conflicts.includes('request-evidence-mismatch'));
+ assert.equal(f.diagnose(absent).state,'contradictory-evidence');
+});
+
+test('PID reuse and foreign listeners cannot be taken as ownership',t=>{
+ const f=interrupted(t);
+ const r=f.diagnose(()=>({status:'observed',processes:[{pid:20,startedAt:'2026-12-10T10:01:00Z'}],listeners:[{port:12346,pid:99}]}));
+ assert.equal(r.state,'contradictory-evidence');assert.ok(r.conflicts.includes('listener-owner-unresolved'));
+ assert.ok(r.conflicts.includes('coordinator-pid-reused'));assert.equal(r.leaseReleaseAuthorized,false);
+});
+
+test('partial JSON, duplicate decoded keys and unfinished journal lines fail closed',t=>{
+ const f=interrupted(t);
+ writeFileSync(f.journal,'{"runId":');assert.ok(f.diagnose(absent).corrupt.includes('journal-intent'));
+ writeFileSync(f.journal,'{"runId":"ignored",'+JSON.stringify(f.intent).slice(1));assert.equal(f.diagnose(absent).state,'evidence-corrupt');
+ put(f.journal,f.intent);appendFileSync(f.journal+'.events','{"kind":');assert.ok(f.diagnose(absent).corrupt.includes('journal-events'));
+});
+
+test('evidence written during a read is unqualified and repeated inspection makes no writes',t=>{
+ const f=interrupted(t);
+ const snapshot=()=>[f.dir,f.leaseDir].flatMap(dir=>readdirSync(dir).sort().map(name=>hash(readFileSync(join(dir,name)))));
+ const before=snapshot();assert.deepEqual(f.diagnose(absent),f.diagnose(absent));assert.deepEqual(snapshot(),before);
+ const r=f.diagnose(()=>{appendFileSync(f.log,'{}\n');return absent();});
+ assert.equal(r.state,'evidence-unavailable');assert.ok(r.unavailable.includes('snapshot-changed'));assert.equal(r.retryAuthorized,false);
 });
