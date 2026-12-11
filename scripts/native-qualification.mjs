@@ -15,13 +15,21 @@ const cases=Object.freeze({
  'dependency-order-v1':Object.freeze({task:'Task C depends on A; task B depends on C. Return the only valid execution order as comma-separated task IDs without spaces.',answer:'A,C,B'}),
  'literal-transform-v1':Object.freeze({task:'Convert the lowercase ASCII word ready to uppercase. Return only the transformed word.',answer:'READY'}),
 });
+const prospectiveCases=Object.freeze({
+ 'filter-tiebreak-v2':Object.freeze({task:'Records: P has rank 9 and is disabled; Q and R have rank 7 and are enabled; S has rank 4 and is enabled. Choose the highest-ranked enabled record, breaking ties by the lexicographically last ID. Return only the ID.',answer:'R'}),
+ 'ordered-composition-v2':Object.freeze({task:'Start with the exact string c2a. Reverse its characters, replace the digit 2 with X, then uppercase all letters. Return only the final string.',answer:'AXC'}),
+ 'independent-branches-v2':Object.freeze({task:'Jobs K and M have no prerequisites. L requires K and M. N requires L. At each step select the lexicographically smallest eligible job. Return the resulting job IDs separated by commas with no spaces.',answer:'K,M,L,N'}),
+});
 export const NATIVE_CASE_IDS=Object.freeze(Object.keys(cases));
+export const NATIVE_PROSPECTIVE_CASE_IDS=Object.freeze(Object.keys(prospectiveCases));
 export function nativeCase(id='arithmetic-legacy'){
- if(!Object.hasOwn(cases,id))throw Error('Unknown preregistered native case');
- const c=cases[id];
+ const c=Object.hasOwn(cases,id)?cases[id]:Object.hasOwn(prospectiveCases,id)?prospectiveCases[id]:null;
+ if(!c)throw Error('Unknown preregistered native case');
  return Object.freeze({id,...c,taskHash:createHash('sha256').update(JSON.stringify(c.task)).digest('hex')});
 }
 export const NATIVE_CASES_SHA256=createHash('sha256').update(JSON.stringify(NATIVE_CASE_IDS.map(id=>nativeCase(id)))).digest('hex');
+export const NATIVE_PROSPECTIVE_SHA256=createHash('sha256').update(JSON.stringify(NATIVE_PROSPECTIVE_CASE_IDS.map(id=>nativeCase(id)))).digest('hex');
+export const nativeSuiteSha256=id=>Object.hasOwn(prospectiveCases,id)?NATIVE_PROSPECTIVE_SHA256:NATIVE_CASES_SHA256;
 export function nativePrompt(caseId){
  const spec=nativeCase(caseId);
  return 'First call managed_status with {} to inspect the local council. After receiving its result, call managed with execute true and the exact task '+JSON.stringify(spec.task)+'. Make one call at a time. After receiving the completed council result, reply with only its exact requested answer. Do not solve directly or repeat any tool call.';
@@ -44,6 +52,11 @@ export function describeNativeAnswer(value,caseId,phase='council'){
  if(text.replace(/[ \t\r\n]+/g,'')===spec.answer)return 'whitespace-only';
  const wrapped=/^(?:\*\*([^\r\n]+)\*\*|\x60([^\r\n]+)\x60)$/.exec(text);
  if(wrapped&&(wrapped[1]??wrapped[2])===spec.answer)return 'markdown-wrapper';
+ if(spec.answer.includes(',')&&/^[A-Z](?:,[A-Z])+$/.test(text)){
+  const expected=spec.answer.split(','),actual=text.split(',');
+  if(actual.length!==expected.length||new Set(actual).size!==actual.length||actual.some(id=>!expected.includes(id)))return 'wrong-task-set';
+  return 'wrong-task-order';
+ }
  return 'other';
 }
 export function parseNativeSmokeArgs([exe, manifest, ...flags]) {
@@ -255,7 +268,7 @@ export function createNativeQualification({profileId, expertName, infer, release
   return {
     fail,
     assertHealthy,
-    snapshot: () => ({caseId:spec.id,taskHash:spec.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,requests, failure, failureDetail, councilChecks, councilAnswerDiagnostic, finalAnswerDiagnostic, observedCouncilLaunchId, terminalStop, statusForwarded: emitted.length > 0,
+    snapshot: () => ({caseId:spec.id,taskHash:spec.taskHash,caseSuiteSha256:nativeSuiteSha256(spec.id),requests, failure, failureDetail, councilChecks, councilAnswerDiagnostic, finalAnswerDiagnostic, observedCouncilLaunchId, terminalStop, statusForwarded: emitted.length > 0,
       executionForwarded: emitted.length === 2, statusCorrelated: resultBytes.length > 0,
       councilCorrelated: resultBytes.length === 2, councilLaunchId}),
     begin() {

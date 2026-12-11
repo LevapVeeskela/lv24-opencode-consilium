@@ -8,7 +8,7 @@ import {sampleResourceFree} from '../dist/infrastructure/hardware.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
 import {createLaunchJournal,inspectLaunchRecovery} from '../dist/infrastructure/managed-launch-journal.js';
 import {fileURLToPath} from 'node:url';
-import {createNativeQualification,nativeCase,nativePrompt,NATIVE_CASES_SHA256,LIVE_TOOL_NAMES,parseNativeSmokeArgs,parseQualificationJson} from './native-qualification.mjs';
+import {createNativeQualification,nativeCase,nativePrompt,nativeSuiteSha256,LIVE_TOOL_NAMES,parseNativeSmokeArgs,parseQualificationJson} from './native-qualification.mjs';
 // Explicit operator-only smoke. No credentials or global configuration inherited.
 const started=performance.now();
 const {exe,manifest,routerFile,execute,multi,live,caseId}=parseNativeSmokeArgs(process.argv.slice(2));
@@ -374,7 +374,7 @@ if(live){
      hostCleanup&&routersClean&&councilPortClosed&&routerPortClosed&&deviceLeaseMissing&&journalsMatch&&scratchRemoved;
    if(!passed)process.exitCode=1;
    evidence('evidence.json',{qualification:passed?'autonomous-live-pass':'autonomous-live-failure',
-     caseId:selectedCase.id,taskHash:selectedCase.taskHash,caseSuiteSha256:NATIVE_CASES_SHA256,...state,...(!state?.failure&&!passed?{failure:gate?'final-cleanup':liveStage}:{}),
+     caseId:selectedCase.id,taskHash:selectedCase.taskHash,caseSuiteSha256:nativeSuiteSha256(selectedCase.id),...state,...(!state?.failure&&!passed?{failure:gate?'final-cleanup':liveStage}:{}),
      providerSource:'local-router',liveReplies,statusForwarded:liveReplies>=1,executionForwarded:liveReplies>=2,
      hostCompleted,hostCleanup,routers,councilLaunchId,councilPortClosed,routerPortClosed,deviceLeaseMissing,journalsMatch,rejectedCouncilJournalCorrelation,scratchRemoved,
      ...(councilLaunchId?{councilServerLaunches:1,councilPhasesCompleted:2}:{})});

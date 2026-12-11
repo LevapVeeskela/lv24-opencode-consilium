@@ -68,6 +68,16 @@ test('read-only evidence verifier detects tampered score, wrong request family a
  rmSync(join(dir,'managed-launch-'+sessions[0].runId+'.jsonl'));assert.throws(()=>verifyDevelopment(dir));
 });
 
+test('ambiguous development evidence fails closed before scoring',t=>{
+ const {dir}=fixture(t);
+ for(const name of ['protocol.json','result.json','events.jsonl']){
+  const file=join(dir,name),raw=readFileSync(file,'utf8');
+  writeFileSync(file,'{"duplicate":0,"dupl\\u0069cate":1,'+raw.slice(1));
+  assert.throws(()=>verifyDevelopment(dir),/Duplicate JSON/);
+  writeFileSync(file,raw);
+ }
+});
+
 test('failed-cell verification is explicit and preserves the denominator and failed usage',t=>{
  const {dir,result,events,save,saveEvents}=fixture(t,true);
  assert.throws(()=>verifyDevelopment(dir),/explicit negative-evidence mode/);

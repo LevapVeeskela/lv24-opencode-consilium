@@ -6,6 +6,7 @@ import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readBoundedRegularFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {inspectLaunchRecovery} from '../dist/infrastructure/managed-launch-journal.js';
+import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {ARMS,OPTIMIZATION_ARMS,LIMITS,armSteps,aggregate,effectiveSteps,makeCells,summarize} from './w33-development.mjs';
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const digest=v=>hash(JSON.stringify(v));
@@ -53,8 +54,8 @@ export function diagnoseDevelopment(cells,arms){
 export function verifyDevelopment(dir,{allowFailed=false,diagnostics=false}={}){
  assert.ok(isAbsolute(dir),'Absolute evidence directory required');
  const files=Object.fromEntries(['protocol.json','result.json','events.jsonl'].map(n=>[n,readBoundedRegularFile(join(dir,n),1024*1024).text]));
- const p=JSON.parse(files['protocol.json']),r=JSON.parse(files['result.json']);
- const raw=readFileSync(new URL('../eval/w33-development.json',import.meta.url)),corpus=JSON.parse(raw);
+ const p=parseStrictJson(files['protocol.json']),r=parseStrictJson(files['result.json']);
+ const raw=readFileSync(new URL('../eval/w33-development.json',import.meta.url)),corpus=parseStrictJson(raw.toString('utf8'));
  assert.equal(p.corpusSha256,hash(raw));assert.equal(p.qualification,false);assert.equal(r.qualification,false);assert.equal(r.status,'completed');
  const arms=p.mode==='development-mixed-optimization-v1'?OPTIMIZATION_ARMS:ARMS;
  assert.ok(p.mode===undefined||p.mode==='development-seven-arms-batched'||p.mode==='development-mixed-optimization-v1','Unknown study');
@@ -64,7 +65,7 @@ export function verifyDevelopment(dir,{allowFailed=false,diagnostics=false}={}){
  const cells=makeCells(corpus.cases,2,arms),byKey=new Map(cells.map(c=>[key(c),c]));
  assert.equal(p.plannedCells,cells.length);assert.equal(r.rows.length,cells.length);assert.equal(new Set(r.rows.map(key)).size,cells.length);
  assert.ok(files['events.jsonl'].endsWith('\n'),'Incomplete event log');
- const events=files['events.jsonl'].trimEnd().split('\n').map(s=>JSON.parse(s));
+ const events=files['events.jsonl'].trimEnd().split('\n').map(parseStrictJson);
  const sessions=[];let outstanding,replyCount=0,cellCount=0,failedCount=0,sessionFamily,sessionCalls=0,sessionFailures=0;
  for(const e of events){
   if(e.event==='session'){assert.equal(outstanding,undefined);assert.equal(e.family,sessionFamily);assert.ok(sessionCalls>0&&sessionCalls<=LIMITS.sessionCalls);assert.equal(e.status,sessionFailures?'unconfirmed':'completed');assert.ok(sessionFailures<=1);const {event,...s}=e;sessions.push(s);sessionFamily=undefined;sessionCalls=0;sessionFailures=0;continue;}
@@ -104,7 +105,7 @@ export function verifyDevelopment(dir,{allowFailed=false,diagnostics=false}={}){
   const profile=p.profiles[s.family];assert.ok(profile);
   const rec=inspectLaunchRecovery({leaseDir:profile.leaseDir,runId:s.runId});
   assert.equal(rec.status,'completed');assert.equal(rec.journalState,'terminal');assert.equal(rec.deviceId,profile.deviceId);assert.equal(rec.profileId,profile.profileId);assert.equal(rec.port,profile.port);assert.deepEqual(rec.terminal,{exited:true,leaseStatus:'released'});
-  const intent=JSON.parse(readBoundedRegularFile(join(profile.leaseDir,'managed-launch-'+s.runId+'.jsonl'),8192).text.split('\n')[0]);assert.equal(intent.configurationHash,s.configurationHash);
+  const intent=parseStrictJson(readBoundedRegularFile(join(profile.leaseDir,'managed-launch-'+s.runId+'.jsonl'),8192).text.split('\n')[0]);assert.equal(intent.configurationHash,s.configurationHash);
  }
  return {status:failedCount?'verified-with-failures':'verified',qualification:false,cells:cellCount+failedCount,completed:cellCount,failed:failedCount,calls:replyCount+failedCount,validReplies:replyCount,sessions:sessions.length,evidenceSha256:Object.fromEntries(Object.entries(files).map(([k,v])=>[k,hash(v)])),limitations:['recomputed-development-scores-not-independent-holdout','journal-correlation-not-attestation','no-model-launch-or-mutation'],...(diagnostics?{diagnostics:diagnoseDevelopment(cells,arms)}:{})};
 }

@@ -1,6 +1,6 @@
 # W33 — mixed-council optimization study
 
-**Status: implemented and fixture-tested; live comparison interrupted at resource admission.** This is an exploratory development extension, not a change to the frozen seven-arm validation/holdout protocol. Keep both previous development runs intact.
+**Status: one complete live development comparison and one preserved admission denial.** The five-arm study uses the public corpus, while the independent holdout remains pending.
 
 ## Fixed design
 
@@ -29,8 +29,20 @@ The dry-run plan was recorded before attempting live inference. Prompt plan SHA-
 Manifest D:/TEMP/consilium-w33-opt-manifest-1pQwdP/manifest.json.
 Interrupted evidence D:/TEMP/consilium-w33-opt-Krj9C3/{protocol.json,result.json,events.jsonl}.
 
-First primary admission: resource-denied; observed GPU free 1,238 MiB against 12,200 MiB required by the existing need + reserve envelope. RAM free 42,966,433,792 bytes. No launch journal or inference call, lease released; all 140 cells pending, result interrupted, exit 1. A separately running llama-server was observed subsequently and was not stopped, queried or modified. No reserve relaxation, retry, or model substitution. There are no new quality observations to rank.
+First primary admission: resource-denied; observed GPU free 1,238 MiB against 12,200 MiB required by the existing need + reserve envelope. RAM free 42,966,433,792 bytes. No launch journal or inference call, lease released; all 140 cells pending, result interrupted, exit 1. A separately running llama-server was observed subsequently and was not stopped, queried or modified. No reserve relaxation, retry, or model substitution in this attempt.
 
 Tests exercise the plan, secondary-only path, exact agreement and disagreement, preserved denominator, failed evidence, session-family correlation, extra chair refusal and backward verification of the historical large-model run. Synthetic fixture scores are not real model results.
 
-When the device again admits both fixed profiles, run a fresh evidence directory. Keep this interruption as negative operational evidence; no production policy changes until the independent validation gates are met.
+## Verified completed comparison
+
+Read-only verification on 2026-12-11 recomputed 140/140 completed cells, 261/261 valid replies and six closed model sessions. Evidence is `D:/TEMP/consilium-w33-opt-JxnX9H`, with result SHA-256 `dc68630b67bf0d2c848c3dfbca21c614aaca050583ed6aa9641f653b655ab6e8`. The corpus SHA-256 remains `a19ba9556c80f2ecc22b67f3bf42b17bf7ea6c4be33bb8315ed965bd93f240a1`.
+
+| Arm | Exact / 28 | Calls | Request-sum p50 / p95 / p99 (ms) | Input / output tokens |
+|---|---:|---:|---:|---:|
+| Single | 18 | 28 | 163 / 1776 / 3149 | 1604 / 720 |
+| Secondary single | 20 | 28 | 1199 / 5871 / 6047 | 1604 / 411 |
+| Mixed review | 21 | 56 | 1598 / 2445 / 3005 | 4655 / 257 |
+| Mixed chair | 21 | 84 | 779 / 2298 / 2430 | 7869 / 371 |
+| Mixed agreement | 23 | 65 | 674 / 2088 / 4260 | 6119 / 490 |
+
+Mixed agreement skipped 19 chair requests and recorded six improvements and one regression paired against Single. The same 14 cases occur in both repetitions. The exploratory case-blocked two-sided sign-flip comparison against Single gives `p = 0.1875`, so the data leave comparative superiority unresolved. The independent [custodian handoff](runtime-quality-w33-custodian-handoff.md) defines the next gate.

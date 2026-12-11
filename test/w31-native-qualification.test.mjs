@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {test} from 'node:test';
-import {createNativeQualification, LIVE_TASK, nativeCase, nativePrompt, describeNativeAnswer, NATIVE_CASE_IDS, NATIVE_CASES_SHA256, parseNativeSmokeArgs} from '../scripts/native-qualification.mjs';
+import {createNativeQualification, LIVE_TASK, nativeCase, nativePrompt, describeNativeAnswer, NATIVE_CASE_IDS, NATIVE_CASES_SHA256, NATIVE_PROSPECTIVE_CASE_IDS, NATIVE_PROSPECTIVE_SHA256, nativeSuiteSha256, parseNativeSmokeArgs} from '../scripts/native-qualification.mjs';
 
 const statusName = 'consilium_managed_status';
 const managedName = 'consilium_managed';
@@ -294,7 +294,7 @@ test('preregistered cases are explicit live-only CLI choices and preserve the le
  assert.equal(nativeCase().task,LIVE_TASK);
  assert.equal(new Set(NATIVE_CASE_IDS.map(id=>nativeCase(id).taskHash)).size,4);
  assert.match(NATIVE_CASES_SHA256,/^[a-f0-9]{64}$/);
- for(const id of NATIVE_CASE_IDS){
+ for(const id of [...NATIVE_CASE_IDS,...NATIVE_PROSPECTIVE_CASE_IDS]){
   assert.equal(parseNativeSmokeArgs([...flags,'--case',id]).caseId,id);
   assert.ok(nativePrompt(id).includes(JSON.stringify(nativeCase(id).task)));
  }
@@ -303,7 +303,7 @@ test('preregistered cases are explicit live-only CLI choices and preserve the le
  assert.throws(()=>parseNativeSmokeArgs([exe,council,'--router-manifest',router,'--case','record-selection-v1']),/Usage/);
  assert.throws(()=>nativeCase('unregistered'));
 });
-for(const caseId of NATIVE_CASE_IDS.slice(1)){
+for(const caseId of [...NATIVE_CASE_IDS.slice(1),...NATIVE_PROSPECTIVE_CASE_IDS]){
  test('preregistered native case '+caseId+' binds task, receipt and exact final answer',async()=>{
   const spec=nativeCase(caseId),taskCall=call('run-id',managedName,JSON.stringify({task:spec.task,execute:true}));
   const correct={...receipt,taskHash:spec.taskHash,answer:spec.answer};
@@ -313,7 +313,7 @@ for(const caseId of NATIVE_CASE_IDS.slice(1)){
   await ok.send([userMessage]);await ok.send(statusHistory);await ok.send(history(correct));
   assert.equal(ok.gate.snapshot().terminalStop,true);
   assert.equal(ok.gate.snapshot().taskHash,spec.taskHash);
-  assert.equal(ok.gate.snapshot().caseSuiteSha256,NATIVE_CASES_SHA256);
+  assert.equal(ok.gate.snapshot().caseSuiteSha256,nativeSuiteSha256(caseId));
   for(const bad of [{...correct,taskHash:receipt.taskHash},{...correct,answer:'incorrect'},{...correct,answer:spec.answer+' explanation'}]){
    const x=harness({caseId,response:[tool(statusCall),tool(taskCall),finish(spec.answer)]});
    await x.send([userMessage]);await x.send(statusHistory);await assert.rejects(x.send(history(bad)));
@@ -332,7 +332,7 @@ test('answer diagnostics are bounded categories, never broaden acceptance or aut
  const caseId='dependency-order-v1',spec=nativeCase(caseId);
  const taskCall=call('run-id',managedName,JSON.stringify({task:spec.task,execute:true}));
  const valid={...receipt,taskHash:spec.taskHash,answer:spec.answer};
- for(const [answer,category] of [['A, C, B','whitespace-only'],['a,c,b','case-only'],['**A,C,B**','markdown-wrapper'],['private synthetic unexpected answer','other'],['   ','empty'],[undefined,'missing']]){
+ for(const [answer,category] of [['A, C, B','whitespace-only'],['a,c,b','case-only'],['**A,C,B**','markdown-wrapper'],['A,B,C','wrong-task-order'],['A,C,C','wrong-task-set'],['private synthetic unexpected answer','other'],['   ','empty'],[undefined,'missing']]){
   const x=harness({caseId,response:[tool(statusCall),tool(taskCall)]});
   await x.send([userMessage]);await x.send(statusHistory);
   await assert.rejects(x.send([...statusHistory,assistant(taskCall),result(taskCall,{...valid,answer})]));
@@ -356,4 +356,9 @@ test('answer diagnostics are bounded categories, never broaden acceptance or aut
  await assert.rejects(final.send([...statusHistory,assistant(taskCall),result(taskCall,valid)]));
  assert.equal(final.gate.snapshot().finalAnswerDiagnostic,'whitespace-only');
  assert.equal(final.gate.snapshot().terminalStop,false);
+});
+
+test('the prospective suite has its own identity without changing frozen historical cases',()=>{
+ assert.notEqual(NATIVE_PROSPECTIVE_SHA256,NATIVE_CASES_SHA256);
+ assert.equal(new Set([...NATIVE_CASE_IDS,...NATIVE_PROSPECTIVE_CASE_IDS]).size,7);
 });
