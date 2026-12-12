@@ -9,7 +9,7 @@ import {openCheckedFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {inspectServiceRequest} from '../dist/infrastructure/managed-service-ledger.js';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
-import {checkW39Telemetry,w39SampleGapWithinBudget,hasW39Cadence} from './w39-campaign-runner.mjs';
+import {checkW39Telemetry,w39SampleGapWithinBudget,hasW39Cadence,hasW39GpuUtil,w39ProcessSampleLimit} from './w39-campaign-runner.mjs';
 
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -66,22 +66,89 @@ function summarizeHostResources(samples,version){
  const memory=key=>summarizeFreeMemory(samples[0][key],Math.min(...samples.map(s=>s[key])),samples.at(-1)[key]);
  return {ramFree:memory('ramFreeMiB'),vramFree:memory('vramFreeMiB'),
   peakHostCpuPercent:Math.max(...samples.map(s=>s.hostCpuPercent)),peakGpuTempC:Math.max(...samples.map(s=>s.gpuTempC)),
-  ...(version===3?{peakGpuUtilPercent:Math.max(...samples.map(s=>s.gpuUtilPercent))}:{})};
+  ...(hasW39GpuUtil(version)?{peakGpuUtilPercent:Math.max(...samples.map(s=>s.gpuUtilPercent))}:{})};
 }
 function combineHostResources(generations,version){
  if(!generations.length)return null;
  const memory=key=>summarizeFreeMemory(generations[0][key].startMiB,Math.min(...generations.map(s=>s[key].minMiB)),generations.at(-1)[key].endMiB);
  return {ramFree:memory('ramFree'),vramFree:memory('vramFree'),
   peakHostCpuPercent:Math.max(...generations.map(s=>s.peakHostCpuPercent)),peakGpuTempC:Math.max(...generations.map(s=>s.peakGpuTempC)),
-  ...(version===3?{peakGpuUtilPercent:Math.max(...generations.map(s=>s.peakGpuUtilPercent))}:{})};
+  ...(hasW39GpuUtil(version)?{peakGpuUtilPercent:Math.max(...generations.map(s=>s.peakGpuUtilPercent))}:{})};
 }
-function verifyTelemetry(dir,receipt,p,result){
+const exactKeys=(row,keys)=>row&&typeof row==='object'&&!Array.isArray(row)&&Object.keys(row).length===keys.length&&keys.every(key=>Object.hasOwn(row,key));
+const processFields=['runId','role','wrapperPid','profileId','requestId','target'];
+const rssIdentity=value=>typeof value==='string'&&/^(?:win32:\d{17,19}|linux:[a-f0-9-]{36}:\d+)$/.test(value);
+function combineProcessMemory(processes){
+ const summarize=role=>{
+  const rows=processes.filter(p=>p.role===role),measured=rows.filter(p=>p.rss!==null);
+  return {expected:rows.length,measured:measured.length,unmeasured:rows.length-measured.length,
+   unavailableSamples:rows.reduce((n,p)=>n+p.unavailableSamples,0),
+   peakRssBytes:measured.length?Math.max(...measured.map(p=>p.rss.peakBytes)):null};
+ };
+ const model=summarize('model'),worker=summarize('worker');
+ return {complete:processes.length>0&&model.unmeasured===0&&worker.unmeasured===0,model,worker};
+}
+/** Descriptive trend of sampled peaks from separate generations, not a leak test.
+ * Only a generation with measurements for every process of a role contributes. */
+export function summarizeW39PeakTrend(generations,role){
+ const points=generations.map(row=>{
+  const resource=row.processMemory[role];
+  return {generation:row.generation,peakRssBytes:resource.expected>0&&resource.unmeasured===0?resource.peakRssBytes:null};
+ });
+ const measured=points.filter(p=>p.peakRssBytes!==null),n=measured.length;
+ let slope=null;
+ if(n>=2){
+  const meanX=measured.reduce((sum,p)=>sum+p.generation,0)/n,meanY=measured.reduce((sum,p)=>sum+p.peakRssBytes,0)/n;
+  const denominator=measured.reduce((sum,p)=>sum+(p.generation-meanX)**2,0);
+  if(denominator>0)slope=Math.round(measured.reduce((sum,p)=>sum+(p.generation-meanX)*(p.peakRssBytes-meanY),0)/denominator);
+ }
+ return {points,measuredGenerations:n,missingGenerations:points.length-n,
+  deltaBytes:n>=2?measured.at(-1).peakRssBytes-measured[0].peakRssBytes:null,slopeBytesPerGeneration:slope};
+}
+function verifyProcessMemory(row,receipt,terminal,events,result){
+ assert.ok(exactKeys(row,['kind','processes'])&&Array.isArray(row.processes)&&row.processes.length===13,'Missing process memory records');
+ assert.ok(Array.isArray(terminal.processTargets)&&terminal.processTargets.length===13,'Missing durable process targets');
+ const seen=new Set();
+ const processes=row.processes.map((p,i)=>{
+  assert.ok(exactKeys(p,[...processFields,'samples']),'Invalid process memory record');
+  const event=events[i],role=i===0?'model':'worker';
+  assert.equal(p.runId,receipt.runId,'Process run mismatch');assert.equal(p.role,role);
+  assert.equal(p.wrapperPid,event.pid,'Process wrapper mismatch');
+  assert.equal(p.profileId,i===0?event.profileId:null);assert.equal(p.requestId,i===0?null:result.rows[i-1].requestId);
+  const {samples,...source}=p;
+  assert.deepEqual(source,terminal.processTargets[i],'Durable process target mismatch');
+  assert.ok(Array.isArray(samples)&&samples.length<=w39ProcessSampleLimit,'Invalid process samples');
+  if(p.target===null)assert.equal(samples.length,0,'Samples without a target');
+  else{
+   assert.ok(exactKeys(p.target,['pid','identity'])&&int(p.target.pid,1,2147483647)&&p.target.pid!==p.wrapperPid&&rssIdentity(p.target.identity),'Invalid process target identity');
+   const key=p.target.pid+'|'+p.target.identity;
+   assert.ok(!seen.has(key),'Repeated process identity');seen.add(key);
+  }
+  let previous=-1;const values=[];let unavailableSamples=0;
+  for(const sample of samples){
+   assert.ok(int(sample?.elapsedMs,0,result.elapsedMs+5000)&&sample.elapsedMs>=previous,'Invalid process observation time');
+   previous=sample.elapsedMs;
+   if(sample.status==='observed'){
+    assert.ok(exactKeys(sample,['elapsedMs','status','rssBytes'])&&int(sample.rssBytes,1,Number.MAX_SAFE_INTEGER),'Invalid process RSS');
+    values.push(sample.rssBytes);
+   }else{
+    assert.ok(exactKeys(sample,['elapsedMs','status'])&&sample.status==='unavailable','Unconfirmed process identity or invalid observation');
+    unavailableSamples++;
+   }
+  }
+  return {...source,observedSamples:values.length,unavailableSamples,rss:values.length?summarizeCoordinatorRss(values[0],Math.max(...values),values.at(-1)):null};
+ });
+ return {...combineProcessMemory(processes),processes};
+}
+function verifyTelemetry(dir,receipt,p,result,terminal,events){
  assert.ok(hash(receipt.telemetrySha256),'Telemetry digest required');
  const text=read(join(dir,'generation-'+String(receipt.generation).padStart(3,'0')+'.telemetry.jsonl'));
  assert.equal(sha(text),receipt.telemetrySha256,'Telemetry digest mismatch');
  assert.ok(text.endsWith('\n'),'Unfinished telemetry record');
  const rows=text.slice(0,-1).split('\n').map(parseStrictJson);
- assert.ok(rows.every(row=>['host','queue','throughput'].includes(row.kind)),'Unknown telemetry row');
+ assert.ok(rows.every(row=>['host','queue','throughput',...(p.telemetryVersion===4?['process-memory']:[])].includes(row.kind)),'Unknown telemetry row');
+ const processRows=rows.filter(row=>row.kind==='process-memory');
+ if(p.telemetryVersion===4)assert.equal(processRows.length,1,'Expected one process memory envelope');
  const hosts=rows.filter(row=>row.kind==='host'),queues=rows.filter(row=>row.kind==='queue'),throughputs=rows.filter(row=>row.kind==='throughput');
  assert.ok(hosts.length>=3&&rows[0]===hosts[0]&&rows.at(-1)===hosts.at(-1),'Missing host telemetry envelope');
  const verifyCadence=hasW39Cadence(p.telemetryVersion);
@@ -114,7 +181,8 @@ function verifyTelemetry(dir,receipt,p,result){
  const rss=hosts.map(row=>row.sample.coordinatorRssBytes);
  return {generation:receipt.generation,startSeconds,endSeconds,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
   coordinatorRss:summarizeCoordinatorRss(rss[0],Math.max(...rss),rss.at(-1)),
-  hostResources:summarizeHostResources(hosts.map(row=>row.sample),p.telemetryVersion)};
+  hostResources:summarizeHostResources(hosts.map(row=>row.sample),p.telemetryVersion),
+  ...(p.telemetryVersion===4?{processMemory:verifyProcessMemory(processRows[0],receipt,terminal,events,result)}:{})};
 }
 function appendTelemetry(telemetry,observation){
  if(!observation)return;
@@ -156,7 +224,6 @@ function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,loc
   assert.ok(int(row.wallMs,0,service.jobTimeoutMs+5000));
   ids.add(row.requestId);latencies.push(row.wallMs);
  }
- const telemetry=p.telemetryVersion===undefined?undefined:verifyTelemetry(dir,receipt,p,r);
  const output=lines(log);
  assert.equal(output.length,14,'Unexpected generation log shape');
  assert.equal(resolve(output[0].slice('EVIDENCE_DIR='.length)),dirname(recordedEvidence));
@@ -168,7 +235,8 @@ function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,loc
  assert.equal(tail.duplicate,r.duplicate);assert.equal(tail.unauthorized,r.unauthorized);assert.deepEqual(tail.terminal,t);
  // Verify historical journal, never infer current lease ownership from it.
  const journal=join(location.leaseDir,'managed-council-'+receipt.runId+'.json');
- const j=json(journal,8192),terminal=json(journal+'.result',131072);
+ const j=json(journal,8192),terminalText=read(journal+'.result',131072),terminal=parseStrictJson(terminalText);
+ if(p.telemetryVersion===4)assert.equal(sha(terminalText),receipt.terminalSha256,'Durable terminal receipt digest mismatch');
  assert.equal(j.schemaVersion,1);assert.equal(terminal.schemaVersion,1);
  assert.equal(j.runId,receipt.runId);assert.equal(terminal.runId,receipt.runId);
  assert.ok(uuid(j.leaseId));assert.equal(terminal.leaseId,j.leaseId);
@@ -193,6 +261,7 @@ function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,loc
  assert.ok(events.every(e=>int(e.pid,1,2147483647)&&typeof e.at==='string'&&Number.isFinite(Date.parse(e.at))));
  assert.ok(events.every((e,i)=>i===0||Date.parse(e.at)>=Date.parse(events[i-1].at)),'Out of order launch event');
  const usesLedger=j.requestLedgerVersion!==undefined||terminal.requestLedgerVersion!==undefined||events.some(e=>e.requestId!==undefined);
+ if(p.telemetryVersion===4)assert.ok(usesLedger,'Process telemetry requires the durable request ledger');
  if(usesLedger){
   assert.equal(j.requestLedgerVersion,1);assert.equal(terminal.requestLedgerVersion,1);
   const identity=managedCouncilIdentity(parseManagedCouncil(manifest.council));
@@ -204,7 +273,7 @@ function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,loc
  }
  runs.add(receipt.runId);
  requests.push(...r.rows.map(({requestId})=>({requestId,generation:index,runId:j.runId,leaseId:j.leaseId,state:'qualified-in-prefix'})));
- return telemetry;
+ return p.telemetryVersion===undefined?undefined:verifyTelemetry(dir,receipt,p,r,terminal,events);
 }
 export function readEndurancePlan(dir,expectedPlanSha256,copyOf){
  assert.ok(isAbsolute(dir)&&hash(expectedPlanSha256),'Absolute directory and externally retained plan digest required');
@@ -273,7 +342,10 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
   const rss=telemetry.map(row=>row.coordinatorRss);
   report.telemetry={generations:telemetry,coordinatorRss:rss.length?
    summarizeCoordinatorRss(rss[0].startBytes,Math.max(...rss.map(sample=>sample.peakBytes)),rss.at(-1).endBytes):null,
-   hostResources:combineHostResources(telemetry.map(row=>row.hostResources),p.telemetryVersion)};
+   hostResources:combineHostResources(telemetry.map(row=>row.hostResources),p.telemetryVersion),
+   ...(p.telemetryVersion===4?{processMemory:{...combineProcessMemory(telemetry.flatMap(row=>row.processMemory.processes)),
+    peakTrend:{model:summarizeW39PeakTrend(telemetry,'model'),worker:summarizeW39PeakTrend(telemetry,'worker')}}}:{})};
+  if(p.telemetryVersion===4&&!report.telemetry.processMemory.complete)report.limitations.push('process-memory-coverage-incomplete');
  }
  // Expose only identities from the verified prefix for cross-generation duplicate detection.
  collectIdentity?.({plan:p,manifest,profile,service,leaseDir:location.leaseDir,runIds:[...runs],requests,receipts:rows});

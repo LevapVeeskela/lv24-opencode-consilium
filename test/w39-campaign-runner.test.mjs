@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {runW39Campaign,checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion} from '../scripts/w39-campaign-runner.mjs';
+import {setTimeout as delay} from 'node:timers/promises';
+import {runW39Campaign,checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion,createW39ProcessSampler} from '../scripts/w39-campaign-runner.mjs';
 
 import {parseW39GpuSample} from '../scripts/run-w39-endurance.mjs';
 
@@ -74,6 +75,34 @@ test('W39 GPU parser rejects ambiguous, malformed or unavailable sensor rows',()
  for(const input of ['','1234, 45, [N/A]','1234, 45, 101','1234, 151, 20','1234, 45','1234, 45, 0\n1234, 45, 0','1234,\n45,0','1234,45,0\n\n','999999999999999999999,45,0']){
   assert.equal(parseW39GpuSample(input),null,input);
  }
+});
+test('W39 v4 sampler drains in-flight reads, separates roles and preserves unknown values',async()=>{
+ let active=0,maxActive=0;
+ const target={pid:101,identity:'win32:638000000000000000'};
+ const src={runId:'run',role:'model',wrapperPid:100,profileId:'model',requestId:null,target:()=>target,active:()=>true,closed:()=>false};
+ let release,started;
+ const inFlight=new Promise(r=>{release=r;});
+ const first=new Promise(r=>{started=r;});
+ const sampler=createW39ProcessSampler(async()=>{active++;maxActive=Math.max(active,maxActive);started();await inFlight;active--;return {status:'observed',rssBytes:1000};},{intervalMs:1});
+ sampler.track(src);sampler.track({...src,role:'worker',profileId:null,requestId:'request',target:()=>null,closed:()=>true});
+ await first;
+ let done=false;const result=sampler.finish().then(rows=>{done=true;return rows;});
+ await delay(5);assert.equal(done,false);release();
+ const rows=await result;
+ assert.equal(maxActive,1);assert.equal(rows[0].samples.length,1);assert.equal(rows[0].samples[0].rssBytes,1000);
+ assert.deepEqual(rows[1].samples,[]);assert.equal(rows[1].target,null);
+ assert.throws(()=>sampler.track(src),/bound/);
+ await assert.rejects(sampler.finish(),/sealed/);
+});
+test('W39 v4 sampler stops on identity mismatch and never turns a bad sensor value into RSS',async()=>{
+ const target={pid:101,identity:'win32:638000000000000000'},src={runId:'run',role:'worker',wrapperPid:100,profileId:null,requestId:'request',target:()=>target,active:()=>true,closed:()=>false};
+ let n=0,seen;
+ const second=new Promise(r=>{seen=r;});
+ const sampler=createW39ProcessSampler(async()=>++n===1?{status:'observed',rssBytes:0}:(seen(),{status:'identity-mismatch'}),{intervalMs:1});
+ sampler.track(src);await second;await delay(5);
+ const [row]=await sampler.finish();assert.equal(n,2);
+ assert.deepEqual(row.samples.map(s=>s.status),['unavailable','identity-mismatch']);
+ assert.ok(row.samples.every(s=>!Object.hasOwn(s,'rssBytes')));
 });
 test('W39 interrupted append and unavailable terminal observation never checkpoint',async()=>{
  const r=await harness({drill:async({append})=>{append('partial');throw Error('write interrupted');}}).result;

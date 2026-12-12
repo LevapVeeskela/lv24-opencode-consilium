@@ -22,7 +22,7 @@ import {parseManagedCloud,managedCloudCredentialState,managedCloudBudgetPrefligh
 import {readApiBudget} from './api-budget-ledger.js';
 import {parseServicePolicy,checkServiceCredential,serveCouncilQueue} from './managed-service-queue.js';
 import {createServiceRequestLedger} from './managed-service-ledger.js';
-import {processCreationIdentity} from './managed-process-identity.js';
+import {processCreationIdentity,type ManagedProcessTarget} from './managed-process-identity.js';
 const hash=(v:unknown)=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const label=(v:unknown):v is string=>typeof v==='string'&&/^[a-z][a-z0-9-]{0,31}$/.test(v);
 const int=(v:unknown,a:number,b:number):v is number=>typeof v==='number'&&Number.isSafeInteger(v)&&v>=a&&v<=b;
@@ -58,7 +58,10 @@ function own(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv){
  c.once('exit',()=>state.exited=true);c.once('error',()=>state.failed=true);return state;
 }
 type Owned=ReturnType<typeof own>;
-export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={}){
+export type OwnedProcessSource={runId:string;role:'model'|'worker';wrapperPid:number|null;profileId:string|null;requestId:string|null;
+ target:()=>ManagedProcessTarget|null;active:()=>boolean;closed:()=>boolean};
+export type ManagedCouncilOptions={dryRun?:boolean;signal?:AbortSignal;onOwnedProcess?:(source:OwnedProcessSource)=>void};
+export async function runManagedCouncil(input:unknown,options:ManagedCouncilOptions={}){
  const p=parseManagedCouncil(input),base={schemaVersion:1,runId:randomUUID(),mode:p.service?'service':p.mode,scoring:p.mode==='benchmark'?'chair-exact-match-v1':'not-scored',...managedCouncilIdentity(p),...(p.service?{requestLedgerVersion:1}:{}),...(p.cloud?{cloudExport:true,cloudProfiles:p.cloud.agents.map(a=>({id:a.id,provider:a.api!.provider}))}:{}),profiles:p.launches.map(l=>l.profileId),qualified:p.qualified,need:p.need};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
  if(options.signal?.aborted)return {...base,status:'cancelled',execution:false};
@@ -71,6 +74,13 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
  if(!lease)return {...base,status:'busy',execution:false};
  const result:Record<string,unknown>={...base,leaseId:lease.leaseId,status:'unconfirmed',execution:false};
  const children:Owned[]=[],start=performance.now(),remaining=()=>Math.floor(p.deadlineMs-(performance.now()-start));
+ const processSources:OwnedProcessSource[]=[];
+ const registerProcess=(owned:Owned,role:'model'|'worker',profileId:string|null,requestId:string|null)=>{
+  if(!options.onOwnedProcess)return;
+  const source:OwnedProcessSource=Object.freeze({runId:base.runId,role,wrapperPid:owned.c.pid??null,profileId,requestId,
+   target:()=>owned.owner.target?{...owned.owner.target}:null,active:()=>owned.owner.ready&&!owned.owner.closed&&!owned.failed,closed:()=>owned.owner.closed||owned.failed});
+  processSources.push(source);options.onOwnedProcess(source);
+ };
  const ctl=new AbortController(),cancel=()=>ctl.abort();options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
  const timer=setTimeout(cancel,p.deadlineMs);
  let dir:string|undefined,workersCleaned=true,journalCreated=false,serviceAttempted=false;
@@ -101,7 +111,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    if(!await fits(pending)){result.status='resource-denied';return result;}
    if(!await available(l.port)){result.status='port-busy';return result;}
    const alias='owned-'+randomUUID(),args=['-m',model,'--alias',alias,'--host','127.0.0.1','--port',String(l.port),'--ctx-size',String(l.contextTokens),'--parallel','1','--gpu-layers',String(l.gpuLayers),'--device',l.gpuLayers?'CUDA'+l.gpuIndex:'none','--fit','off','--cache-type-k',l.kv,'--cache-type-v',l.kv,'--flash-attn','on','--cache-ram','0','--reasoning','off','--no-ui','--no-ui-mcp-proxy','--api-key-file',keyPath,...(l.cpuMoe?['--cpu-moe']:l.cpuMoeLayers===undefined?[]:['--n-cpu-moe',String(l.cpuMoeLayers)])];
-   const o=own(exe,args,dirname(exe),childEnv());children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);
+   const o=own(exe,args,dirname(exe),childEnv());children.push(o);if(o.c.pid!==undefined)launchedPorts.push(l.port);result.execution=true;event('server-start',o.c.pid,l.profileId);registerProcess(o,'model',l.profileId,null);
    const until=performance.now()+l.startupMs,route={provider:'local-compatible',model:alias,port:l.port,maxOutputTokens:512,stream:true};
    let ready=false;while(!o.exited&&!o.failed&&!ctl.signal.aborted&&performance.now()<until){const r=await inspectProvider(route,{signal:ctl.signal},(s,t,signal)=>providerRequest(s,Math.max(1,Math.min(t,remaining(),Math.floor(until-performance.now()))),signal,key));if(o.owner.ready&&'modelAdvertised'in r&&r.modelAdvertised===true){ready=true;break;}await pause(200);}
    if(!ready){result.status='startup-unconfirmed';return result;}
@@ -120,7 +130,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
    try{
     if(expired())return {status:'unconfirmed'};
     w=own(process.execPath,[fileURLToPath(new URL('../interfaces/worker/managed-council-worker.js',import.meta.url))],dir!,{...childEnv(),...Object.fromEntries(credentials.map(c=>[c.env,process.env[c.env]])),CONSILIUM_LOCAL_API_TOKEN:key,...channel.env});
-    event('worker-start',w.c.pid,undefined,requestId);
+    event('worker-start',w.c.pid,undefined,requestId);registerProcess(w,'worker',null,requestId??null);
     while(!w.owner.closed&&!w.failed&&!channel.failed&&!expired())await pause(50);
     // POSIX watchdog terminates its own private group on child exit.
     finished=w.owner.closed&&w.owner.ready&&!w.failed&&!expired()&&(w.owner.mode==='posix-watchdog'?w.owner.childExitedOk===true&&w.c.signalCode==='SIGKILL':w.c.exitCode===0);
@@ -165,6 +175,7 @@ export async function runManagedCouncil(input:unknown,options:{dryRun?:boolean;s
   if(ports.length)result.portsClosed=portsClosed;
   result.leaseStatus=stopped&&portsClosed&&lease.release()?'released':'retained';
   if(stopped&&dir){try{rmSync(dir,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{result.tempCleanup='unconfirmed';}}
+  if(options.onOwnedProcess)result.processTargets=processSources.map(({runId,role,wrapperPid,profileId,requestId,target})=>({runId,role,wrapperPid,profileId,requestId,target:target()}));
   // Durable terminal evidence contains no prompts, answers, paths to weights or secrets.
   if(journalCreated&&stopped&&result.leaseStatus==='released'){try{const fd=openSync(journal+'.result','wx',0o600);try{const {answer:ignored,answers:ignoredAnswers,...evidence}=result;writeFileSync(fd,JSON.stringify(evidence)+'\n');fsyncSync(fd);}finally{closeSync(fd);}result.evidenceRecorded=true;}catch{result.evidenceRecorded=false;}}
   if(unexpectedServerExit||!stopped||result.leaseStatus!=='released'||journalCreated&&result.evidenceRecorded!==true){result.status='unconfirmed';delete result.answer;delete result.answers;}

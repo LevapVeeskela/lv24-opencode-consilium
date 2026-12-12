@@ -12,8 +12,9 @@ import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {verifyPreparedEnduranceCampaign} from './prepare-w39-endurance.mjs';
 import {readEndurancePlan,readEvidence} from './verify-w39-endurance.mjs';
 import {openEnduranceJournal} from './w39-campaign-journal.mjs';
-import {runW39Campaign,w39ObservationTimeoutMs,w39TelemetryVersion} from './w39-campaign-runner.mjs';
+import {runW39Campaign,w39ObservationTimeoutMs,w39TelemetryVersion,createW39ProcessSampler} from './w39-campaign-runner.mjs';
 import {runManagedServiceSoak} from './soak-managed-service.mjs';
+import {observeProcessRssAsync} from '../dist/infrastructure/managed-process-identity.js';
 
 const exec=promisify(execFile);
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
@@ -57,15 +58,23 @@ export async function executeW39(dir,pin,{execute=false,historyReconciled=false,
   recordObservation:row=>record(row.generation,{kind:'host',...row}),
   drill:async({generation,signal,append})=>{
    assert.equal(sha(readEvidence(plan.manifest,128*1024)),plan.manifestSha256,'Frozen manifest changed');
-   const summary=await runManagedServiceSoak(plan.manifest,{execute:true,signal,evidenceParent:dirname(dir),
-    log:line=>append(line+'\n'),onQueue:row=>record(generation,{kind:'queue',accepted:row.accepted,
-     completed:row.completed,queued:row.queued,active:row.active,closing:row.closing})});
+   const sampler=createW39ProcessSampler(observeProcessRssAsync);
+   let summary;
+   try{
+    summary=await runManagedServiceSoak(plan.manifest,{execute:true,signal,evidenceParent:dirname(dir),onOwnedProcess:sampler.track,
+     log:line=>append(line+'\n'),onQueue:row=>record(generation,{kind:'queue',accepted:row.accepted,
+      completed:row.completed,queued:row.queued,active:row.active,closing:row.closing})});
+   }finally{
+    record(generation,{kind:'process-memory',processes:await sampler.finish()});
+   }
    assert.equal(summary.status,'completed','Service drill unconfirmed');
    const evidence=join(summary.evidenceDir,'result.json'),text=readEvidence(evidence),result=parseStrictJson(text);
    const latencyMs=result.rows.map(row=>row.wallMs);
    record(generation,{kind:'throughput',completedJobs:12,elapsedMs:result.elapsedMs,
     jobsPerSecond:12000/result.elapsedMs,latencyMs});
-   return {generation,runId:summary.terminal.attempts[0].runId,jobs:12,cleanupVerified:true,
+   const runId=summary.terminal.attempts[0].runId;
+   const terminalPath=join(plan.leaseDir,'managed-council-'+runId+'.json.result');
+   return {generation,runId,jobs:12,cleanupVerified:true,terminalSha256:sha(readEvidence(terminalPath,131072)),
     elapsedSeconds:result.elapsedMs/1000,evidence,evidenceSha256:sha(text),logSha256:sha(readEvidence(name(generation,'.log')))};
   },
   finalizeReceipt:(receipt,index)=>({...receipt,telemetrySha256:sha(readEvidence(name(index,'.telemetry.jsonl')))})});

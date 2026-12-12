@@ -54,10 +54,10 @@ token throughput). Generation logs retain the historical format; separate
 synced telemetry records are bound to the generation receipt by SHA-256.
 A sample, journal or checkpoint failure stops the campaign. Cancellation
 requests cleanup and never replays a generation. New plans use telemetry
-version 3. GPU utilization is a mandatory observation (0–100%), not an
+version 4. GPU utilization is a mandatory observation (0–100%), not an
 admission ceiling: full utilization is expected during inference. A missing,
 malformed or ambiguous device observation stops the campaign. Version 2
-retains its original cadence, RSS and resource verification requirements. Consecutive host samples within each generation must stay within
+retains its original cadence, RSS and resource verification requirements; version 3 additionally retains its GPU utilization checks. Consecutive host samples within each generation must stay within
 the pinned polling interval plus the five-second observation timeout. The
 verified samples must span the full drill duration. Every next generation
 must begin at or after the previous generation's last sample. The campaign
@@ -66,7 +66,7 @@ coordinator's initial, peak and terminal RSS and the corresponding growth
 per generation and across the verified prefix. These readings cover the
 coordinator process. The report also summarizes initial, minimum and final
 free RAM/VRAM, peak and final consumption deltas relative to the initial
-sample, peak host CPU utilization and peak GPU temperature, and for v3 peak
+sample, peak host CPU utilization and peak GPU temperature, and for v3/v4 peak
 GPU utilization, per generation
 and across the verified prefix. These are sampled host-wide values, not
 continuous maxima or model/worker attribution. Negative final consumption
@@ -81,10 +81,28 @@ creation FILETIME of the created process; Linux uses the boot ID and process
 start ticks after checking its parent. A read-only RSS observer verifies the
 identity around each sample (Windows Working Set, Linux VmRSS). An exited,
 inaccessible or mismatched process is never reported as zero RSS. Synthetic
-owned-child and stale-identity checks pass on Windows and WSL. This is a
-measurement primitive only: per-model/worker sampling, role attribution,
-durable campaign binding and live hardware qualification remain open. No
-process identity or RSS observation grants termination authority.
+owned-child and stale-identity checks pass on Windows and WSL. Version 4
+registers actual model and worker targets through the in-process supervisor
+hook and attempts asynchronous RSS observations at a 500 ms interval, up to
+600 per target, while its owner is active. It drains outstanding observations
+before sealing each generation. Windows measurements use bounded PowerShell
+queries and Linux uses procfs. This overhead is not yet qualified on hardware.
+
+The process-memory telemetry envelope contains one model and twelve worker
+records, tied to the exact run, wrapper launch, profile or request ID and
+actual child identity. The terminal managed-council receipt records those
+targets; its exact SHA-256 is bound in the generation receipt. The verifier
+correlates the target records with the durable terminal, launch events and
+request ledger, rejects identity mismatches and zero RSS, and derives per-role
+coverage, sample counts and first/peak/last observed RSS. Unmeasured or very
+short-lived targets are explicit; they do not erase otherwise verified jobs
+but leave process-memory coverage incomplete. Even complete coverage means
+at least one valid observation per target, not continuous monitoring. Peak
+trends compare separately launched generations and exclude a role's
+incompletely measured generations. The slope and delta are descriptive, not
+evidence of a memory leak. Per-process VRAM and real-model sampling accuracy
+and overhead remain unqualified. No process identity or RSS observation
+grants termination authority.
 
 Reconcile the original W39 interruption and obtain operator authorization
 before any live stage. The live runner has not yet been qualified on hardware.

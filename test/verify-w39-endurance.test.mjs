@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
-import {verifyEndurance,verifyNextEnduranceGeneration} from '../scripts/verify-w39-endurance.mjs';
+import {verifyEndurance,verifyNextEnduranceGeneration,summarizeW39PeakTrend} from '../scripts/verify-w39-endurance.mjs';
 import {openEnduranceJournal} from '../scripts/w39-campaign-journal.mjs';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
 import {createServiceRequestLedger} from '../dist/infrastructure/managed-service-ledger.js';
@@ -442,9 +442,27 @@ function telemetryFixture(t,version=1){
  const host=phase=>({kind:'host',generation:1,phase,elapsedSeconds:phase==='preflight'?0:phase==='terminal'?61:30,
   sample:{ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15,
    ...(version>=2?{coordinatorRssBytes:phase==='preflight'?40000000:phase==='terminal'?50000000:70000000}:{}),
-   ...(version===3?{gpuUtilPercent:phase==='preflight'?0:phase==='terminal'?1:97}:{})},reason:null});
+   ...(version>=3?{gpuUtilPercent:phase==='preflight'?0:phase==='terminal'?1:97}:{})},reason:null});
  const rows=[host('preflight'),...Array.from({length:12},(_,i)=>({kind:'queue',accepted:i,completed:i,queued:0,active:false,closing:false})),
   host('running'),{kind:'throughput',completedJobs:12,elapsedMs:60000,jobsPerSecond:.2,latencyMs:f.evidence.rows.map(r=>r.wallMs)},host('terminal')];
+ if(version===4){
+  const identity=managedCouncilIdentity(parseManagedCouncil(f.council));
+  const journal={...JSON.parse(readFileSync(f.journalPath)),...identity,requestLedgerVersion:1};
+  const scope={runId:journal.runId,leaseId:journal.leaseId,deviceId:journal.deviceId,...identity};
+  const admit=createServiceRequestLedger(f.lease,scope);
+  f.evidence.rows.forEach(row=>admit(row.requestId)('completed'));
+  const events=readFileSync(f.journalPath+'.events','utf8').trim().split('\n').map(JSON.parse);
+  events.slice(1).forEach((event,i)=>{event.requestId=f.evidence.rows[i].requestId;});
+  writeFileSync(f.journalPath+'.events',events.map(e=>JSON.stringify(e)).join('\n')+'\n');
+  const processes=events.map((event,i)=>({runId:journal.runId,role:i===0?'model':'worker',wrapperPid:event.pid,
+   profileId:i===0?event.profileId:null,requestId:i===0?null:event.requestId,
+   target:{pid:100+i,identity:'win32:'+String(638000000000000000n+BigInt(i))},
+   samples:[{elapsedMs:1000+i*4000,status:'observed',rssBytes:100000000+i*1000},{elapsedMs:1100+i*4000,status:'observed',rssBytes:110000000+i*1000}]}));
+  put(f.journalPath,journal);
+  put(f.journalPath+'.result',{...f.disk,...identity,requestLedgerVersion:1,processTargets:processes.map(({samples,...target})=>target)});
+  rows.splice(-2,0,{kind:'process-memory',processes});
+  receipt.terminalSha256=hash(readFileSync(f.journalPath+'.result'));
+ }
  const path=join(f.dir,'generation-001.telemetry.jsonl');
  const save=()=>{writeFileSync(path,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');receipt.telemetrySha256=hash(readFileSync(path));put(f.receiptPath,receipt);result.rows=[receipt];put(f.resultPath,result);};
  return {...f,pin,path,rows,save};
@@ -492,6 +510,35 @@ test('W39 v3 validates GPU utilization in rehashed receipts and preserves v2 rep
  assert.throws(()=>verifyEndurance(f.dir,f.pin),/Invalid host telemetry sample/);
  const v2=telemetryFixture(t,2);v2.save();
  assert.equal(Object.hasOwn(verifyEndurance(v2.dir,v2.pin).telemetry.hostResources,'peakGpuUtilPercent'),false);
+});
+test('W39 v4 binds process RSS to terminal digest, run, request, wrapper and actual child identity',t=>{
+ const f=telemetryFixture(t,4),processes=f.rows.find(row=>row.kind==='process-memory').processes;
+ f.save();const verified=verifyEndurance(f.dir,f.pin);
+ assert.equal(verified.telemetry.processMemory.complete,true);
+ assert.deepEqual(verified.telemetry.processMemory.model,{expected:1,measured:1,unmeasured:0,unavailableSamples:0,peakRssBytes:110000000});
+ assert.equal(verified.telemetry.processMemory.worker.peakRssBytes,110012000);
+ assert.equal(verified.telemetry.generations[0].processMemory.processes[0].rss.peakGrowthBytes,10000000);
+ const worker=processes[1],sample=worker.samples[0],requestId=worker.requestId;
+ worker.requestId=processes[2].requestId;f.save();assert.throws(()=>verifyEndurance(f.dir,f.pin));
+ worker.requestId=requestId;worker.target.pid=worker.wrapperPid;f.save();assert.throws(()=>verifyEndurance(f.dir,f.pin),/Durable process target mismatch/);
+ worker.target.pid=101;sample.rssBytes=0;f.save();assert.throws(()=>verifyEndurance(f.dir,f.pin),/Invalid process RSS/);
+ sample.rssBytes=100001000;sample.status='identity-mismatch';delete sample.rssBytes;
+ f.save();assert.throws(()=>verifyEndurance(f.dir,f.pin),/Unconfirmed process identity/);
+ sample.status='unavailable';worker.samples.pop();f.save();
+ const partial=verifyEndurance(f.dir,f.pin);
+ assert.equal(partial.verifiedJobs,12);assert.equal(partial.telemetry.processMemory.complete,false);
+ assert.equal(partial.telemetry.processMemory.worker.unmeasured,1);
+ assert.equal(partial.telemetry.generations[0].processMemory.processes[1].rss,null);
+ assert.ok(partial.limitations.includes('process-memory-coverage-incomplete'));
+ appendFileSync(f.journalPath+'.result','\n');assert.throws(()=>verifyEndurance(f.dir,f.pin),/Durable terminal receipt digest mismatch/);
+});
+test('W39 v4 peak trend excludes missing coverage and uses generation indices, not compressed ranks',()=>{
+ const row=(generation,peakRssBytes,unmeasured=0)=>({generation,processMemory:{worker:{expected:12,unmeasured,peakRssBytes}}});
+ const trend=summarizeW39PeakTrend([row(1,1000),row(2,9000,1),row(3,1400)],'worker');
+ assert.deepEqual(trend,{points:[{generation:1,peakRssBytes:1000},{generation:2,peakRssBytes:null},{generation:3,peakRssBytes:1400}],
+  measuredGenerations:2,missingGenerations:1,deltaBytes:400,slopeBytesPerGeneration:200});
+ assert.equal(summarizeW39PeakTrend([row(1,1000)],'worker').slopeBytesPerGeneration,null);
+ assert.equal(summarizeW39PeakTrend([],'worker').deltaBytes,null);
 });
 test('W39 empty verified prefix reports unavailable resource summaries, not zero measurements',t=>{
  const f=telemetryFixture(t,2);

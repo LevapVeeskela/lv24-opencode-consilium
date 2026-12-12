@@ -11,6 +11,8 @@ import {pathToFileURL} from 'node:url';
 import {setTimeout as pause} from 'node:timers/promises';
 import {submitServiceTask} from '../dist/infrastructure/managed-service-queue.js';
 import {inspectDeviceLease} from '../dist/infrastructure/device-lease.js';
+import {observeProcessRssAsync} from '../dist/infrastructure/managed-process-identity.js';
+import {createW39ProcessSampler} from '../scripts/w39-campaign-runner.mjs';
 
 const host='127.0.0.1';
 async function freePort(){
@@ -117,7 +119,7 @@ async function fixture(t,mode){
    "if(!existsSync('timed-out'))await serveWorkerChannel(async()=>{writeFileSync('timed-out','1');await new Promise(()=>{});});",
    "else if(!existsSync('malformed'))await serveWorkerChannel(async()=>{writeFileSync('malformed','1');return {schemaVersion:1};});",
    "else await import('./managed-council-worker.js.mjs');"
-  ].join('\n'):mode==='hang'?'setInterval(()=>{},1000);':"await import('./managed-council-worker.js.mjs');",
+  ].join('\n'):mode==='hang'?'setInterval(()=>{},1000);':mode==='telemetry'?"await new Promise(r=>setTimeout(r,4000));await import('./managed-council-worker.js.mjs');":"await import('./managed-council-worker.js.mjs');",
   mode==='bad-exit'?"process.exitCode=7;":''
  ].join('\n'));
  const executable=join(dir,process.platform==='win32'?'llama-server.exe':'llama-server'),modelFile=join(dir,'model.gguf');
@@ -127,6 +129,43 @@ async function fixture(t,mode){
  const module=pathToFileURL(join(infra,'managed-council.js')).href;
  return {module,run:(await import(module)).runManagedCouncil,input,dir,port};
 }
+test('W39 process telemetry follows real synthetic supervised model and worker through durable cleanup',{skip:!['win32','linux'].includes(process.platform),timeout:150000},async t=>{
+ const {module,input,dir}=await fixture(t,'telemetry'),port=await freePort(),ctl=new AbortController();
+ const {runSupervisedManagedService}=await import(new URL('../application/supervised-managed-service.js',module).href);
+ const {task,...base}=input;
+ const requestId=randomBytes(16).toString('hex');
+ const uuid=requestId.slice(0,8)+'-'+requestId.slice(8,12)+'-4'+requestId.slice(13,16)+'-a'+requestId.slice(17,20)+'-'+requestId.slice(20);
+ const sources=[],observed=new Set();
+ const sampler=createW39ProcessSampler(async target=>{
+  const result=await observeProcessRssAsync(target);if(result.status==='observed')observed.add(target.pid+'|'+target.identity);return result;
+ },{intervalMs:100});
+ const previous=process.env.CONSILIUM_SERVICE_TOKEN;process.env.CONSILIUM_SERVICE_TOKEN='c'.repeat(64);
+ t.after(()=>{if(previous===undefined)delete process.env.CONSILIUM_SERVICE_TOKEN;else process.env.CONSILIUM_SERVICE_TOKEN=previous;});
+ const serving=runSupervisedManagedService({allowRestart:true,maxStarts:1,backoffMs:100,deadlineMs:180000,
+  council:{...base,deadlineMs:150000,service:{port,maxJobs:1,queueLimit:1,idleMs:30000,jobTimeoutMs:120000}}},
+  {signal:ctl.signal,onOwnedProcess:source=>{sources.push(source);sampler.track(source);}});
+ let rows;
+ try{
+  await until(async()=>await listening(port)&&sources.length===1&&observed.size>0);
+  const response=await submitServiceTask({port,task,requestId:uuid,timeoutMs:120000});
+  assert.equal(response.status,'completed');
+  const result=await serving;
+  assert.equal(result.status,'completed',JSON.stringify(result));
+  assert.equal(result.attempts[0].cleanupVerified,true);
+  assert.equal(sources.length,2);
+  rows=await sampler.finish();
+  assert.deepEqual(rows.map(row=>row.role),['model','worker']);
+  assert.equal(rows[1].requestId,uuid);
+  for(const row of rows){
+   assert.equal(row.runId,result.attempts[0].runId);
+   assert.ok(row.target&&row.target.pid!==row.wrapperPid);
+   assert.ok(row.samples.some(s=>s.status==='observed'&&s.rssBytes>0),JSON.stringify(row));
+  }
+  const terminal=JSON.parse(readFileSync(join(dir,'managed-council-'+result.attempts[0].runId+'.json.result'),'utf8'));
+  assert.deepEqual(terminal.processTargets,rows.map(({samples,...row})=>row));
+  assert.equal(inspectDeviceLease(dir,'test').status,'missing');
+ }finally{ctl.abort();await serving;if(!rows)await sampler.finish().catch(()=>{});}
+});
 test('worker success waits for owned descendant listener closure',{timeout:150000},async t=>{
  const {run,input,dir,port}=await fixture(t,'success');
  const result=await run(input);
