@@ -1,13 +1,13 @@
-/** Offline installation/upgrade of explicitly pinned local archives in an
+/** Offline installation, upgrade and rollback of explicitly pinned local archives in an
  * isolated consumer. Never installs globally, publishes or invokes models. */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,lstatSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {tmpdir} from 'node:os';
-import {readEvidenceBytes} from './verify-release-readiness.mjs';
+import {readEvidenceBytes} from './read-evidence-bytes.mjs';
 const hash=b=>createHash('sha256').update(b).digest('hex');
 const [oldPath,oldHash,newPath,newHash,...rest]=process.argv.slice(2);
 assert.ok(!rest.length&&oldPath&&newPath&&isAbsolute(oldPath)&&isAbsolute(newPath)&&/^[a-f0-9]{64}$/.test(oldHash)&&/^[a-f0-9]{64}$/.test(newHash)&&oldHash!==newHash,'Usage: npm run package:upgrade -- <old-absolute-tgz> <old-sha256> <new-absolute-tgz> <new-sha256>');
@@ -20,9 +20,10 @@ const before=join(root,'before.tgz'),after=join(root,'after.tgz');writeFileSync(
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>['path','systemroot','windir','temp','tmp','systemdrive'].includes(k.toLowerCase())));
 Object.assign(env,{HOME:home,USERPROFILE:home,APPDATA:home,LOCALAPPDATA:home,XDG_CONFIG_HOME:home,XDG_CACHE_HOME:home,npm_config_userconfig:join(root,'empty.npmrc'),npm_config_globalconfig:join(root,'global.npmrc'),npm_config_cache:join(root,'cache'),npm_config_offline:'true',npm_config_ignore_scripts:'true',npm_config_audit:'false',npm_config_fund:'false'});
 writeFileSync(env.npm_config_userconfig,'');writeFileSync(env.npm_config_globalconfig,'');
-const name='lv24-opencode-consilium',installed=join(consumer,'node_modules',name);
-const run=(args)=>{const r=spawnSync(process.execPath,args,{cwd:consumer,env,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});if(r.error||r.status!==0)throw Error('Upgrade command failed: '+args[0]+' '+(r.error?.message??r.stderr?.slice(-500)??r.status));return r.stdout;};
-const install=archive=>run([npm,'install','--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock',archive]);
+const name='lv24-opencode-consilium',modules=join(consumer,'node_modules'),installed=join(modules,name);
+const run=(args)=>{const r=spawnSync(process.execPath,args,{cwd:consumer,env,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,windowsHide:true});if(r.error||r.status!==0)throw Error('Offline package command failed: '+(args[0]===npm?args[1]:args[0])+' '+(r.error?.message??r.stderr?.slice(-500)??r.status));return r.stdout;};
+const offlineNpm=(command,operand)=>run([npm,command,'--offline','--ignore-scripts','--no-audit','--no-fund','--no-package-lock',operand]);
+const install=archive=>offlineNpm('install',archive);
 const pkg=()=>JSON.parse(readFileSync(join(installed,'package.json'),'utf8'));
 const cli=(...a)=>run([join(installed,'bin/cli.js'),...a]);
 const shimVersion=()=>{
@@ -46,13 +47,19 @@ try{
  const relUrl=JSON.stringify(pathToFileURL(join(installed,'dist/infrastructure/models/reliability.js')).href);
  run(['--input-type=module','-e',"import {saveArtifact} from 'lv24-opencode-consilium/artifacts';import {recordModelAttempt} from "+relUrl+";saveArtifact("+JSON.stringify(legacyRun)+",{root:"+JSON.stringify(artifactRoot)+"});recordModelAttempt({model:'fixture/model',ok:true,latencyMs:12,dir:"+JSON.stringify(consumer)+"});"]);
  const runFile=join(artifactRoot,legacyRun.id,'run.json'),oldRun=readFileSync(runFile),oldRel=readFileSync(relFile);
+ const assertPreserved=()=>{
+  assert.deepEqual(readFileSync(sentinel),bytes);assert.deepEqual(readFileSync(config),bytes);
+  assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
+ };
+ const assertLegacyReadable=()=>{
+  const result=JSON.parse(run(['--input-type=module','-e',"import {loadArtifact,listArtifacts} from 'lv24-opencode-consilium/artifacts';import {loadReliability,reliabilityBonus} from "+relUrl+";const root="+JSON.stringify(artifactRoot)+";const r=loadArtifact('upgrade-legacy',root);const rel=loadReliability("+JSON.stringify(consumer)+");console.log(JSON.stringify({run:r,ids:listArtifacts(root).map(x=>x.id),entry:rel.models['fixture/model'],bonus:reliabilityBonus('fixture/model',rel)}));"]));
+  assert.deepEqual(result.run,legacyRun);assert.deepEqual(result.ids,['upgrade-legacy']);assert.equal(result.entry.attempts,1);assert.equal(result.entry.successes,1);assert.equal(result.entry.totalLatencyMs,12);assert.equal(result.bonus,0);
+  assertPreserved();
+ };
  install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);assert.match(shimVersion(),/1\.14\.0\b/);report.to=pkg().version;report.installedCliShim=true;report.platform=process.platform;
- assert.deepEqual(readFileSync(sentinel),bytes);assert.deepEqual(readFileSync(config),bytes);
+ assertPreserved();
+ assertLegacyReadable();
  report.userFilesPreserved=true;
- assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
- const result=JSON.parse(run(['--input-type=module','-e',"import {loadArtifact,listArtifacts} from 'lv24-opencode-consilium/artifacts';import {loadReliability,reliabilityBonus} from "+relUrl+";const root="+JSON.stringify(artifactRoot)+";const r=loadArtifact('upgrade-legacy',root);const rel=loadReliability("+JSON.stringify(consumer)+");console.log(JSON.stringify({run:r,ids:listArtifacts(root).map(x=>x.id),entry:rel.models['fixture/model'],bonus:reliabilityBonus('fixture/model',rel)}));"]));
- assert.deepEqual(result.run,legacyRun);assert.deepEqual(result.ids,['upgrade-legacy']);assert.equal(result.entry.attempts,1);assert.equal(result.entry.successes,1);assert.equal(result.entry.totalLatencyMs,12);assert.equal(result.bonus,0);
- assert.deepEqual(readFileSync(runFile),oldRun);assert.deepEqual(readFileSync(relFile),oldRel);
  report.legacyArtifactRead=true;report.legacyReliabilityRead=true;report.legacyFilesUnchanged=true;
  // The sentinel is deliberately not a real consilium config. Do not feed it
  // to an executing tool. Version/help/import checks require no inference.
@@ -61,7 +68,23 @@ try{
  assert.ok(imports.length>=22);
  run(['--input-type=module','-e',"for(const name of "+JSON.stringify(imports)+"){await import(name)}"]);
  run(['--check',join(installed,'dist/interfaces/worker/managed-council-worker.js')]);
- report.importedSubpaths=imports.length;report.workerSyntax=true;report.help=true;report.status='passed';
+ report.importedSubpaths=imports.length;report.workerSyntax=true;report.help=true;
+
+ const bins=['consilium','consilium-mcp','lv24-opencode-consilium'];
+ const suffixes=process.platform==='win32'?['','.cmd','.ps1']:[''];
+ const shims=bins.flatMap(bin=>suffixes.map(suffix=>join(modules,'.bin',bin+suffix)));
+ assert.ok(shims.every(existsSync),'Candidate CLI shims are incomplete');
+ offlineNpm('uninstall',name);
+ assert.ok([installed,...shims].every(path=>!lstatSync(path,{throwIfNoEntry:false})),'Candidate package or CLI shim survived uninstall');
+ assertPreserved();
+ install(before);
+ assert.equal(pkg().name,name);assert.equal(pkg().version,report.from);
+ assert.match(cli('--version'),/1\.13\.0\b/);assert.match(shimVersion(),/1\.13\.0\b/);
+ assertPreserved();
+ assertLegacyReadable();
+ report.rollback={candidateUninstalled:true,removedShims:shims.length,reinstalledVersion:pkg().version,
+  installedCliShim:true,userFilesPreserved:true,legacyDataReadable:true};
+ report.status='passed';
 }catch(e){report.failure=e instanceof Error?e.message:'Unknown failure';process.exitCode=1;}
 finally{
  // Keep the receipt and copied archives, not the consumer/home/cache.

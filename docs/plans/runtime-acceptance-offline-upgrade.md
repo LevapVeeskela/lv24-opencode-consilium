@@ -12,11 +12,13 @@ The caller pins the intended HEAD. The verifier accepts a complete local-gate re
 
 The existing 71fdf11c127a818d327b38e4716fd42cb34954d7 report at D:/TEMP/consilium-release-readiness-WEKNC0 was successfully reconstructed from 12 stage log files, the npm archive and 1024 MCP records. Report SHA-256 680fe7c11cbd295be99e8f2ca2e5625ecf5b8ed9748d7ed65a3bee7a2726779b; archive SHA-256 ff57f3071088aaf9db343ef69cc24c583c6b6c15450e1eb5eac8b85c59f69853. All 1109 recorded test cells accounted for (1105 passed, 4 skipped, 0 failures). No claim that the earlier report qualifies a later source revision.
 
-## Offline upgrade
+## Offline upgrade and rollback
 
     npm run package:upgrade -- <old-absolute-tgz> <old-sha256> <new-absolute-tgz> <new-sha256>
 
-This gate is scoped to 1.13.0 -> 1.14.0. Requires explicitly selected trusted archives and matching hashes. It copies bounded archive bytes to a fresh private consumer, installs with npm offline/ignore-scripts/audit-off and isolated home, configuration and cache, verifies old CLI version, upgrades, checks new version/help and all 22 public imports plus private worker syntax. Sentinel config and artifact files must remain byte-identical. Does not touch global npm installation or real workspace, and does not establish semantic migration or compatibility of all persisted user data. Package code is trusted, not sandboxed. Receipt and pinned copied archives retained; consumer/home/cache removed.
+This gate covers 1.13.0 → 1.14.0 → 1.13.0 with explicitly selected trusted archives and matching hashes. It installs into a fresh private consumer with an isolated home, configuration and cache. npm stays offline with lifecycle scripts and audit disabled. The gate checks the new CLI, help, all 22 public imports and private worker syntax, then uninstalls the candidate and checks that every installed CLI shim is gone. It reinstalls the pinned old archive and verifies the CLI and legacy data through the restored package.
+
+The fixture's config, sentinel, artifact and reliability files must remain byte-identical through upgrade, uninstall and rollback. `upgrade-evidence.json` includes the rollback result when every check succeeds. The scratch consumer, home and cache are removed and the receipt and copied archives are retained. The gate leaves the global npm installation and real workspace untouched. Package code runs with the operator's privileges and this fixture covers the named version pair.
 
 Prior verified archive 71fdf11 passed the real upgrade. Evidence D:/TEMP/consilium-offline-upgrade-sMS0aI/upgrade-evidence.json, SHA-256 f034a35fab2c892e938038e4e54d94dcb8bada895a93fea977eaa98547097612. Old SHA-256 592ef6c9db939e0a8e6d28b272f0c1257e2cc89575013ef26a78f4b4605add76 (previously retained local 1.13.0 archive, not independently retrieved from npm).
 
