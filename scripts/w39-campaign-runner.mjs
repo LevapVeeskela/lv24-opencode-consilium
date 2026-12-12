@@ -2,12 +2,21 @@
 import {setTimeout as delay} from 'node:timers/promises';
 
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
-export function checkW39Telemetry(sample,limits){
+export const w39TelemetryVersion=2;
+export const w39ObservationTimeoutMs=5000;
+
+export function checkW39Telemetry(sample,limits,version){
  if(!sample||!finite(sample.ramFreeMiB,0,1048576)||!finite(sample.vramFreeMiB,0,1048576)||
-    !finite(sample.gpuTempC,0,150)||!finite(sample.hostCpuPercent,0,100))return 'telemetry-unavailable';
+    !finite(sample.gpuTempC,0,150)||!finite(sample.hostCpuPercent,0,100)||
+    (version===w39TelemetryVersion&&(!Number.isSafeInteger(sample.coordinatorRssBytes)||sample.coordinatorRssBytes<=0)))return 'telemetry-unavailable';
  if(sample.ramFreeMiB<limits.minRamFreeMiB||sample.vramFreeMiB<limits.minVramFreeMiB||
     sample.gpuTempC>limits.maxGpuTempC||sample.hostCpuPercent>limits.maxHostCpuPercent)return 'resource-limit';
  return null;
+}
+
+export function w39SampleGapWithinBudget(previousSeconds,nextSeconds,limits){
+ const gapMs=(nextSeconds-previousSeconds)*1000;
+ return gapMs>=0&&gapMs<=limits.pollIntervalMs+w39ObservationTimeoutMs;
 }
 
 /** The drill must await its own terminal cleanup on cancellation; no retry.
@@ -18,18 +27,23 @@ export async function runW39Campaign({plan,verify,openJournal,observe,recordObse
  sleep=(ms,signal)=>delay(ms,undefined,{signal})}){
  await verify();
  const journal=openJournal(),start=clock();
- let failure=null;
+ let failure=null,lastSampleSeconds;
  const elapsed=()=>Math.max(0,(clock()-start)/1000);
  const sample=async(index,phase)=>{
   let value;
   try{value=await observe();}catch{value=null;}
-  const reason=checkW39Telemetry(value,plan.limits);
-  try{await recordObservation({generation:index,phase,elapsedSeconds:elapsed(),sample:value??null,reason});}
+  const at=elapsed();
+  let reason=checkW39Telemetry(value,plan.limits,plan.telemetryVersion);
+  if(plan.telemetryVersion===w39TelemetryVersion&&lastSampleSeconds!==undefined&&
+     !w39SampleGapWithinBudget(lastSampleSeconds,at,plan.limits))reason??='telemetry-gap';
+  lastSampleSeconds=at;
+  try{await recordObservation({generation:index,phase,elapsedSeconds:at,sample:value??null,reason});}
   catch{return 'telemetry-write-failed';}
   return reason;
  };
  for(let index=1;index<=plan.maxGenerations;index++){
   if(signal?.aborted){failure='operator-cancelled';break;}
+  lastSampleSeconds=undefined;
   failure=await sample(index,'preflight');
   if(failure)break;
   const ctl=new AbortController(),monitorCtl=new AbortController();

@@ -317,21 +317,40 @@ test('runner with real journal preserves unreceipted generation and refuses reop
  assert.equal(verifyEndurance(f.dir,f.pin,{allowIncomplete:true}).verifiedJobs,0);
  assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
 });
-test('telemetry-bound receipts require valid resource samples, queue sequence and throughput',t=>{
+function telemetryFixture(t,version=1){
  const f=fixture(t),plan=JSON.parse(readFileSync(f.planPath)),receipt=JSON.parse(readFileSync(f.receiptPath)),result=JSON.parse(readFileSync(f.resultPath));
- plan.telemetryVersion=1;plan.campaignRunnerSha256='c'.repeat(64);
- plan.limits={pollIntervalMs:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
+ plan.telemetryVersion=version;plan.campaignRunnerSha256='c'.repeat(64);
+ plan.limits={pollIntervalMs:version===2?30000:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
  put(f.planPath,plan);const pin=hash(readFileSync(f.planPath));result.planSha256=pin;
  const host=phase=>({kind:'host',generation:1,phase,elapsedSeconds:phase==='preflight'?0:phase==='terminal'?61:30,
-  sample:{ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15},reason:null});
+  sample:{ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15,
+   ...(version===2?{coordinatorRssBytes:phase==='preflight'?40000000:phase==='terminal'?50000000:70000000}:{})},reason:null});
  const rows=[host('preflight'),...Array.from({length:12},(_,i)=>({kind:'queue',accepted:i,completed:i,queued:0,active:false,closing:false})),
   host('running'),{kind:'throughput',completedJobs:12,elapsedMs:60000,jobsPerSecond:.2,latencyMs:f.evidence.rows.map(r=>r.wallMs)},host('terminal')];
  const path=join(f.dir,'generation-001.telemetry.jsonl');
  const save=()=>{writeFileSync(path,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');receipt.telemetrySha256=hash(readFileSync(path));put(f.receiptPath,receipt);result.rows=[receipt];put(f.resultPath,result);};
+ return {...f,pin,path,rows,save};
+}
+test('telemetry-bound receipts require valid resource samples, queue sequence and throughput',t=>{
+ const f=telemetryFixture(t),{pin,path,rows,save}=f;
  assert.throws(()=>verifyEndurance(f.dir,pin),/Telemetry digest required/);
  save();assert.equal(verifyEndurance(f.dir,pin).verifiedJobs,12);
  appendFileSync(path,'tampered');assert.throws(()=>verifyEndurance(f.dir,pin),/Telemetry digest mismatch/);
  rows.at(-1).sample.gpuTempC=90;save();assert.throws(()=>verifyEndurance(f.dir,pin));
  rows.at(-1).sample.gpuTempC=45;rows[2].queued=1;save();assert.throws(()=>verifyEndurance(f.dir,pin));
  rows[2].queued=0;rows.at(-2).jobsPerSecond=99;save();assert.throws(()=>verifyEndurance(f.dir,pin));
+});
+
+test('W39 telemetry verifies cadence and full duration and derives coordinator memory growth',t=>{
+ const {dir,pin,rows,save}=telemetryFixture(t,2);
+ save();
+ const report=verifyEndurance(dir,pin);
+ assert.deepEqual(report.telemetry,{generations:[{generation:1,samples:3,maxGapMs:31000,
+  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}}],
+  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}});
+ const running=rows.find(row=>row.phase==='running'),terminal=rows.at(-1);
+ running.elapsedSeconds=1;save();assert.throws(()=>verifyEndurance(dir,pin),/Host telemetry gap/);
+ running.elapsedSeconds=15;terminal.elapsedSeconds=30;save();assert.throws(()=>verifyEndurance(dir,pin),/does not cover the drill duration/);
+ running.elapsedSeconds=30;terminal.elapsedSeconds=61;delete running.sample.coordinatorRssBytes;
+ save();assert.throws(()=>verifyEndurance(dir,pin),/Invalid host telemetry sample/);
 });

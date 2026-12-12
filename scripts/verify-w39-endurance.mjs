@@ -9,7 +9,7 @@ import {openCheckedFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {inspectServiceRequest} from '../dist/infrastructure/managed-service-ledger.js';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
-import {checkW39Telemetry} from './w39-campaign-runner.mjs';
+import {checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion} from './w39-campaign-runner.mjs';
 
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -38,6 +38,9 @@ function containedPath(root,p){
  assert.ok(rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel),'Evidence path outside campaign parent');
  return resolve(p);
 }
+function summarizeCoordinatorRss(startBytes,peakBytes,endBytes){
+ return {startBytes,peakBytes,endBytes,peakGrowthBytes:peakBytes-startBytes,retainedGrowthBytes:endBytes-startBytes};
+}
 function verifyTelemetry(dir,receipt,p,result){
  assert.ok(hash(receipt.telemetrySha256),'Telemetry digest required');
  const text=read(join(dir,'generation-'+String(receipt.generation).padStart(3,'0')+'.telemetry.jsonl'));
@@ -47,11 +50,18 @@ function verifyTelemetry(dir,receipt,p,result){
  assert.ok(rows.every(row=>['host','queue','throughput'].includes(row.kind)),'Unknown telemetry row');
  const hosts=rows.filter(row=>row.kind==='host'),queues=rows.filter(row=>row.kind==='queue'),throughputs=rows.filter(row=>row.kind==='throughput');
  assert.ok(hosts.length>=3&&rows[0]===hosts[0]&&rows.at(-1)===hosts.at(-1),'Missing host telemetry envelope');
+ const verifyCadence=p.telemetryVersion===w39TelemetryVersion;
+ let maxGapMs=0;
  for(const [i,row] of hosts.entries()){
   assert.equal(row.generation,receipt.generation);
   assert.equal(row.phase,i===0?'preflight':i===hosts.length-1?'terminal':'running');
-  assert.equal(row.reason,null);assert.equal(checkW39Telemetry(row.sample,p.limits),null);
+  assert.equal(row.reason,null);assert.equal(checkW39Telemetry(row.sample,p.limits,p.telemetryVersion),null,'Invalid host telemetry sample');
   assert.ok(num(row.elapsedSeconds,0,p.targetSeconds+300)&&(!i||row.elapsedSeconds>=hosts[i-1].elapsedSeconds),'Invalid telemetry time');
+  if(verifyCadence&&i){
+   const previous=hosts[i-1].elapsedSeconds;
+   assert.ok(w39SampleGapWithinBudget(previous,row.elapsedSeconds,p.limits),'Host telemetry gap exceeds polling budget');
+   maxGapMs=Math.max(maxGapMs,(row.elapsedSeconds-previous)*1000);
+  }
  }
  assert.equal(queues.length,12);
  for(const [i,row] of queues.entries()){
@@ -63,6 +73,12 @@ function verifyTelemetry(dir,receipt,p,result){
  assert.equal(throughput.completedJobs,12);assert.equal(throughput.elapsedMs,result.elapsedMs);
  assert.equal(throughput.jobsPerSecond,12000/result.elapsedMs);
  assert.deepEqual(throughput.latencyMs,result.rows.map(row=>row.wallMs));
+ if(!verifyCadence)return undefined;
+ const spanMs=(hosts.at(-1).elapsedSeconds-hosts[0].elapsedSeconds)*1000;
+ assert.ok(spanMs+1>=result.elapsedMs,'Host telemetry does not cover the drill duration');
+ const rss=hosts.map(row=>row.sample.coordinatorRssBytes);
+ return {generation:receipt.generation,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
+  coordinatorRss:summarizeCoordinatorRss(rss[0],Math.max(...rss),rss.at(-1))};
 }
 function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,latencies,requests){
  assert.equal(receipt.generation,index);
@@ -98,7 +114,7 @@ function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,
   assert.ok(int(row.wallMs,0,service.jobTimeoutMs+5000));
   ids.add(row.requestId);latencies.push(row.wallMs);
  }
- if(p.telemetryVersion===1)verifyTelemetry(dir,receipt,p,r);
+ const telemetry=p.telemetryVersion===undefined?undefined:verifyTelemetry(dir,receipt,p,r);
  const output=lines(log);
  assert.equal(output.length,14,'Unexpected generation log shape');
  assert.equal(resolve(output[0].slice('EVIDENCE_DIR='.length)),dirname(evidencePath));
@@ -146,6 +162,7 @@ function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,
  }
  runs.add(receipt.runId);
  requests.push(...r.rows.map(({requestId})=>({requestId,generation:index,runId:j.runId,leaseId:j.leaseId,state:'qualified-in-prefix'})));
+ return telemetry;
 }
 export function readEndurancePlan(dir,expectedPlanSha256){
  assert.ok(isAbsolute(dir)&&hash(expectedPlanSha256),'Absolute directory and externally retained plan digest required');
@@ -157,7 +174,7 @@ export function readEndurancePlan(dir,expectedPlanSha256){
  assert.equal(p.jobsPerGeneration,12);assert.equal(p.maxJobs,p.maxGenerations*12);
  assert.equal(p.noRetry,true);assert.equal(p.releaseAuthorized,false);
  if(p.telemetryVersion!==undefined){
-  assert.equal(p.telemetryVersion,1);assert.ok(hash(p.campaignRunnerSha256));
+  assert.ok(p.telemetryVersion===1||p.telemetryVersion===w39TelemetryVersion,'Unsupported telemetry version');assert.ok(hash(p.campaignRunnerSha256));
   const l=p.limits;assert.ok(l&&int(l.pollIntervalMs,1000,30000)&&int(l.minRamFreeMiB,1,1048576)&&int(l.minVramFreeMiB,1,1048576)&&int(l.maxGpuTempC,1,100)&&int(l.maxHostCpuPercent,1,100),'Invalid telemetry limits');
  }
  assert.ok(hash(p.manifestSha256)&&hash(p.runnerSha256)&&isAbsolute(p.manifest)&&isAbsolute(p.leaseDir));
@@ -180,13 +197,15 @@ function readVerifiedPrefix(dir,expectedPlanSha256){
  const names=readdirSync(dir);
  const completed=names.filter(x=>/^generation-\d{3}\.json$/.test(x)).sort();
  assert.ok(completed.length<=p.maxGenerations);
- const runs=new Set(),ids=new Set(),latencies=[],rows=[],requests=[];
+ const runs=new Set(),ids=new Set(),latencies=[],rows=[],requests=[],telemetry=[];
  for(const [i,name] of completed.entries()){
   const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
   const r=json(join(dir,name),32768);
-  verifyGeneration(dir,r,index,p,manifest,profile,service,runs,ids,latencies,requests);rows.push(r);
+  const observation=verifyGeneration(dir,r,index,p,manifest,profile,service,runs,ids,latencies,requests);
+  if(observation)telemetry.push(observation);
+  rows.push(r);
  }
- return {...context,names,completed,runs,ids,latencies,rows,requests};
+ return {...context,names,completed,runs,ids,latencies,rows,requests,telemetry};
 }
 
 /** Validate an unpublished candidate against the committed prefix. */
@@ -197,10 +216,15 @@ export function verifyNextEnduranceGeneration(dir,pin,receipt){
 }
 
 export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity}={}){
- const {plan:p,manifest,profile,service,names,completed,runs,ids,latencies,rows,requests}=readVerifiedPrefix(dir,expectedPlanSha256);
+ const {plan:p,manifest,profile,service,names,completed,runs,ids,latencies,rows,requests,telemetry}=readVerifiedPrefix(dir,expectedPlanSha256);
  const terminalPresent=names.includes('result.json');
  const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
  const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
+ if(p.telemetryVersion===w39TelemetryVersion){
+  const rss=telemetry.map(row=>row.coordinatorRss);
+  report.telemetry={generations:telemetry,coordinatorRss:rss.length?
+   summarizeCoordinatorRss(rss[0].startBytes,Math.max(...rss.map(sample=>sample.peakBytes)),rss.at(-1).endBytes):null};
+ }
  // Expose only identities from the verified prefix for cross-generation duplicate detection.
  collectIdentity?.({plan:p,manifest,profile,service,runIds:[...runs],requests,receipts:rows});
  if(!terminalPresent){

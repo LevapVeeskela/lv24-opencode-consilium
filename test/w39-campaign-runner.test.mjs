@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {runW39Campaign,checkW39Telemetry} from '../scripts/w39-campaign-runner.mjs';
+import {runW39Campaign,checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion} from '../scripts/w39-campaign-runner.mjs';
 
 const limits={pollIntervalMs:1000,minRamFreeMiB:1024,minVramFreeMiB:1024,maxGpuTempC:80,maxHostCpuPercent:90};
 const good={ramFreeMiB:4096,vramFreeMiB:2048,gpuTempC:45,hostCpuPercent:20};
@@ -39,6 +39,18 @@ test('W39 telemetry fault during execution cancels drill and never checkpoints o
   assert.equal(cancelled,true);assert.ok(['telemetry-unavailable','resource-limit'].includes(r.failure));
   assert.deepEqual(r.events,['verify','open','start','confirmed-attempt']);
  }
+});
+test('W39 cancels an active drill when the observation interval exceeds its budget',async()=>{
+ let now=0,cancelled=false;
+ const plan={maxGenerations:3,targetSeconds:120,limits,telemetryVersion:w39TelemetryVersion};
+ const r=await harness({plan,clock:()=>now,observe:()=>({...good,coordinatorRssBytes:40000000}),
+  sleep:async()=>{now+=6001;},
+  drill:({signal,append})=>new Promise(resolve=>{append('confirmed-attempt');signal.addEventListener('abort',()=>{cancelled=true;resolve({generation:1});},{once:true});})}).result;
+ assert.equal(cancelled,true);assert.equal(r.failure,'telemetry-gap');
+ assert.equal(r.observations.at(-1).reason,'telemetry-gap');
+ assert.deepEqual(r.events,['verify','open','start','confirmed-attempt']);
+ assert.equal(w39SampleGapWithinBudget(0,6,limits),true);
+ assert.equal(w39SampleGapWithinBudget(0,6.001,limits),false);
 });
 test('W39 interrupted append and unavailable terminal observation never checkpoint',async()=>{
  const r=await harness({drill:async({append})=>{append('partial');throw Error('write interrupted');}}).result;

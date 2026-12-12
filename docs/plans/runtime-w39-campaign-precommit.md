@@ -52,9 +52,16 @@ before, during and after a generation, records authenticated queue snapshots
 between jobs and records job throughput and per-request wall latency (not
 token throughput). Generation logs retain the historical format; separate
 synced telemetry records are bound to the generation receipt by SHA-256.
-A sample, journal or checkpoint failure stops the campaign; cancellation
-requests cleanup and never replays a generation. The verifier checks the
-recorded telemetry, not independent live execution attestation.
+A sample, journal or checkpoint failure stops the campaign. Cancellation
+requests cleanup and never replays a generation. New plans use telemetry
+version 2. Consecutive host samples within each generation must stay within
+the pinned polling interval plus the five-second observation timeout. The
+verified samples must span the full drill duration. The verifier reports the
+coordinator's initial, peak and terminal RSS and the corresponding growth
+per generation and across the verified prefix. These readings cover the
+coordinator process. Model processes and other host workloads are reflected
+in the host and GPU free-memory readings. Legacy plans remain readable with
+their original evidence requirements.
 
 Reconcile the original W39 interruption and obtain operator authorization
 before any live stage. The live runner has not yet been qualified on hardware.

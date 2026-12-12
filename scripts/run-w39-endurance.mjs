@@ -12,7 +12,7 @@ import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {verifyPreparedEnduranceCampaign} from './prepare-w39-endurance.mjs';
 import {readEndurancePlan,readEvidence} from './verify-w39-endurance.mjs';
 import {openEnduranceJournal} from './w39-campaign-journal.mjs';
-import {runW39Campaign} from './w39-campaign-runner.mjs';
+import {runW39Campaign,w39ObservationTimeoutMs,w39TelemetryVersion} from './w39-campaign-runner.mjs';
 import {runManagedServiceSoak} from './soak-managed-service.mjs';
 
 const exec=promisify(execFile);
@@ -21,13 +21,13 @@ const cpu=()=>cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Obje
 export async function observeW39Host(){
  const before=cpu();
  const [gpu]=await Promise.all([exec('nvidia-smi',['--query-gpu=memory.free,temperature.gpu','--format=csv,noheader,nounits'],
-  {timeout:5000,maxBuffer:8192,windowsHide:true,encoding:'utf8'}),delay(250)]);
+  {timeout:w39ObservationTimeoutMs,maxBuffer:8192,windowsHide:true,encoding:'utf8'}),delay(250)]);
  const after=cpu(),total=after.total-before.total,idle=after.idle-before.idle;
  // No guessing which accelerator is bound to a logical device on a multi-GPU host.
  const match=/^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(gpu.stdout);
  if(!match||total<=0||idle<0||idle>total)return null;
  return {ramFreeMiB:Math.floor(freemem()/1048576),vramFreeMiB:Number(match[1]),gpuTempC:Number(match[2]),
-  hostCpuPercent:100*(1-idle/total)};
+  hostCpuPercent:100*(1-idle/total),coordinatorRssBytes:process.memoryUsage.rss()};
 }
 
 export async function executeW39(dir,pin,{execute=false,historyReconciled=false,resourceApproved=false,signal}={}){
@@ -35,7 +35,7 @@ export async function executeW39(dir,pin,{execute=false,historyReconciled=false,
  const {plan}=readEndurancePlan(dir,pin);
  if(!execute)return verifyPreparedEnduranceCampaign(dir,pin);
  assert.ok(historyReconciled&&resourceApproved,'Explicit operator history reconciliation and resource approval required');
- assert.equal(plan.telemetryVersion,1,'Prepare a new telemetry-bound campaign');
+ assert.equal(plan.telemetryVersion,w39TelemetryVersion,'Prepare a new telemetry-bound campaign');
  const name=(index,suffix)=>join(dir,'generation-'+String(index).padStart(3,'0')+suffix);
  const opened=new Set();
  const record=(index,value)=>{

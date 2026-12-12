@@ -10,6 +10,7 @@ import {managedCouncilIdentity} from '../dist/infrastructure/managed-council.js'
 import {parseSupervisedManagedService} from '../dist/application/supervised-managed-service.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {readEndurancePlan,readEvidence} from './verify-w39-endurance.mjs';
+import {w39TelemetryVersion} from './w39-campaign-runner.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const maxModelBytes=256*1024**3;
@@ -76,7 +77,7 @@ function campaignInputs(council,telemetryVersion){
  const runner=fileURLToPath(new URL('./soak-managed-service.mjs',import.meta.url));
  return {runnerSha256:digestFile(runner,1024**2),distSha256:digestBuild(join(root,'dist')),
   binarySha256:digestFile(profile.executable,1024**3),modelSha256:digestFile(profile.modelFile,maxModelBytes),
-  ...managedCouncilIdentity(council),...(telemetryVersion===1?{campaignRunnerSha256:hash(JSON.stringify(['run-w39-endurance.mjs','w39-campaign-runner.mjs','w39-campaign-journal.mjs','verify-w39-endurance.mjs','prepare-w39-endurance.mjs'].map(name=>digestFile(join(root,'scripts',name),1024**2))))}:{})};
+  ...managedCouncilIdentity(council),...(telemetryVersion!==undefined?{campaignRunnerSha256:hash(JSON.stringify(['run-w39-endurance.mjs','w39-campaign-runner.mjs','w39-campaign-journal.mjs','verify-w39-endurance.mjs','prepare-w39-endurance.mjs'].map(name=>digestFile(join(root,'scripts',name),1024**2))))}:{})};
 }
 
 export function prepareEnduranceCampaign(specPath,campaignDir){
@@ -95,10 +96,10 @@ export function prepareEnduranceCampaign(specPath,campaignDir){
  assert.equal(profile.leaseDir,raw.council.launches[0].leaseDir,'Manifest lease path changed during parsing');
  assert.equal(profile.deviceId,raw.council.launches[0].deviceId,'Manifest device changed during parsing');
  const manifest=join(resolve(campaignDir),'manifest.json');
- const plan={schemaVersion:1,telemetryVersion:1,head,stage:request.stage,targetSeconds:request.targetSeconds,maxGenerations:request.maxGenerations,
+ const plan={schemaVersion:1,telemetryVersion:w39TelemetryVersion,head,stage:request.stage,targetSeconds:request.targetSeconds,maxGenerations:request.maxGenerations,
   jobsPerGeneration:12,maxJobs:request.maxGenerations*12,noRetry:true,releaseAuthorized:false,
   manifest,manifestSha256:hash(manifestText),leaseDir:profile.leaseDir,deviceId:profile.deviceId,
-  requestSha256:hash(specText),...campaignInputs(council,1),limits:request.limits};
+  requestSha256:hash(specText),...campaignInputs(council,w39TelemetryVersion),limits:request.limits};
  assert.equal(git('rev-parse','HEAD'),head,'Source changed while preparing W39');
  assert.equal(git('status','--porcelain'),'','Source changed while preparing W39');
  mkdirSync(campaignDir,{mode:0o700});
