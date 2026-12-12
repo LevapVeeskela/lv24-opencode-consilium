@@ -359,11 +359,12 @@ test('runner with real journal preserves unreceipted generation and refuses reop
 function telemetryFixture(t,version=1){
  const f=fixture(t),plan=JSON.parse(readFileSync(f.planPath)),receipt=JSON.parse(readFileSync(f.receiptPath)),result=JSON.parse(readFileSync(f.resultPath));
  plan.telemetryVersion=version;plan.campaignRunnerSha256='c'.repeat(64);
- plan.limits={pollIntervalMs:version===2?30000:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
+ plan.limits={pollIntervalMs:version>=2?30000:1000,minRamFreeMiB:10,minVramFreeMiB:10,maxGpuTempC:80,maxHostCpuPercent:90};
  put(f.planPath,plan);const pin=hash(readFileSync(f.planPath));result.planSha256=pin;
  const host=phase=>({kind:'host',generation:1,phase,elapsedSeconds:phase==='preflight'?0:phase==='terminal'?61:30,
   sample:{ramFreeMiB:100,vramFreeMiB:100,gpuTempC:45,hostCpuPercent:15,
-   ...(version===2?{coordinatorRssBytes:phase==='preflight'?40000000:phase==='terminal'?50000000:70000000}:{})},reason:null});
+   ...(version>=2?{coordinatorRssBytes:phase==='preflight'?40000000:phase==='terminal'?50000000:70000000}:{}),
+   ...(version===3?{gpuUtilPercent:phase==='preflight'?0:phase==='terminal'?1:97}:{})},reason:null});
  const rows=[host('preflight'),...Array.from({length:12},(_,i)=>({kind:'queue',accepted:i,completed:i,queued:0,active:false,closing:false})),
   host('running'),{kind:'throughput',completedJobs:12,elapsedMs:60000,jobsPerSecond:.2,latencyMs:f.evidence.rows.map(r=>r.wallMs)},host('terminal')];
  const path=join(f.dir,'generation-001.telemetry.jsonl');
@@ -399,6 +400,21 @@ test('W39 telemetry verifies cadence and full duration and derives coordinator m
  save();assert.throws(()=>verifyEndurance(dir,pin),/Invalid host telemetry sample/);
 });
 
+test('W39 v3 validates GPU utilization in rehashed receipts and preserves v2 report shape',t=>{
+ const f=telemetryFixture(t,3);
+ f.save();const report=verifyEndurance(f.dir,f.pin);
+ assert.equal(report.telemetry.hostResources.peakGpuUtilPercent,97);
+ assert.equal(report.telemetry.generations[0].hostResources.peakGpuUtilPercent,97);
+ const running=f.rows.find(row=>row.phase==='running');
+ for(const value of [null,-1,101,'97']){
+  running.sample.gpuUtilPercent=value;f.save();
+  assert.throws(()=>verifyEndurance(f.dir,f.pin),/Invalid host telemetry sample/);
+ }
+ delete running.sample.gpuUtilPercent;f.save();
+ assert.throws(()=>verifyEndurance(f.dir,f.pin),/Invalid host telemetry sample/);
+ const v2=telemetryFixture(t,2);v2.save();
+ assert.equal(Object.hasOwn(verifyEndurance(v2.dir,v2.pin).telemetry.hostResources,'peakGpuUtilPercent'),false);
+});
 test('W39 empty verified prefix reports unavailable resource summaries, not zero measurements',t=>{
  const f=telemetryFixture(t,2);
  rmSync(f.receiptPath);rmSync(f.resultPath);
@@ -407,8 +423,9 @@ test('W39 empty verified prefix reports unavailable resource summaries, not zero
  assert.deepEqual(report.telemetry,{generations:[],coordinatorRss:null,hostResources:null});
 });
 
-test('W39 checkpoint and verification reject overlapping generation telemetry and premature campaign terminal time',t=>{
- const first=telemetryFixture(t,2),second=telemetryFixture(t,2);
+for(const version of [2,3])test(`W39 v${version} checkpoint rejects overlapping telemetry and premature terminal time`,t=>{
+ const first=telemetryFixture(t,version),second=telemetryFixture(t,version);
+ if(version===3){first.rows.find(row=>row.phase==='running').sample.gpuUtilPercent=99;second.rows.find(row=>row.phase==='running').sample.gpuUtilPercent=85;}
  Object.assign(first.rows.find(row=>row.phase==='running').sample,{ramFreeMiB:60,vramFreeMiB:70,hostCpuPercent:80,gpuTempC:50});
  Object.assign(second.rows[0].sample,{ramFreeMiB:130,vramFreeMiB:110});
  Object.assign(second.rows.find(row=>row.phase==='running').sample,{ramFreeMiB:20,vramFreeMiB:40,hostCpuPercent:65,gpuTempC:78});
@@ -440,7 +457,7 @@ test('W39 checkpoint and verification reject overlapping generation telemetry an
  assert.deepEqual(verified.telemetry.hostResources,{
   ramFree:{startMiB:100,minMiB:20,endMiB:90,peakConsumptionDeltaMiB:80,endConsumptionDeltaMiB:10},
   vramFree:{startMiB:100,minMiB:40,endMiB:120,peakConsumptionDeltaMiB:60,endConsumptionDeltaMiB:-20},
-  peakHostCpuPercent:80,peakGpuTempC:78});
+  peakHostCpuPercent:80,peakGpuTempC:78,...(version===3?{peakGpuUtilPercent:99}:{})});
  save(60);put(join(first.dir,'generation-002.json'),receipt);put(first.resultPath,campaign);
  assert.throws(()=>verifyEndurance(first.dir,first.pin),/overlaps the previous generation/);
  save(61);put(join(first.dir,'generation-002.json'),receipt);

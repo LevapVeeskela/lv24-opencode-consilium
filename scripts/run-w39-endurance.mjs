@@ -18,15 +18,23 @@ import {runManagedServiceSoak} from './soak-managed-service.mjs';
 const exec=promisify(execFile);
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const cpu=()=>cpus().reduce((a,c)=>({idle:a.idle+c.times.idle,total:a.total+Object.values(c.times).reduce((x,y)=>x+y,0)}),{idle:0,total:0});
+export function parseW39GpuSample(stdout){
+ // Exactly one GPU row; unsupported fields and multiple devices are ambiguous.
+ const match=/^[ \t]*(\d+)[ \t]*,[ \t]*(\d+)[ \t]*,[ \t]*(\d+)[ \t]*(?:\r?\n)?$/.exec(stdout);
+ if(!match||match[0].length!==stdout.length)return null;
+ const [vramFreeMiB,gpuTempC,gpuUtilPercent]=match.slice(1).map(Number);
+ if(!Number.isSafeInteger(vramFreeMiB)||vramFreeMiB>1048576||gpuTempC>150||gpuUtilPercent>100)return null;
+ return {vramFreeMiB,gpuTempC,gpuUtilPercent};
+}
 export async function observeW39Host(){
  const before=cpu();
- const [gpu]=await Promise.all([exec('nvidia-smi',['--query-gpu=memory.free,temperature.gpu','--format=csv,noheader,nounits'],
+ const [gpu]=await Promise.all([exec('nvidia-smi',['--query-gpu=memory.free,temperature.gpu,utilization.gpu','--format=csv,noheader,nounits'],
   {timeout:w39ObservationTimeoutMs,maxBuffer:8192,windowsHide:true,encoding:'utf8'}),delay(250)]);
  const after=cpu(),total=after.total-before.total,idle=after.idle-before.idle;
  // No guessing which accelerator is bound to a logical device on a multi-GPU host.
- const match=/^\s*(\d+)\s*,\s*(\d+)\s*$/.exec(gpu.stdout);
- if(!match||total<=0||idle<0||idle>total)return null;
- return {ramFreeMiB:Math.floor(freemem()/1048576),vramFreeMiB:Number(match[1]),gpuTempC:Number(match[2]),
+ const sample=parseW39GpuSample(gpu.stdout);
+ if(!sample||total<=0||idle<0||idle>total)return null;
+ return {ramFreeMiB:Math.floor(freemem()/1048576),...sample,
   hostCpuPercent:100*(1-idle/total),coordinatorRssBytes:process.memoryUsage.rss()};
 }
 

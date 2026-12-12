@@ -47,14 +47,17 @@ execution flags are operator attestations, not independent proof of approval
 or reconciliation. Use an exclusive maintenance window and the managed
 service's normal device admission. The runner currently requires a single
 NVIDIA GPU visible to nvidia-smi; missing or ambiguous telemetry stops
-admission. It samples host CPU, available RAM, free VRAM and GPU temperature
+admission. It samples host CPU, available RAM, free VRAM, GPU temperature and GPU utilization
 before, during and after a generation, records authenticated queue snapshots
 between jobs and records job throughput and per-request wall latency (not
 token throughput). Generation logs retain the historical format; separate
 synced telemetry records are bound to the generation receipt by SHA-256.
 A sample, journal or checkpoint failure stops the campaign. Cancellation
 requests cleanup and never replays a generation. New plans use telemetry
-version 2. Consecutive host samples within each generation must stay within
+version 3. GPU utilization is a mandatory observation (0–100%), not an
+admission ceiling: full utilization is expected during inference. A missing,
+malformed or ambiguous device observation stops the campaign. Version 2
+retains its original cadence, RSS and resource verification requirements. Consecutive host samples within each generation must stay within
 the pinned polling interval plus the five-second observation timeout. The
 verified samples must span the full drill duration. Every next generation
 must begin at or after the previous generation's last sample. The campaign
@@ -63,7 +66,8 @@ coordinator's initial, peak and terminal RSS and the corresponding growth
 per generation and across the verified prefix. These readings cover the
 coordinator process. The report also summarizes initial, minimum and final
 free RAM/VRAM, peak and final consumption deltas relative to the initial
-sample, peak host CPU utilization and peak GPU temperature, per generation
+sample, peak host CPU utilization and peak GPU temperature, and for v3 peak
+GPU utilization, per generation
 and across the verified prefix. These are sampled host-wide values, not
 continuous maxima or model/worker attribution. Negative final consumption
 deltas indicate more free memory than at baseline, not a negative allocation.

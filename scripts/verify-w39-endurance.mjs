@@ -9,7 +9,7 @@ import {openCheckedFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {inspectServiceRequest} from '../dist/infrastructure/managed-service-ledger.js';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
-import {checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion} from './w39-campaign-runner.mjs';
+import {checkW39Telemetry,w39SampleGapWithinBudget,hasW39Cadence} from './w39-campaign-runner.mjs';
 
 const sha=text=>createHash('sha256').update(text,'utf8').digest('hex');
 const hash=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
@@ -62,16 +62,18 @@ function summarizeCoordinatorRss(startBytes,peakBytes,endBytes){
 function summarizeFreeMemory(startMiB,minMiB,endMiB){
  return {startMiB,minMiB,endMiB,peakConsumptionDeltaMiB:startMiB-minMiB,endConsumptionDeltaMiB:startMiB-endMiB};
 }
-function summarizeHostResources(samples){
+function summarizeHostResources(samples,version){
  const memory=key=>summarizeFreeMemory(samples[0][key],Math.min(...samples.map(s=>s[key])),samples.at(-1)[key]);
  return {ramFree:memory('ramFreeMiB'),vramFree:memory('vramFreeMiB'),
-  peakHostCpuPercent:Math.max(...samples.map(s=>s.hostCpuPercent)),peakGpuTempC:Math.max(...samples.map(s=>s.gpuTempC))};
+  peakHostCpuPercent:Math.max(...samples.map(s=>s.hostCpuPercent)),peakGpuTempC:Math.max(...samples.map(s=>s.gpuTempC)),
+  ...(version===3?{peakGpuUtilPercent:Math.max(...samples.map(s=>s.gpuUtilPercent))}:{})};
 }
-function combineHostResources(generations){
+function combineHostResources(generations,version){
  if(!generations.length)return null;
  const memory=key=>summarizeFreeMemory(generations[0][key].startMiB,Math.min(...generations.map(s=>s[key].minMiB)),generations.at(-1)[key].endMiB);
  return {ramFree:memory('ramFree'),vramFree:memory('vramFree'),
-  peakHostCpuPercent:Math.max(...generations.map(s=>s.peakHostCpuPercent)),peakGpuTempC:Math.max(...generations.map(s=>s.peakGpuTempC))};
+  peakHostCpuPercent:Math.max(...generations.map(s=>s.peakHostCpuPercent)),peakGpuTempC:Math.max(...generations.map(s=>s.peakGpuTempC)),
+  ...(version===3?{peakGpuUtilPercent:Math.max(...generations.map(s=>s.peakGpuUtilPercent))}:{})};
 }
 function verifyTelemetry(dir,receipt,p,result){
  assert.ok(hash(receipt.telemetrySha256),'Telemetry digest required');
@@ -82,7 +84,7 @@ function verifyTelemetry(dir,receipt,p,result){
  assert.ok(rows.every(row=>['host','queue','throughput'].includes(row.kind)),'Unknown telemetry row');
  const hosts=rows.filter(row=>row.kind==='host'),queues=rows.filter(row=>row.kind==='queue'),throughputs=rows.filter(row=>row.kind==='throughput');
  assert.ok(hosts.length>=3&&rows[0]===hosts[0]&&rows.at(-1)===hosts.at(-1),'Missing host telemetry envelope');
- const verifyCadence=p.telemetryVersion===w39TelemetryVersion;
+ const verifyCadence=hasW39Cadence(p.telemetryVersion);
  let maxGapMs=0;
  for(const [i,row] of hosts.entries()){
   assert.equal(row.generation,receipt.generation);
@@ -112,7 +114,7 @@ function verifyTelemetry(dir,receipt,p,result){
  const rss=hosts.map(row=>row.sample.coordinatorRssBytes);
  return {generation:receipt.generation,startSeconds,endSeconds,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
   coordinatorRss:summarizeCoordinatorRss(rss[0],Math.max(...rss),rss.at(-1)),
-  hostResources:summarizeHostResources(hosts.map(row=>row.sample))};
+  hostResources:summarizeHostResources(hosts.map(row=>row.sample),p.telemetryVersion)};
 }
 function appendTelemetry(telemetry,observation){
  if(!observation)return;
@@ -215,7 +217,7 @@ export function readEndurancePlan(dir,expectedPlanSha256,copyOf){
  assert.equal(p.jobsPerGeneration,12);assert.equal(p.maxJobs,p.maxGenerations*12);
  assert.equal(p.noRetry,true);assert.equal(p.releaseAuthorized,false);
  if(p.telemetryVersion!==undefined){
-  assert.ok(p.telemetryVersion===1||p.telemetryVersion===w39TelemetryVersion,'Unsupported telemetry version');assert.ok(hash(p.campaignRunnerSha256));
+  assert.ok(p.telemetryVersion===1||hasW39Cadence(p.telemetryVersion),'Unsupported telemetry version');assert.ok(hash(p.campaignRunnerSha256));
   const l=p.limits;assert.ok(l&&int(l.pollIntervalMs,1000,30000)&&int(l.minRamFreeMiB,1,1048576)&&int(l.minVramFreeMiB,1,1048576)&&int(l.maxGpuTempC,1,100)&&int(l.maxHostCpuPercent,1,100),'Invalid telemetry limits');
  }
  assert.ok(hash(p.manifestSha256)&&hash(p.runnerSha256)&&isAbsolute(p.manifest)&&isAbsolute(p.leaseDir));
@@ -266,11 +268,11 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
   report.evidenceSource='historical-copy';
   report.limitations.push('copied-lease-and-journal-do-not-describe-live-state');
  }
- if(p.telemetryVersion===w39TelemetryVersion){
+ if(hasW39Cadence(p.telemetryVersion)){
   const rss=telemetry.map(row=>row.coordinatorRss);
   report.telemetry={generations:telemetry,coordinatorRss:rss.length?
    summarizeCoordinatorRss(rss[0].startBytes,Math.max(...rss.map(sample=>sample.peakBytes)),rss.at(-1).endBytes):null,
-   hostResources:combineHostResources(telemetry.map(row=>row.hostResources))};
+   hostResources:combineHostResources(telemetry.map(row=>row.hostResources),p.telemetryVersion)};
  }
  // Expose only identities from the verified prefix for cross-generation duplicate detection.
  collectIdentity?.({plan:p,manifest,profile,service,leaseDir:location.leaseDir,runIds:[...runs],requests,receipts:rows});

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {runW39Campaign,checkW39Telemetry,w39SampleGapWithinBudget,w39TelemetryVersion} from '../scripts/w39-campaign-runner.mjs';
 
+import {parseW39GpuSample} from '../scripts/run-w39-endurance.mjs';
+
 const limits={pollIntervalMs:1000,minRamFreeMiB:1024,minVramFreeMiB:1024,maxGpuTempC:80,maxHostCpuPercent:90};
 const good={ramFreeMiB:4096,vramFreeMiB:2048,gpuTempC:45,hostCpuPercent:20};
 function harness(overrides={}){
@@ -43,7 +45,7 @@ test('W39 telemetry fault during execution cancels drill and never checkpoints o
 test('W39 cancels an active drill when the observation interval exceeds its budget',async()=>{
  let now=0,cancelled=false;
  const plan={maxGenerations:3,targetSeconds:120,limits,telemetryVersion:w39TelemetryVersion};
- const r=await harness({plan,clock:()=>now,observe:()=>({...good,coordinatorRssBytes:40000000}),
+ const r=await harness({plan,clock:()=>now,observe:()=>({...good,coordinatorRssBytes:40000000,gpuUtilPercent:90}),
   sleep:async()=>{now+=6001;},
   drill:({signal,append})=>new Promise(resolve=>{append('confirmed-attempt');signal.addEventListener('abort',()=>{cancelled=true;resolve({generation:1});},{once:true});})}).result;
  assert.equal(cancelled,true);assert.equal(r.failure,'telemetry-gap');
@@ -51,6 +53,27 @@ test('W39 cancels an active drill when the observation interval exceeds its budg
  assert.deepEqual(r.events,['verify','open','start','confirmed-attempt']);
  assert.equal(w39SampleGapWithinBudget(0,6,limits),true);
  assert.equal(w39SampleGapWithinBudget(0,6.001,limits),false);
+});
+test('W39 v3 requires valid GPU utilization; v2 preserves its RSS and cadence contract',async()=>{
+ const v2={...good,coordinatorRssBytes:40000000};
+ assert.equal(checkW39Telemetry(v2,limits,2),null);
+ assert.equal(checkW39Telemetry(good,limits,2),'telemetry-unavailable');
+ for(const gpuUtilPercent of [undefined,null,NaN,Infinity,-1,101,'70']){
+  assert.equal(checkW39Telemetry({...v2,gpuUtilPercent},limits,3),'telemetry-unavailable');
+ }
+ for(const gpuUtilPercent of [0,100])assert.equal(checkW39Telemetry({...v2,gpuUtilPercent},limits,3),null);
+ let count=0,cancelled=false;
+ const r=await harness({plan:{maxGenerations:3,targetSeconds:120,limits,telemetryVersion:3},
+  observe:()=>count++===0?{...v2,gpuUtilPercent:95}:v2,sleep:async()=>{},
+  drill:({signal})=>new Promise(resolve=>signal.addEventListener('abort',()=>{cancelled=true;resolve({generation:1});},{once:true}))}).result;
+ assert.equal(cancelled,true);assert.equal(r.failure,'telemetry-unavailable');
+ assert.deepEqual(r.events,['verify','open','start']);
+});
+test('W39 GPU parser rejects ambiguous, malformed or unavailable sensor rows',()=>{
+ assert.deepEqual(parseW39GpuSample(' 1234, 45, 99\r\n'),{vramFreeMiB:1234,gpuTempC:45,gpuUtilPercent:99});
+ for(const input of ['','1234, 45, [N/A]','1234, 45, 101','1234, 151, 20','1234, 45','1234, 45, 0\n1234, 45, 0','1234,\n45,0','1234,45,0\n\n','999999999999999999999,45,0']){
+  assert.equal(parseW39GpuSample(input),null,input);
+ }
 });
 test('W39 interrupted append and unavailable terminal observation never checkpoint',async()=>{
  const r=await harness({drill:async({append})=>{append('partial');throw Error('write interrupted');}}).result;

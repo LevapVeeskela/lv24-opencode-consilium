@@ -2,13 +2,15 @@
 import {setTimeout as delay} from 'node:timers/promises';
 
 const finite=(v,min,max)=>typeof v==='number'&&Number.isFinite(v)&&v>=min&&v<=max;
-export const w39TelemetryVersion=2;
+export const w39TelemetryVersion=3;
+export const hasW39Cadence=version=>version===2||version===3;
 export const w39ObservationTimeoutMs=5000;
 
 export function checkW39Telemetry(sample,limits,version){
  if(!sample||!finite(sample.ramFreeMiB,0,1048576)||!finite(sample.vramFreeMiB,0,1048576)||
     !finite(sample.gpuTempC,0,150)||!finite(sample.hostCpuPercent,0,100)||
-    (version===w39TelemetryVersion&&(!Number.isSafeInteger(sample.coordinatorRssBytes)||sample.coordinatorRssBytes<=0)))return 'telemetry-unavailable';
+    (hasW39Cadence(version)&&(!Number.isSafeInteger(sample.coordinatorRssBytes)||sample.coordinatorRssBytes<=0))||
+    (version===3&&!finite(sample.gpuUtilPercent,0,100)))return 'telemetry-unavailable';
  if(sample.ramFreeMiB<limits.minRamFreeMiB||sample.vramFreeMiB<limits.minVramFreeMiB||
     sample.gpuTempC>limits.maxGpuTempC||sample.hostCpuPercent>limits.maxHostCpuPercent)return 'resource-limit';
  return null;
@@ -34,7 +36,7 @@ export async function runW39Campaign({plan,verify,openJournal,observe,recordObse
   try{value=await observe();}catch{value=null;}
   const at=elapsed();
   let reason=checkW39Telemetry(value,plan.limits,plan.telemetryVersion);
-  if(plan.telemetryVersion===w39TelemetryVersion&&lastSampleSeconds!==undefined&&
+  if(hasW39Cadence(plan.telemetryVersion)&&lastSampleSeconds!==undefined&&
      !w39SampleGapWithinBudget(lastSampleSeconds,at,plan.limits))reason??='telemetry-gap';
   lastSampleSeconds=at;
   try{await recordObservation({generation:index,phase,elapsedSeconds:at,sample:value??null,reason});}
