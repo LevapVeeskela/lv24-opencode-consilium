@@ -14,8 +14,8 @@ import {tryDeviceLease} from '../dist/infrastructure/device-lease.js';
 
 const hash=v=>createHash('sha256').update(v).digest('hex');
 const put=(p,v)=>writeFileSync(p,JSON.stringify(v,null,2));
-function fixture(t){
- const root=mkdtempSync(join(tmpdir(),'w39-verify-test-'));t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+function fixture(t,tempParent=tmpdir()){
+ const root=mkdtempSync(join(tempParent,'w39-verify-test-'));t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
  const dir=join(root,'campaign'),lease=join(root,'lease'),evidenceDir=join(root,'consilium-service-soak-fixture');
  for(const d of [dir,lease,evidenceDir])mkdirSync(d);
  const manifest=join(root,'manifest.json'),profile={profileId:'fixture',leaseDir:lease,deviceId:'device',port:12345,
@@ -60,8 +60,8 @@ test('W39 refuses a completed terminal summary without a verified generation',t=
  assert.throws(()=>verifyEndurance(f.dir,f.pin),/requires verified jobs/);
 });
 
-function prepareCheckpointFixture(t){
- const f=fixture(t),receipt=JSON.parse(readFileSync(f.receiptPath,'utf8')),log=readFileSync(f.logPath,'utf8');
+function prepareCheckpointFixture(t,tempParent){
+ const f=fixture(t,tempParent),receipt=JSON.parse(readFileSync(f.receiptPath,'utf8')),log=readFileSync(f.logPath,'utf8');
  const plan=JSON.parse(readFileSync(f.planPath,'utf8')),request='{"stage":"smoke"}\n';
  plan.manifest=join(f.dir,'manifest.json');plan.requestSha256=hash(request);
  writeFileSync(plan.manifest,readFileSync(f.manifest));
@@ -84,6 +84,17 @@ test('campaign journal checkpoints a verified generation and publishes one termi
  assert.equal(verifyEndurance(f.dir,f.pin).status,'verified-completed');
  assert.throws(()=>campaign.finish(62),/closed/);
  assert.throws(()=>openEnduranceJournal(f.dir,f.pin),/already used/);
+});
+
+test('campaign journal verifies evidence created through a temporary parent alias',t=>{
+ const root=mkdtempSync(join(tmpdir(),'w39-verify-parent-'));t.after(()=>rmSync(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}));
+ const physical=join(root,'physical'),alias=join(root,'alias');
+ mkdirSync(physical);symlinkSync(physical,alias,process.platform==='win32'?'junction':'dir');
+ const f=prepareCheckpointFixture(t,alias),campaign=openEnduranceJournal(f.dir,f.pin);
+ const generation=campaign.startGeneration();
+ generation.append(f.log);generation.checkpoint(f.receipt);
+ assert.equal(campaign.finish(62).completedJobs,12);
+ assert.equal(verifyEndurance(f.dir,f.pin).verifiedJobs,12);
 });
 
 test('interrupted or invalid checkpoint cannot be counted or restarted',t=>{

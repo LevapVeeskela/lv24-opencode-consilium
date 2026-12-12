@@ -28,16 +28,22 @@ function publish(path,value){
  }finally{unlinkSync(staging);}
 }
 
-export function openEnduranceJournal(dir,pin){
- const {plan}=readEndurancePlan(dir,pin);
- assert.ok(lstatSync(dir).isDirectory(),'Campaign directory must not be a symlink');
- dir=realpathSync(dir);
+export function openEnduranceJournal(campaignDir,pin){
+ const {plan}=readEndurancePlan(campaignDir,pin);
+ assert.ok(lstatSync(campaignDir).isDirectory(),'Campaign directory must not be a symlink');
+ const dir=realpathSync(campaignDir);
  assert.equal(realpathSync(plan.manifest),join(dir,'manifest.json'),'Prepared manifest required');
  const request=readEvidence(join(dir,'request.json'),32768);
  assert.equal(sha256(request),plan.requestSha256,'Prepared request digest mismatch');
  assert.deepEqual(readdirSync(dir).sort(),['manifest.json','plan.json','request.json'],'Campaign already used or directory has unexpected files');
  createFile(join(dir,'campaign.started'),JSON.stringify({schemaVersion:1,planSha256:pin})+'\n');
  syncDirectory(dir);
+
+ const verificationDir=()=>{
+  // Receipt and log paths use the spelling supplied to the campaign runner.
+  assert.equal(realpathSync(campaignDir),dir,'Campaign directory moved');
+  return campaignDir;
+ };
 
  let next=1,active=null,closed=false,poisoned=false;
  const startGeneration=()=>{
@@ -68,7 +74,7 @@ export function openEnduranceJournal(dir,pin){
     seal();
     assert.ok(!writeFailed,'Generation log write failed');
     assert.equal(receipt.generation,index,'Wrong generation checkpoint');
-    verifyNextEnduranceGeneration(dir,pin,receipt);
+    verifyNextEnduranceGeneration(verificationDir(),pin,receipt);
     publish(join(dir,stem+'.json'),receipt);
     next++;poisoned=false;
    },
@@ -81,7 +87,7 @@ export function openEnduranceJournal(dir,pin){
   active?.();
   closed=true;
   let receipts;
-  const verified=verifyEndurance(dir,pin,{allowIncomplete:true,collectIdentity:value=>{receipts=value.receipts;}});
+  const verified=verifyEndurance(verificationDir(),pin,{allowIncomplete:true,collectIdentity:value=>{receipts=value.receipts;}});
   assert.equal(verified.status,'verified-prefix');
   assert.equal(verified.verifiedGenerations,next-1,'Committed prefix changed');
   const minimum=receipts.reduce((total,row)=>total+row.elapsedSeconds,0)-receipts.length*.001;
