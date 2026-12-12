@@ -4,7 +4,7 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createServer,createConnection} from 'node:net';
 import {launchManagedServer,awaitManagedServerCleanup} from '../dist/infrastructure/managed-server-owner.js';
-import {observeProcessRss,parseManagedProcessTarget,processCreationIdentity} from '../dist/infrastructure/managed-process-identity.js';
+import {observeProcessRss,observeProcessRssAsync,parseManagedProcessTarget,processCreationIdentity} from '../dist/infrastructure/managed-process-identity.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
 const STARTUP_MS=process.platform==='win32'?90000:30000;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -35,10 +35,13 @@ test('owned target reports actual child identity and RSS, rejects stale identity
  const sample=observeProcessRss(target);
  assert.equal(sample.status,'observed',JSON.stringify(sample));
  assert.ok(Number.isSafeInteger(sample.rssBytes)&&sample.rssBytes>0);
+ assert.equal((await observeProcessRssAsync(target)).status,'observed');
  const wrong=target.identity.replace(/\d$/,d=>d==='0'?'1':'0');
  assert.deepEqual(observeProcessRss({...target,identity:wrong}),{status:'identity-mismatch'});
+ assert.deepEqual(await observeProcessRssAsync({...target,identity:wrong}),{status:'identity-mismatch'});
  assert.equal(await awaitManagedServerCleanup(x),true);
  assert.notEqual(observeProcessRss(target).status,'observed');
+ assert.notEqual((await observeProcessRssAsync(target)).status,'observed');
 });
 test('managed Windows Job confirms assigned process and explicit cleanup',{skip:process.platform!=='win32'},async t=>{
  const x=launchManagedServer(process.execPath,['-e','setInterval(()=>{},1000)'],process.cwd(),env());

@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {realpathSync} from 'node:fs';
 import {isRecord} from '../shared/record.js';
 import {parseStrictJson} from '../shared/strict-json.js';
-import {parseManagedCouncil,runManagedCouncil,managedCouncilIdentity} from '../infrastructure/managed-council.js';
+import {parseManagedCouncil,runManagedCouncil,managedCouncilIdentity,type ManagedCouncilOptions} from '../infrastructure/managed-council.js';
 import {inspectDeviceLease} from '../infrastructure/device-lease.js';
 import {confirmLoopbackClosed} from '../infrastructure/managed-port-cleanup.js';
 import {readBoundedRegularFile} from '../infrastructure/bounded-regular-file.js';
@@ -42,7 +42,7 @@ const wait=(ms:number,signal?:AbortSignal)=>new Promise<void>(resolve=>{
  const finish=()=>{clearTimeout(timer);signal?.removeEventListener('abort',finish);resolve();};
  const timer=setTimeout(finish,ms);signal?.addEventListener('abort',finish,{once:true});if(signal?.aborted)finish();
 });
-export async function runSupervisedManagedService(input:unknown,options:{dryRun?:boolean;signal?:AbortSignal}={},run:typeof runManagedCouncil=runManagedCouncil){
+export async function runSupervisedManagedService(input:unknown,options:ManagedCouncilOptions={},run:typeof runManagedCouncil=runManagedCouncil){
  const spec=parseSupervisedManagedService(input),{p}=spec,base={schemaVersion:1,automaticReplay:false,maxStarts:spec.maxStarts};
  if(options.dryRun)return {...base,status:'planned',execution:false,network:false};
  const attempts:Record<string,unknown>[]=[],start=performance.now(),seen=new Set<string>();
@@ -54,7 +54,7 @@ export async function runSupervisedManagedService(input:unknown,options:{dryRun?
   const invocation={...spec.raw,deadlineMs:Math.min(p.deadlineMs,remaining)};
   const expected=managedCouncilIdentity(parseManagedCouncil(invocation));
   let r:Record<string,unknown>;
-  try{r=await run(invocation,{signal:options.signal});}catch{executionUnknown=true;attempts.push({status:'missing-terminal-receipt',execution:null,cleanupVerified:false});return finish('unconfirmed','missing-terminal-receipt');}
+  try{r=await run(invocation,{signal:options.signal,...(options.onOwnedProcess?{onOwnedProcess:options.onOwnedProcess}:{})});}catch{executionUnknown=true;attempts.push({status:'missing-terminal-receipt',execution:null,cleanupVerified:false});return finish('unconfirmed','missing-terminal-receipt');}
   execution||=r.execution===true;
   const state=serviceState(r),fresh=uuid(r.runId)&&!seen.has(r.runId),verified=fresh&&matchesDisk(r,p,expected);
   if(uuid(r.runId))seen.add(r.runId);

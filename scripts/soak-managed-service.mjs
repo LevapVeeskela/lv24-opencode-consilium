@@ -11,7 +11,7 @@ import {parseSupervisedManagedService,runSupervisedManagedService} from '../dist
 import {controlManagedService,submitServiceTask} from '../dist/infrastructure/managed-service-queue.js';
 import {inspectDeviceLease} from '../dist/infrastructure/device-lease.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
-export async function runManagedServiceSoak(file,{execute=false,signal,log=console.log,evidenceParent=tmpdir(),onQueue=()=>{}}={}){
+export async function runManagedServiceSoak(file,{execute=false,signal,log=console.log,evidenceParent=tmpdir(),onQueue=()=>{},onOwnedProcess}={}){
 assert.ok(isAbsolute(file),'Absolute manifest required');
 const raw=JSON.parse(readBoundedRegularFile(file,128*1024).text),p=parseSupervisedManagedService(raw),service=p.p.service,launch=p.p.launches[0];
 assert.ok(p.maxStarts===1&&p.p.launches.length===1&&p.p.experts.length===1&&p.p.chair===p.p.experts[0].profileId&&service.maxJobs===12&&service.idleMs>=15000&&service.jobTimeoutMs>=15000&&p.deadlineMs>=120000);
@@ -25,7 +25,7 @@ process.env.CONSILIUM_SERVICE_TOKEN=key;
 signal?.addEventListener('abort',cancel,{once:true});
 if(signal?.aborted)cancel();
 const rows=[];let terminal,failure,duplicate,unauthorized,done=false;
-const run=runSupervisedManagedService(raw,{signal:ctl.signal}).then(r=>{terminal=r;done=true;return r;},e=>{done=true;throw e;});
+const run=runSupervisedManagedService(raw,{signal:ctl.signal,onOwnedProcess}).then(r=>{terminal=r;done=true;return r;},e=>{done=true;throw e;});
 void run.catch(()=>{});
 const status=()=>controlManagedService({port:service.port,action:'status',timeoutMs:1000},{signal:ctl.signal});
 try{
