@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createServer,createConnection} from 'node:net';
 import {launchManagedServer,awaitManagedServerCleanup} from '../dist/infrastructure/managed-server-owner.js';
+import {observeProcessRss,parseManagedProcessTarget,processCreationIdentity} from '../dist/infrastructure/managed-process-identity.js';
 import {confirmLoopbackClosed} from '../dist/infrastructure/managed-port-cleanup.js';
 const STARTUP_MS=process.platform==='win32'?90000:30000;
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
@@ -15,6 +16,30 @@ const accepting=port=>new Promise(r=>{
  const s=createConnection({host:'127.0.0.1',port});const done=v=>{s.destroy();r(v);};s.once('connect',()=>done(true));s.once('error',()=>done(false));s.setTimeout(300,()=>done(false));
 });
 async function until(fn,ms){const end=Date.now()+ms;while(Date.now()<end){if(await fn())return true;await pause(100);}return false;}
+test('target parser rejects malformed identity and PID',()=>{
+ assert.deepEqual(parseManagedProcessTarget('CONSILIUM_JOB_TARGET 123 win32:638000000000000000'),{pid:123,identity:'win32:638000000000000000'});
+ for(const line of ['CONSILIUM_JOB_TARGET 0 win32:638000000000000000','CONSILIUM_JOB_TARGET 2147483648 win32:638000000000000000','CONSILIUM_JOB_TARGET 123 invalid','CONSILIUM_JOB_TARGET 123 win32:638000000000000000\n'])assert.equal(parseManagedProcessTarget(line),undefined);
+});
+test('owned target reports actual child identity and RSS, rejects stale identity and never treats exit as zero',{skip:!['win32','linux'].includes(process.platform),timeout:130000},async t=>{
+ const x=launchManagedServer(process.execPath,['-e','const b=Buffer.alloc(8*1024*1024,1);setInterval(()=>{if(b[0]!==1)process.exit(1)},1000)'],process.cwd(),env());
+ x.child.on('error',()=>{});t.after(()=>awaitManagedServerCleanup(x));
+ assert.ok(await until(()=>x.ready||x.closed,STARTUP_MS)&&x.ready);
+ assert.ok(x.target,'actual target identity missing');
+ const target=x.target;
+ assert.notEqual(target.pid,x.child.pid,'wrapper is not target');
+ assert.equal(processCreationIdentity(target.pid),target.identity);
+ if(process.platform==='linux'){
+  assert.equal(processCreationIdentity(target.pid,x.child.pid),target.identity);
+  assert.equal(processCreationIdentity(target.pid,process.pid),undefined);
+ }
+ const sample=observeProcessRss(target);
+ assert.equal(sample.status,'observed',JSON.stringify(sample));
+ assert.ok(Number.isSafeInteger(sample.rssBytes)&&sample.rssBytes>0);
+ const wrong=target.identity.replace(/\d$/,d=>d==='0'?'1':'0');
+ assert.deepEqual(observeProcessRss({...target,identity:wrong}),{status:'identity-mismatch'});
+ assert.equal(await awaitManagedServerCleanup(x),true);
+ assert.notEqual(observeProcessRss(target).status,'observed');
+});
 test('managed Windows Job confirms assigned process and explicit cleanup',{skip:process.platform!=='win32'},async t=>{
  const x=launchManagedServer(process.execPath,['-e','setInterval(()=>{},1000)'],process.cwd(),env());
  x.child.on('error',()=>{});t.after(()=>awaitManagedServerCleanup(x));

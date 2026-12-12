@@ -4,6 +4,7 @@ import {join,isAbsolute} from 'node:path';
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import {parseManagedProcessTarget,type ManagedProcessTarget} from './managed-process-identity.js';
 const script=[
  "$ErrorActionPreference='Stop'",
  "[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)",
@@ -54,6 +55,7 @@ const script=[
  " [DllImport(\"kernel32.dll\",SetLastError=true)] static extern uint ResumeThread(IntPtr thread);",
  " [DllImport(\"kernel32.dll\",SetLastError=true)] static extern uint WaitForSingleObject(IntPtr handle,uint ms);",
  " [DllImport(\"kernel32.dll\",SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr process,out uint code);",
+ " [DllImport(\"kernel32.dll\",SetLastError=true)] static extern bool GetProcessTimes(IntPtr process,out long creation,out long exit,out long kernel,out long user);",
  " [DllImport(\"kernel32.dll\",SetLastError=true)] static extern bool CloseHandle(IntPtr handle);",
  " static string Quote(string arg) {",
  "  var b=new StringBuilder();b.Append('\"');int slashes=0;",
@@ -80,6 +82,8 @@ const script=[
  "   if(parent.IsCompleted){Console.WriteLine(\"CONSILIUM_JOB_NOT_STARTED\");Console.Out.Flush();return 72;}",
  "   // Create suspended, already assigned to the private job; no orphan window.",
  "   if(!CreateProcessW(exe,cmd,IntPtr.Zero,IntPtr.Zero,false,0x08080004,IntPtr.Zero,cwd,ref si,out pi))return 73;",
+ "   long creation,exit,kernel,user;",
+ "   if(GetProcessTimes(pi.hProcess,out creation,out exit,out kernel,out user))Console.WriteLine(\"CONSILIUM_JOB_TARGET \"+pi.dwProcessId+\" win32:\"+DateTime.FromFileTimeUtc(creation).Ticks);",
  "   if(ResumeThread(pi.hThread)==0xffffffff)return 75;",
  "   Console.WriteLine(\"CONSILIUM_JOB_READY\");Console.Out.Flush();",
  "   bool cancelled=false;uint code=1;",
@@ -115,7 +119,7 @@ const script=[
  "exit $code",
  ""
 ].join('\n');
-export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;childExitedOk?:boolean;cleaned:boolean;closed:boolean;startupStage?:'compiling'|'compiled'|'ready'|'not-started';requestStop:()=>void};
+export type ManagedServerOwner={child:ChildProcess;mode:'windows-job'|'posix-watchdog';ready:boolean;target?:ManagedProcessTarget;childExitedOk?:boolean;cleaned:boolean;closed:boolean;startupStage?:'compiling'|'compiled'|'ready'|'not-started';requestStop:()=>void};
 export function launchManagedServer(exe:string,args:string[],cwd:string,env:NodeJS.ProcessEnv):ManagedServerOwner{
  if(process.platform!=='win32'){
   const child=spawn(process.execPath,[fileURLToPath(new URL('./managed-posix-watchdog.js',import.meta.url))],{cwd,env,shell:false,detached:true,stdio:['pipe','pipe','ignore']});
@@ -124,10 +128,18 @@ export function launchManagedServer(exe:string,args:string[],cwd:string,env:Node
   child.stdout?.setEncoding('utf8');
   const ready='CONSILIUM_JOB_READY\n';
   child.stdout?.on('data',(s:string)=>{
-   if(pending.length>128)return;
+   if(pending.length>256)return;
    pending+=s;
-   owner.childExitedOk=pending===ready+'CONSILIUM_JOB_EXIT_OK\n';
-   owner.ready=pending===ready||owner.childExitedOk;
+   if(pending.length>256){owner.ready=false;owner.childExitedOk=false;owner.target=undefined;return;}
+   const first=pending.indexOf('\n');
+   let markers=pending;
+   if(first!==-1&&pending.startsWith('CONSILIUM_JOB_TARGET ')){
+    const target=parseManagedProcessTarget(pending.slice(0,first));
+    if(!target||!target.identity.startsWith('linux:'))return;
+    owner.target=target;markers=pending.slice(first+1);
+   }
+   owner.childExitedOk=markers===ready+'CONSILIUM_JOB_EXIT_OK\n';
+   owner.ready=markers===ready||owner.childExitedOk;
   });
   child.once('close',()=>{owner.closed=true;});
   child.stdin?.on('error',()=>{});
@@ -142,7 +154,7 @@ export function launchManagedServer(exe:string,args:string[],cwd:string,env:Node
  const child=spawn(join(root,'System32','WindowsPowerShell','v1.0','powershell.exe'),['-NoProfile','-NonInteractive','-EncodedCommand',Buffer.from(script,'utf16le').toString('base64')],{cwd,env:helperEnv,shell:false,windowsHide:true,stdio:['pipe','pipe','ignore']});
  const owner:ManagedServerOwner={child,mode:'windows-job',ready:false,cleaned:false,closed:false,requestStop:()=>{child.stdin?.end();}};
  let pending='';let invalid=false;
- child.stdout?.setEncoding('utf8');child.stdout?.on('data',(s:string)=>{if(invalid)return;pending+=s;if(pending.length>1024){invalid=true;owner.cleaned=false;return;}let n;while((n=pending.indexOf('\n'))!==-1){const line=pending.slice(0,n).trim();pending=pending.slice(n+1);if(line==='CONSILIUM_JOB_COMPILING'&&!owner.startupStage)owner.startupStage='compiling';else if(line==='CONSILIUM_JOB_COMPILED'&&owner.startupStage==='compiling')owner.startupStage='compiled';else if(line==='CONSILIUM_JOB_READY'&&owner.startupStage==='compiled'){owner.startupStage='ready';owner.ready=true;}else if(line==='CONSILIUM_JOB_NOT_STARTED'&&owner.startupStage==='compiled')owner.startupStage='not-started';else if(line==='CONSILIUM_JOB_CLEANED'&&owner.ready&&!owner.cleaned)owner.cleaned=true;else if(line){invalid=true;owner.cleaned=false;}}});
+ child.stdout?.setEncoding('utf8');child.stdout?.on('data',(s:string)=>{if(invalid)return;pending+=s;if(pending.length>1024){invalid=true;owner.cleaned=false;return;}let n;while((n=pending.indexOf('\n'))!==-1){const line=pending.slice(0,n).trim();pending=pending.slice(n+1);if(line==='CONSILIUM_JOB_COMPILING'&&!owner.startupStage)owner.startupStage='compiling';else if(line==='CONSILIUM_JOB_COMPILED'&&owner.startupStage==='compiling')owner.startupStage='compiled';else if(line.startsWith('CONSILIUM_JOB_TARGET ')&&owner.startupStage==='compiled'&&!owner.target){const target=parseManagedProcessTarget(line);if(target?.identity.startsWith('win32:'))owner.target=target;else{invalid=true;owner.cleaned=false;}}else if(line==='CONSILIUM_JOB_READY'&&owner.startupStage==='compiled'){owner.startupStage='ready';owner.ready=true;}else if(line==='CONSILIUM_JOB_NOT_STARTED'&&owner.startupStage==='compiled')owner.startupStage='not-started';else if(line==='CONSILIUM_JOB_CLEANED'&&owner.ready&&!owner.cleaned)owner.cleaned=true;else if(line){invalid=true;owner.cleaned=false;}}});
  child.once('close',(code,signal)=>{owner.closed=true;if(invalid||pending.trim())owner.cleaned=false;else if(owner.startupStage==='not-started'&&code===72&&signal===null)owner.cleaned=true;});
  child.stdin?.on('error',()=>{});child.stdin?.write(JSON.stringify({exe,args,cwd})+'\n');return owner;
 }

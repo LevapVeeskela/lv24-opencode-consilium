@@ -75,5 +75,16 @@ Model processes and other host workloads are reflected in the host and GPU
 free-memory readings. Legacy plans remain readable with their original
 evidence requirements.
 
+The managed launcher also exposes an optional identity for its actual child
+process, rather than the Job helper or POSIX watchdog PID. Windows uses the
+creation FILETIME of the created process; Linux uses the boot ID and process
+start ticks after checking its parent. A read-only RSS observer verifies the
+identity around each sample (Windows Working Set, Linux VmRSS). An exited,
+inaccessible or mismatched process is never reported as zero RSS. Synthetic
+owned-child and stale-identity checks pass on Windows and WSL. This is a
+measurement primitive only: per-model/worker sampling, role attribution,
+durable campaign binding and live hardware qualification remain open. No
+process identity or RSS observation grants termination authority.
+
 Reconcile the original W39 interruption and obtain operator authorization
 before any live stage. The live runner has not yet been qualified on hardware.

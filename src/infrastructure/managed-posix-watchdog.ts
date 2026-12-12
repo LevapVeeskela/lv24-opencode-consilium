@@ -3,6 +3,7 @@
  * that creates a new session can escape. On watchdog SIGKILL no cleanup claim. */
 import {spawn,execFileSync,type ChildProcess} from 'node:child_process';
 import {isAbsolute} from 'node:path';
+import {processCreationIdentity} from './managed-process-identity.js';
 
 // Refuse direct invocation in a shared process group. ps is a fixed OS binary.
 try{
@@ -40,7 +41,11 @@ process.stdin.on('data',(s:string)=>{
   pending='';
   if(!isAbsolute(req.exe)||!isAbsolute(req.cwd)||!Array.isArray(req.args)||req.args.some(x=>typeof x!=='string'))throw Error('Invalid request');
   child=spawn(req.exe,req.args,{cwd:req.cwd,env:process.env,shell:false,stdio:'ignore',detached:false});
-  child.once('spawn',()=>marker('CONSILIUM_JOB_READY'));
+  child.once('spawn',()=>{
+   const pid=child?.pid,identity=pid===undefined?undefined:processCreationIdentity(pid,process.pid);
+   if(pid!==undefined&&identity)marker(`CONSILIUM_JOB_TARGET ${pid} ${identity}`);
+   marker('CONSILIUM_JOB_READY');
+  });
   child.once('error',terminateGroup);
   child.once('exit',code=>{
    // A group kill alone cannot distinguish a successful worker from a crash.
