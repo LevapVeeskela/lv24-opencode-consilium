@@ -29,9 +29,9 @@ pip install lv24-opencode-consilium
 A self-contained image (Node.js, OpenCode CLI, `git`) for `linux/amd64` and `linux/arm64`:
 
 ```bash
-docker pull ghcr.io/levapveeskela/lv24-opencode-consilium:1.14.0   # or :latest
+docker pull ghcr.io/levapveeskela/lv24-opencode-consilium:1.15.0   # or :latest
 docker run --rm ghcr.io/levapveeskela/lv24-opencode-consilium:latest --version
-# consilium v1.14.0
+# consilium v1.15.0
 ```
 
 Run it on a project — mount credentials and config, keep the project writable:

@@ -31,10 +31,20 @@ const shimVersion=()=>{
  const r=process.platform==='win32'?spawnSync('cmd.exe',['/d','/c','node_modules\\.bin\\consilium.cmd','--version'],options):spawnSync(join(consumer,'node_modules','.bin','consilium'),['--version'],options);
  assert.equal(r.status,0,'Installed CLI shim failed');return r.stdout;
 };
+const installedVersion=()=>{
+ const manifest=pkg();
+ assert.equal(manifest.name,name);
+ assert.match(manifest.version,/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/,'Expected a stable package version');
+ const banner='consilium v'+manifest.version;
+ assert.equal(cli('--version').trim(),banner);
+ assert.equal(shimVersion().trim(),banner);
+ return manifest.version;
+};
+const versionParts=version=>version.split('.').map(part=>BigInt(part));
 const report={schemaVersion:1,offline:true,oldSha256:oldHash,newSha256:newHash,modelInference:false,releaseAuthorized:false,status:'failed'};
 try{
  writeFileSync(join(consumer,'package.json'),JSON.stringify({name:'upgrade-fixture',version:'0.0.0',private:true,type:'module'}));
- install(before);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.13.0');assert.match(cli('--version'),/1\.13\.0\b/);assert.match(shimVersion(),/1\.13\.0\b/);report.from=pkg().version;
+ install(before);report.from=installedVersion();
  // User-owned sentinel content must survive npm's package replacement.
  const state=join(consumer,'.consilium');mkdirSync(state);
  const sentinel=join(state,'upgrade-sentinel.json'),config=join(consumer,'consilium.config.json');
@@ -56,7 +66,11 @@ try{
   assert.deepEqual(result.run,legacyRun);assert.deepEqual(result.ids,['upgrade-legacy']);assert.equal(result.entry.attempts,1);assert.equal(result.entry.successes,1);assert.equal(result.entry.totalLatencyMs,12);assert.equal(result.bonus,0);
   assertPreserved();
  };
- install(after);assert.equal(pkg().name,name);assert.equal(pkg().version,'1.14.0');assert.match(cli('--version'),/1\.14\.0\b/);assert.match(shimVersion(),/1\.14\.0\b/);report.to=pkg().version;report.installedCliShim=true;report.platform=process.platform;
+ install(after);report.to=installedVersion();
+ const beforeVersion=versionParts(report.from),afterVersion=versionParts(report.to);
+ const firstDifference=afterVersion.findIndex((part,index)=>part!==beforeVersion[index]);
+ assert.ok(firstDifference>=0&&afterVersion[firstDifference]>beforeVersion[firstDifference],'Candidate must be newer than the pinned baseline');
+ report.installedCliShim=true;report.platform=process.platform;
  assertPreserved();
  assertLegacyReadable();
  report.userFilesPreserved=true;
@@ -78,8 +92,7 @@ try{
  assert.ok([installed,...shims].every(path=>!lstatSync(path,{throwIfNoEntry:false})),'Candidate package or CLI shim survived uninstall');
  assertPreserved();
  install(before);
- assert.equal(pkg().name,name);assert.equal(pkg().version,report.from);
- assert.match(cli('--version'),/1\.13\.0\b/);assert.match(shimVersion(),/1\.13\.0\b/);
+ assert.equal(installedVersion(),report.from,'Rollback did not restore the pinned baseline version');
  assertPreserved();
  assertLegacyReadable();
  report.rollback={candidateUninstalled:true,removedShims:shims.length,reinstalledVersion:pkg().version,

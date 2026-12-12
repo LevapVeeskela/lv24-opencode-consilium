@@ -45,7 +45,7 @@ parallel on different models, then a chair model merges their answers into one a
 
 | Item | Value |
 |---|---|
-| Version | **1.14.0** ([tag](https://github.com/LevapVeeskela/lv24-opencode-consilium/releases/tag/v1.14.0)) |
+| Version | **1.15.0** ([tag](https://github.com/LevapVeeskela/lv24-opencode-consilium/releases/tag/v1.15.0)) |
 | Ship state | Public release; README/docs split 2026-11-27 |
 | Visibility | Public, Apache-2.0 |
 | Repo | [LevapVeeskela/lv24-opencode-consilium](https://github.com/LevapVeeskela/lv24-opencode-consilium) |
@@ -155,7 +155,7 @@ Full component map, pipeline, failure modes and extension points:
 npm install -g lv24-opencode-consilium          # canonical
 npx -y lv24-opencode-consilium --help           # no install
 pip install lv24-opencode-consilium             # thin launcher; needs Node + OpenCode
-docker pull ghcr.io/levapveeskela/lv24-opencode-consilium:1.14.0
+docker pull ghcr.io/levapveeskela/lv24-opencode-consilium:1.15.0
 ```
 
 The PyPI package installs `consilium` and `consilium-mcp` console scripts that delegate to npm.
@@ -183,7 +183,7 @@ The GHCR image contains Node, OpenCode and git for `linux/amd64` and `linux/arm6
 ```json
 {
   "package": "lv24-opencode-consilium",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "bins": ["consilium", "consilium-mcp", "lv24-opencode-consilium"],
   "mcp": { "command": "npx", "args": ["-y", "lv24-opencode-consilium", "mcp"] },
   "json_mode": "consilium -f json \"<task>\"",

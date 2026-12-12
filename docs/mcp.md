@@ -88,7 +88,7 @@ permissions:
   pull-requests: write
   security-events: write   # required for the SARIF upload
 
-- uses: LevapVeeskela/lv24-opencode-consilium/.github/actions/consilium@v1.14.0
+- uses: LevapVeeskela/lv24-opencode-consilium/.github/actions/consilium@v1.15.0
   with:
     fail-on: high
     github-token: ${{ github.token }}

@@ -1,6 +1,6 @@
 # Documentation index
 
-`lv24-opencode-consilium` v1.14.0 — a multi-model AI council for OpenCode.
+`lv24-opencode-consilium` v1.15.0 — a multi-model AI council for OpenCode.
 
 ## Start here
 
@@ -64,7 +64,7 @@ Generated index: [architecture/README.md](architecture/README.md).
 
 | Document | Content |
 |---|---|
-| [CHANGELOG.md](../CHANGELOG.md) | Release notes from 1.2.0 to 1.14.0 |
+| [CHANGELOG.md](../CHANGELOG.md) | Release notes from 1.2.0 to 1.15.0 |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | Build, test, layer and security rules |
 | [LICENSE](../LICENSE) · [NOTICE](../NOTICE) | Apache-2.0; 1.12.1 and earlier under MIT |
 | [SECURITY.md](../SECURITY.md) | Vulnerability reporting |

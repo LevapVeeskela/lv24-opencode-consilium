@@ -1,12 +1,16 @@
 # Changelog
 
-Release notes for lv24-opencode-consilium. Version 1.14.0 is current.
+Release notes for lv24-opencode-consilium.
 
-## Unreleased
+## 1.15.0
 
+- Added explicit local and hybrid runtime routes for OpenCode, Ollama and OpenAI-compatible servers, with resource admission and controlled model lifecycle.
+- Added managed local councils, bounded resident services, workload placement and device leases. Cloud routes use explicit cost limits and durable budget reservations.
+- Added a cluster inventory, read-only resource checks and opt-in external native or RDC review dispatch.
 - Managed local services persist request IDs before accepting tasks. Repeated IDs against the same device ledger return `busy` after a service restart. Cleanup and answer evidence must be recorded before a successful response.
 - The W39 interruption inspector emits a read-only recovery plan with durable request, run and lease correlation. Operator approval remains required for any recovery action.
 - Native qualification has a separately pinned prospective suite, and W33 development verification rejects duplicate JSON keys before scoring.
+- Added offline package upgrade and rollback verification, reproducible Python archives, and bounded MCP transport and evidence parsing.
 
 **1.14.0** — review hardening after an audit of 1.12.1. *Prompts:* a `review` prompt profile (file/line evidence, reading files allowed, no 3–5 sentence cap, a merge verdict from the chair) is used automatically when findings are on or a diff is attached; `promptProfile: advice` keeps the old prompts. *Security:* results are redacted before any output (PR comment, HTML, SARIF, Jira/Linear, JSON, MCP), with new patterns for `gho_`/`ghs_`, `glpat-`, Slack, Google, PEM, JWT and JSON secret fields; read-only runs warn about `mcp`/`plugins`/`provider` in the project `opencode.json`. *GitHub Action:* the review configuration, the baseline and the OpenCode config come from the base ref (`config-from-base`), an action pinned to a tag installs the matching npm version, `opencode-version` pins OpenCode. *Diffs:* an empty diff exits `0` without model calls; a truncated diff is recorded in `metadata.diff`, shown in the reports and makes the gate inconclusive. *Eval:* `precision` and `unexpected` findings. *Release:* the PyPI workflow waits for the npm version. Also: the pre-commit hook pins the installed version, `docs/plans` is no longer shipped in the npm package, and a logic review playbook is added ([docs/logic-review.md](docs/logic-review.md)). 664 JavaScript tests (2 platform-skipped) + 16 Python tests.
 
