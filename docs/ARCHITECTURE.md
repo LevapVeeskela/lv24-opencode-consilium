@@ -98,6 +98,8 @@ public entries are added there, not by moving implementations back.
    synthesizes finished experts with a missing-roles note; zero completed experts fails with
    `DEADLINE`. With `--max-cost`, crossing the cap before the chair skips synthesis and returns a
    partial result with `COST_LIMIT`.
+   After an OpenCode subprocess timeout on Windows, the runner requests termination immediately
+   and allows up to three additional seconds for the child to close before reporting `TIMEOUT`.
 10. **Output.** The result is printed (text/markdown/JSON), optionally saved, then reports are
     rendered and artifacts written. Exit codes are `0` success, `1` run failed, `2` usage error,
     `3` policy or eval gate failure.

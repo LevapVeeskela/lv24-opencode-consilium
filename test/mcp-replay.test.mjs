@@ -4,7 +4,6 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
-  linkSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -71,11 +70,8 @@ function createFakeOpenCode() {
 
   if (process.platform === 'win32') {
     const exe = join(dir, 'opencode.exe');
-    try {
-      linkSync(process.execPath, exe);
-    } catch {
-      copyFileSync(process.execPath, exe);
-    }
+    // Older Windows Node cannot unlink a hard link to its running image.
+    copyFileSync(process.execPath, exe);
     const previousOptions = process.env.NODE_OPTIONS;
     // NODE_OPTIONS съедает обратные слэши, поэтому путь передаётся через `/`.
     const preload = script.split('\\').join('/');

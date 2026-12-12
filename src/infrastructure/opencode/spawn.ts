@@ -299,6 +299,8 @@ export interface ProcessRunOptions {
   controller?: RunController;
 }
 
+const windowsTimeoutCleanupMs = 3000;
+
 /** Запускает opencode, пишет промпт в stdin и собирает вывод */
 export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutcome> {
   return new Promise<ProcessOutcome>(resolve => {
@@ -360,6 +362,7 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
     let settled = false;
     let timedOut = false;
     let timer: NodeJS.Timeout | undefined;
+    let cleanupTimer: NodeJS.Timeout | undefined;
 
     const clearKillTimer = (): void => {
       const killTimer = killTimers.get(proc);
@@ -375,6 +378,7 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
         clearTimeout(timer);
         timer = undefined;
       }
+      clearTimeout(cleanupTimer);
       // Таймер SIGKILL не снимаем здесь: settle может произойти по таймауту,
       // пока дочерний процесс ещё игнорирует SIGTERM. Снимаем только на close.
     };
@@ -386,18 +390,18 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
       resolve(outcome);
     };
 
+    const settleTimeout = (): void => settle({
+      code: null, signal: null, stdout, stderr, timedOut: true, cancelled: false
+    });
+
     if (options.timeoutMs > 0) {
       timer = setTimeout(() => {
         timedOut = true;
         killProcessTree(proc);
-        settle({
-          code: null,
-          signal: null,
-          stdout,
-          stderr,
-          timedOut: true,
-          cancelled: false
-        });
+        // Windows keeps the executable and working directory locked during
+        // asynchronous taskkill. Give close a bounded chance before cleanup.
+        if (process.platform === 'win32') cleanupTimer = setTimeout(settleTimeout, windowsTimeoutCleanupMs);
+        else settleTimeout();
       }, options.timeoutMs);
     }
 
@@ -448,6 +452,7 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
     }
 
     proc.on('error', (error: Error) => {
+      if (timedOut) return;
       settle({
         code: null,
         signal: null,
@@ -463,6 +468,10 @@ export function executeOpenCode(options: ProcessRunOptions): Promise<ProcessOutc
       clearKillTimer();
       stdout = appendCapped(stdout, stdoutDecoder.end());
       stderr = appendCapped(stderr, stderrDecoder.end());
+      if (timedOut) {
+        settleTimeout();
+        return;
+      }
       settle({
         code,
         signal,

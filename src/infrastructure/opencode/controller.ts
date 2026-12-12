@@ -21,6 +21,7 @@ export interface ControllerState {
 
 const controllerStates = new WeakMap<RunController, ControllerState>();
 export const killTimers = new WeakMap<ChildProcess, NodeJS.Timeout>();
+const windowsTerminations = new WeakSet<ChildProcess>();
 
 /** Создаёт независимый контроллер запуска */
 export function createRunController(): RunController {
@@ -80,6 +81,9 @@ export function killProcessTree(child: ChildProcess): void {
   const pid = child.pid;
 
   if (process.platform === 'win32') {
+    // Cancel and timeout can race while taskkill is still running.
+    if (windowsTerminations.has(child) || child.exitCode !== null || child.signalCode !== null) return;
+    windowsTerminations.add(child);
     if (pid === undefined) {
       try {
         child.kill();

@@ -53,6 +53,10 @@ test('таймаут оставляет SIGKILL-таймер: потомок, и
 
     assert.equal(outcome.timedOut, true);
     assert.ok(connection, 'дочерний процесс должен соединиться с тестовым сервером');
+    if (process.platform === 'win32') {
+      // The timeout result lets its caller remove the workspace immediately.
+      rmSync(dir, { recursive: true });
+    }
     const socketError = await Promise.race([
       connectionClosed,
       once(AbortSignal.timeout(3500), 'abort').then(() => assert.fail('Дочерний процесс пережил таймаут')),
