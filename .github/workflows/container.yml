@@ -1,7 +1,7 @@
 name: container
 
 # Publishes the consilium container image to GitHub Container Registry.
-# Manual only: `gh workflow run container.yml --ref master -f version=1.4.1`.
+# Manual only: `gh workflow run container.yml --ref vX.Y.Z -f version=X.Y.Z`.
 # Public GHCR packages have free storage and bandwidth; the account's Packages
 # budget is $0 with usage blocked. The image is linux/amd64 + linux/arm64.
 
@@ -30,6 +30,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Verify release tag and checkout
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="$(node scripts/verify-release-ref.mjs)"
+          if [[ "$version" == *+* ]]; then
+            echo "::error::Docker tags do not support SemVer build metadata."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           platforms: arm64
@@ -47,7 +60,7 @@ jobs:
         with:
           images: ghcr.io/levapveeskela/lv24-opencode-consilium
           tags: |
-            type=raw,value=${{ inputs.version }}
+            type=raw,value=${{ steps.version.outputs.version }}
             type=raw,value=latest
 
       - name: Build metadata
@@ -64,7 +77,7 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ inputs.version }}
+            VERSION=${{ steps.version.outputs.version }}
             COMMIT=${{ github.sha }}
             DATE=${{ steps.build.outputs.date }}
 
@@ -82,13 +95,13 @@ jobs:
             || echo "::warning::Set package visibility to public in GitHub Packages settings."
 
       - name: Verify anonymous pull
-        continue-on-error: true
         env:
-          VERSION: ${{ inputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          docker logout ghcr.io >/dev/null 2>&1 || true
-          if docker pull "ghcr.io/levapveeskela/lv24-opencode-consilium:${VERSION}" >/dev/null 2>&1; then
-            echo "::notice::ghcr.io/levapveeskela/lv24-opencode-consilium:${VERSION} is publicly pullable"
-          else
-            echo "::warning::The image is published but not public yet. Open the package settings and set visibility to public."
-          fi
+          set -euo pipefail
+          export DOCKER_CONFIG="$(mktemp -d)"
+          image="ghcr.io/levapveeskela/lv24-opencode-consilium:${VERSION}"
+          docker pull "$image"
+          revision="$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$image")"
+          test "$revision" = "$GITHUB_SHA"
+          test "$(docker run --rm --network none "$image" --version)" = "consilium v${VERSION}"

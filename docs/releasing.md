@@ -79,22 +79,23 @@ first release creates the project. Details: [`docs/pypi.md`](pypi.md).
    appears, so a failed npm release cannot leave a launcher on PyPI that points
    at a missing npm version. npm may need several minutes to process a publish.
 
-   > The release event runs the workflows from the tagged commit, so both
-   > workflow files must already exist at that tag. Tag releases created after
-   > the workflows were merged; for older tags, use the manual dispatch below.
+   The release tag must contain both workflows and the qualified source.
 
 6. Manual fallback for an authorized release:
 
    ```bash
-   gh workflow run npm-publish.yml -f version=X.Y.Z
-   gh workflow run pypi-publish.yml -f version=X.Y.Z
+   gh workflow run npm-publish.yml --ref vX.Y.Z -f version=X.Y.Z
+   gh workflow run pypi-publish.yml --ref vX.Y.Z -f version=X.Y.Z
    ```
 
 7. Container image (manual, GHCR):
 
    ```bash
-   gh workflow run container.yml -f version=X.Y.Z
+   gh workflow run container.yml --ref vX.Y.Z -f version=X.Y.Z
    ```
+
+   Check that the run SHA matches the qualified candidate. The job verifies
+   anonymous image access, the embedded OCI revision and the CLI version.
 
 8. Verify the published versions, then apply the project's approved rollout and
    verify the running version on each applicable installation.

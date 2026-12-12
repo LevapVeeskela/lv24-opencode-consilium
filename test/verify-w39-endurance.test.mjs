@@ -53,6 +53,13 @@ test('verifies correlated complete W39 evidence and computes nearest-rank latenc
  assert.equal(r.releaseReady,false);
 });
 
+test('W39 refuses a completed terminal summary without a verified generation',t=>{
+ const f=fixture(t),summary=JSON.parse(readFileSync(f.resultPath));
+ rmSync(f.receiptPath);rmSync(f.logPath);
+ put(f.resultPath,{...summary,generations:0,completedJobs:0,p50Ms:null,p95Ms:null,rows:[]});
+ assert.throws(()=>verifyEndurance(f.dir,f.pin),/requires verified jobs/);
+});
+
 function prepareCheckpointFixture(t){
  const f=fixture(t),receipt=JSON.parse(readFileSync(f.receiptPath,'utf8')),log=readFileSync(f.logPath,'utf8');
  const plan=JSON.parse(readFileSync(f.planPath,'utf8')),request='{"stage":"smoke"}\n';

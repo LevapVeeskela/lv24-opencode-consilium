@@ -214,6 +214,7 @@ export function readEndurancePlan(dir,expectedPlanSha256,copyOf){
  const p=parseStrictJson(planText);
  assert.equal(p.schemaVersion,1);assert.ok(/^[a-f0-9]{40}$/.test(p.head));
  assert.ok(int(p.targetSeconds,60,86400)&&int(p.maxGenerations,1,120));
+ assert.ok(p.stage===undefined||['smoke','load','endurance'].includes(p.stage),'Invalid campaign stage');
  assert.equal(p.jobsPerGeneration,12);assert.equal(p.maxJobs,p.maxGenerations*12);
  assert.equal(p.noRetry,true);assert.equal(p.releaseAuthorized,false);
  if(p.telemetryVersion!==undefined){
@@ -263,7 +264,7 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
  const {plan:p,manifest,profile,service,location,names,completed,runs,ids,latencies,rows,requests,telemetry}=readVerifiedPrefix(dir,expectedPlanSha256,copyOf);
  const terminalPresent=names.includes('result.json');
  const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
- const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
+ const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,stage:p.stage??null,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
  if(copyOf!==undefined){
   report.evidenceSource='historical-copy';
   report.limitations.push('copied-lease-and-journal-do-not-describe-live-state');
@@ -293,6 +294,7 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
   return {...report,status:'verified-prefix-of-failed-campaign',elapsedSeconds:result.elapsedSeconds};
  }
  assert.equal(result.failure,null);assert.ok(result.elapsedSeconds>=p.targetSeconds);
+ assert.ok(ids.size>0,'A completed campaign requires verified jobs');
  assert.equal(result.completedJobs,ids.size);assert.equal(result.p50Ms,report.p50Ms);assert.equal(result.p95Ms,report.p95Ms);
  assert.deepEqual(names.filter(x=>/^generation-\d{3}\.log$/.test(x)).sort(),completed.map(x=>x.replace('.json','.log')));
  return {...report,status:'verified-completed',enduranceCompleted:true,elapsedSeconds:result.elapsedSeconds};

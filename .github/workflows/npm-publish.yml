@@ -50,17 +50,7 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          raw="${RELEASE_TAG:-$INPUT_VERSION}"
-          version="${raw#v}"
-          package_version="$(node -p "require('./package.json').version")"
-          if [ -z "$version" ]; then
-            echo "::error::No version provided (release tag or workflow input)."
-            exit 1
-          fi
-          if [ "$version" != "$package_version" ]; then
-            echo "::error::Version '$version' does not match package.json '$package_version'."
-            exit 1
-          fi
+          version="$(node scripts/verify-release-ref.mjs)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Check whether the version is already published

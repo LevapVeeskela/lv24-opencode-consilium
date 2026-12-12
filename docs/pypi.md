@@ -58,10 +58,10 @@ tags. The PyPI workflow fails fast if the tag, `package.json`,
 2. Commit, tag (`git tag vX.Y.Z`), push, and publish a GitHub release.
 3. Watch the `pypi-publish` run in Actions.
 
-Manual fallback, for example when a release tag predates the workflow:
+Manual fallback for an authorized release from its qualified tag:
 
 ```bash
-gh workflow run pypi-publish.yml -f version=1.15.0
+gh workflow run pypi-publish.yml --ref v1.15.0 -f version=1.15.0
 ```
 
 The input may include or omit the leading `v`. Existing versions are detected

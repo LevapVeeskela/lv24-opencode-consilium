@@ -88,3 +88,8 @@ process identity or RSS observation grants termination authority.
 
 Reconcile the original W39 interruption and obtain operator authorization
 before any live stage. The live runner has not yet been qualified on hardware.
+
+The verifier reports the pinned `stage`, or `null` for plans that predate
+stages. `enduranceCompleted` describes completion of that specific campaign.
+Endurance acceptance requires the `endurance` stage and the approved load
+and duration.
