@@ -92,11 +92,18 @@ function verifyTelemetry(dir,receipt,p,result){
  assert.equal(throughput.jobsPerSecond,12000/result.elapsedMs);
  assert.deepEqual(throughput.latencyMs,result.rows.map(row=>row.wallMs));
  if(!verifyCadence)return undefined;
- const spanMs=(hosts.at(-1).elapsedSeconds-hosts[0].elapsedSeconds)*1000;
+ const startSeconds=hosts[0].elapsedSeconds,endSeconds=hosts.at(-1).elapsedSeconds;
+ const spanMs=(endSeconds-startSeconds)*1000;
  assert.ok(spanMs+1>=result.elapsedMs,'Host telemetry does not cover the drill duration');
  const rss=hosts.map(row=>row.sample.coordinatorRssBytes);
- return {generation:receipt.generation,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
+ return {generation:receipt.generation,startSeconds,endSeconds,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
   coordinatorRss:summarizeCoordinatorRss(rss[0],Math.max(...rss),rss.at(-1))};
+}
+function appendTelemetry(telemetry,observation){
+ if(!observation)return;
+ const previous=telemetry.at(-1);
+ if(previous)assert.ok(observation.startSeconds>=previous.endSeconds,'Host telemetry overlaps the previous generation');
+ telemetry.push(observation);
 }
 function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,location},runs,ids,latencies,requests){
  assert.equal(receipt.generation,index);
@@ -221,8 +228,7 @@ function readVerifiedPrefix(dir,expectedPlanSha256,copyOf){
  for(const [i,name] of completed.entries()){
   const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
   const r=json(join(dir,name),32768);
-  const observation=verifyGeneration(dir,r,index,context,runs,ids,latencies,requests);
-  if(observation)telemetry.push(observation);
+  appendTelemetry(telemetry,verifyGeneration(dir,r,index,context,runs,ids,latencies,requests));
   rows.push(r);
  }
  return {...context,names,completed,runs,ids,latencies,rows,requests,telemetry};
@@ -231,9 +237,9 @@ function readVerifiedPrefix(dir,expectedPlanSha256,copyOf){
 /** Validate an unpublished candidate against the committed prefix. */
 export function verifyNextEnduranceGeneration(dir,pin,receipt){
  const prefix=readVerifiedPrefix(dir,pin);
- const {plan,names,runs,ids,latencies,rows,requests}=prefix;
+ const {plan,names,runs,ids,latencies,rows,requests,telemetry}=prefix;
  assert.ok(!names.includes('result.json')&&rows.length<plan.maxGenerations,'Campaign is closed or at its generation limit');
- verifyGeneration(dir,receipt,rows.length+1,prefix,runs,ids,latencies,requests);
+ appendTelemetry(telemetry,verifyGeneration(dir,receipt,rows.length+1,prefix,runs,ids,latencies,requests));
 }
 
 export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity,copyOf}={}){
@@ -262,6 +268,7 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
  assert.deepEqual(result.rows,rows,'Campaign summary rows differ from verified receipts');
  assert.equal(result.generations,rows.length);
  assert.ok(num(result.elapsedSeconds,Math.max(0,sumSeconds-rows.length*.001),p.targetSeconds+300),'Invalid campaign duration');
+ assert.ok(result.elapsedSeconds>=(telemetry.at(-1)?.endSeconds??0),'Campaign ended before its last host sample');
  if(result.status==='failed'){
   assert.ok(allowIncomplete&&typeof result.failure==='string'&&result.failure.length>0,'Campaign failed');
   // A failed generation may contain additional attempted work, not credited.

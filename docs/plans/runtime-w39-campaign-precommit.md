@@ -56,7 +56,9 @@ A sample, journal or checkpoint failure stops the campaign. Cancellation
 requests cleanup and never replays a generation. New plans use telemetry
 version 2. Consecutive host samples within each generation must stay within
 the pinned polling interval plus the five-second observation timeout. The
-verified samples must span the full drill duration. The verifier reports the
+verified samples must span the full drill duration. Every next generation
+must begin at or after the previous generation's last sample. The campaign
+summary must cover its last recorded terminal sample. The verifier reports the
 coordinator's initial, peak and terminal RSS and the corresponding growth
 per generation and across the verified prefix. These readings cover the
 coordinator process. Model processes and other host workloads are reflected

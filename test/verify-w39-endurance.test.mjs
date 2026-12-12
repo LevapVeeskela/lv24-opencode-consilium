@@ -6,7 +6,7 @@ import {fileURLToPath} from 'node:url';
 import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join} from 'node:path';
-import {verifyEndurance} from '../scripts/verify-w39-endurance.mjs';
+import {verifyEndurance,verifyNextEnduranceGeneration} from '../scripts/verify-w39-endurance.mjs';
 import {openEnduranceJournal} from '../scripts/w39-campaign-journal.mjs';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
 import {createServiceRequestLedger} from '../dist/infrastructure/managed-service-ledger.js';
@@ -384,7 +384,7 @@ test('W39 telemetry verifies cadence and full duration and derives coordinator m
  const {dir,pin,rows,save}=telemetryFixture(t,2);
  save();
  const report=verifyEndurance(dir,pin);
- assert.deepEqual(report.telemetry,{generations:[{generation:1,samples:3,maxGapMs:31000,
+ assert.deepEqual(report.telemetry,{generations:[{generation:1,startSeconds:0,endSeconds:61,samples:3,maxGapMs:31000,
   coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}}],
   coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}});
  const running=rows.find(row=>row.phase==='running'),terminal=rows.at(-1);
@@ -392,4 +392,36 @@ test('W39 telemetry verifies cadence and full duration and derives coordinator m
  running.elapsedSeconds=15;terminal.elapsedSeconds=30;save();assert.throws(()=>verifyEndurance(dir,pin),/does not cover the drill duration/);
  running.elapsedSeconds=30;terminal.elapsedSeconds=61;delete running.sample.coordinatorRssBytes;
  save();assert.throws(()=>verifyEndurance(dir,pin),/Invalid host telemetry sample/);
+});
+
+test('W39 checkpoint and verification reject overlapping generation telemetry and premature campaign terminal time',t=>{
+ const first=telemetryFixture(t,2),second=telemetryFixture(t,2);
+ first.save();second.save();
+ const campaign=JSON.parse(readFileSync(first.resultPath)),receipt=JSON.parse(readFileSync(second.receiptPath));
+ rmSync(first.resultPath);
+ for(const name of readdirSync(second.lease))renameSync(join(second.lease,name),join(first.lease,name));
+ const evidenceDir=join(dirname(first.dir),'consilium-service-soak-second');
+ renameSync(dirname(second.evidencePath),evidenceDir);
+ receipt.evidence=join(evidenceDir,'result.json');
+ receipt.generation=2;
+ const log=readFileSync(second.logPath,'utf8').trimEnd().split(/\r?\n/),summary=JSON.parse(log.at(-1));
+ log[0]='EVIDENCE_DIR='+evidenceDir;summary.evidenceDir=evidenceDir;log[log.length-1]=JSON.stringify(summary);
+ const logPath=join(first.dir,'generation-002.log'),telemetryPath=join(first.dir,'generation-002.telemetry.jsonl');
+ writeFileSync(logPath,log.join('\n')+'\n');receipt.logSha256=hash(readFileSync(logPath));
+ const save=(start)=>{
+  const rows=second.rows.map(row=>row.kind==='host'?{...row,generation:2,elapsedSeconds:row.elapsedSeconds+start}:row);
+  writeFileSync(telemetryPath,rows.map(row=>JSON.stringify(row)).join('\n')+'\n');
+  receipt.telemetrySha256=hash(readFileSync(telemetryPath));
+ };
+ save(60);assert.throws(()=>verifyNextEnduranceGeneration(first.dir,first.pin,receipt),/overlaps the previous generation/);
+ save(61);verifyNextEnduranceGeneration(first.dir,first.pin,receipt);
+ put(join(first.dir,'generation-002.json'),receipt);
+ Object.assign(campaign,{rows:[...campaign.rows,receipt],generations:2,completedJobs:24,elapsedSeconds:122});
+ put(first.resultPath,campaign);
+ assert.equal(verifyEndurance(first.dir,first.pin).verifiedJobs,24);
+ save(60);put(join(first.dir,'generation-002.json'),receipt);put(first.resultPath,campaign);
+ assert.throws(()=>verifyEndurance(first.dir,first.pin),/overlaps the previous generation/);
+ save(61);put(join(first.dir,'generation-002.json'),receipt);
+ campaign.elapsedSeconds=121.999;put(first.resultPath,campaign);
+ assert.throws(()=>verifyEndurance(first.dir,first.pin),/ended before its last host sample/);
 });

@@ -87,6 +87,7 @@ export function openEnduranceJournal(dir,pin){
   const minimum=receipts.reduce((total,row)=>total+row.elapsedSeconds,0)-receipts.length*.001;
   assert.ok(Number.isFinite(elapsedSeconds)&&elapsedSeconds>=Math.max(0,minimum)&&elapsedSeconds<=plan.targetSeconds+300,
    'Invalid campaign duration');
+  assert.ok(elapsedSeconds>=(verified.telemetry?.generations.at(-1)?.endSeconds??0),'Campaign ended before its last host sample');
   if(failure===null){
    assert.ok(verified.verifiedJobs>0&&elapsedSeconds>=plan.targetSeconds,'Campaign target was not reached');
    assert.deepEqual(readdirSync(dir).filter(name=>/^generation-\d{3}\.log$/.test(name)).sort(),
