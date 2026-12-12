@@ -212,7 +212,7 @@ function interrupted(t,{completed=false}={}){
 const absent=()=>({status:'observed',processes:[],listeners:[]});
 const listening=f=>({status:'observed',processes:[{pid:20,startedAt:f.startedAt,identity:f.identity}],listeners:[{port:12346,pid:20}]});
 
-function moveToHistoricalArchive(f){
+function moveToHistoricalArchive(f,additionalSoaks=[]){
  const dir=join(dirname(f.dir),'historical-campaign');
  renameSync(f.dir,dir);
  const root=join(dir,'historical-evidence'),soaks=join(root,'soaks'),leases=join(root,'leases');
@@ -221,6 +221,7 @@ function moveToHistoricalArchive(f){
  renameSync(f.leaseDir,leases);
  const soak=join(soaks,basename(dirname(f.evidencePath)));
  renameSync(dirname(f.evidencePath),soak);
+ for(const path of additionalSoaks)renameSync(path,join(soaks,basename(path)));
  return {dir,root,soak,options:{copyOf:f.dir}};
 }
 
@@ -249,6 +250,76 @@ test('historical copy rejects original paths outside the pinned campaign parent 
  const actual=soak+'-relocated';renameSync(soak,actual);
  symlinkSync(actual,soak,process.platform==='win32'?'junction':'dir');
  assert.throws(()=>verifyEndurance(dir,f.pin,options),/must be a real directory/);
+});
+
+test('historical archive keeps 67 generations and 804 jobs separate from four legacy terminal rows',t=>{
+ const f=fixture(t),plan=JSON.parse(readFileSync(f.planPath)),soaks=[];
+ Object.assign(plan,{targetSeconds:4500,maxGenerations:68,maxJobs:816});
+ put(f.planPath,plan);const pin=hash(readFileSync(f.planPath));
+ rmSync(f.resultPath);
+ const at='2026-12-10T10:00:00.000Z';
+ const writeEvents=(journal,count)=>writeFileSync(journal+'.events',[
+  {kind:'server-start',profileId:'fixture',pid:21,at},
+  ...Array.from({length:count},(_,i)=>({kind:'worker-start',pid:22+i,at})),
+ ].map(row=>JSON.stringify(row)).join('\n')+'\n');
+ for(let generation=2;generation<=67;generation++){
+  const stem='generation-'+String(generation).padStart(3,'0');
+  const evidenceDir=join(dirname(f.dir),'consilium-service-soak-'+generation);
+  mkdirSync(evidenceDir);soaks.push(evidenceDir);
+  const evidence=structuredClone(f.evidence),runId=randomUUID(),leaseId=randomUUID();
+  for(const row of evidence.rows)row.requestId=randomUUID();
+  evidence.terminal.attempts[0].runId=runId;
+  const evidencePath=join(evidenceDir,'result.json');put(evidencePath,evidence);
+  const summary={evidenceDir,status:evidence.status,completed:12,elapsedMs:evidence.elapsedMs,duplicate:evidence.duplicate,unauthorized:evidence.unauthorized,terminal:evidence.terminal};
+  const log=['EVIDENCE_DIR='+evidenceDir,...evidence.rows.map(row=>JSON.stringify(row)),JSON.stringify(summary)].join('\n')+'\n';
+  writeFileSync(join(f.dir,stem+'.log'),log);
+  put(join(f.dir,stem+'.json'),{generation,runId,jobs:12,elapsedSeconds:61,evidence:evidencePath,
+   evidenceSha256:hash(readFileSync(evidencePath)),logSha256:hash(log),cleanupVerified:true});
+  const journal=join(f.leaseDir,'managed-council-'+runId+'.json');
+  const terminal={...f.disk,runId,leaseId,service:{...f.disk.service,rows:evidence.rows.map(({requestId,status})=>({requestId,status}))}};
+  put(journal,terminal);put(journal+'.result',terminal);writeEvents(journal,12);
+ }
+ const partial=['completed','completed','unconfirmed','completed'].map((status,i)=>({index:i+1,requestId:randomUUID(),status,answerPresent:status==='completed'}));
+ writeFileSync(join(f.dir,'generation-068.log'),['EVIDENCE_DIR=unreceipted',...partial.map(row=>JSON.stringify(row))].join('\n')+'\n');
+ const lease=tryDeviceLease(f.leaseDir,'device'),runId=randomUUID(),leaseName='device-'+hash('device')+'.lease';
+ const heldLease=readFileSync(join(f.leaseDir,leaseName));assert.ok(lease.release());
+ const journal=join(f.leaseDir,'managed-council-'+runId+'.json');
+ const intent={...f.disk,...managedCouncilIdentity(parseManagedCouncil(f.council)),runId,leaseId:lease.leaseId,coordinatorPid:20,createdAt:at};
+ const terminal={...intent,status:'partial',service:{reason:'operator-stop',accepted:4,completed:3,rows:partial.map(({requestId,status})=>({requestId,status}))}};
+ put(journal,intent);put(journal+'.result',terminal);writeEvents(journal,4);
+ const {dir,root,options}=moveToHistoricalArchive(f,soaks);
+ const archiveTerminal=join(root,'leases',basename(journal)+'.result');
+ const cli=fileURLToPath(new URL('../scripts/inspect-w39-interruption.mjs',import.meta.url));
+ const inspect=(...flags)=>{
+  const child=spawnSync(process.execPath,[cli,dir,pin,'--historical-copy-of',options.copyOf,...flags],{encoding:'utf8',timeout:15000});
+  assert.equal(child.status,0,child.stderr);return JSON.parse(child.stdout);
+ };
+ const unresolved=inspect();assert.equal(unresolved.recoveryPlan.state,'execution-unconfirmed');
+ const report=inspect('--run-id',runId);
+ assert.equal(report.verified.verifiedGenerations,67);assert.equal(report.verified.verifiedJobs,804);
+ assert.equal(report.verifiedRequests.length,804);assert.deepEqual(report.unreceiptedLogs,['generation-068.log']);
+ assert.equal(report.recoveryPlan.state,'confirmed-interrupted');assert.equal(report.evidence.generation,68);
+ assert.equal(report.evidence.confirmed.archivedLegacyTerminalBound,true);
+ assert.equal(report.evidence.confirmed.lease.status,'missing');
+ assert.deepEqual(report.evidence.requests.map(row=>[row.requestId,row.state]),partial.map(row=>[
+  row.requestId,row.status==='completed'?'recorded-legacy-terminal-completed':'execution-unconfirmed']));
+ assert.equal(report.retryAuthorized,false);assert.equal(report.leaseReleaseAuthorized,false);
+ rmSync(archiveTerminal);
+ const missingReceipt=inspect('--run-id',runId);
+ assert.equal(missingReceipt.recoveryPlan.state,'execution-unconfirmed');
+ assert.ok(missingReceipt.recoveryPlan.missing.includes('terminal-receipt'));
+ assert.equal(missingReceipt.recoveryPlan.verifiedJobs,804);
+ put(archiveTerminal,{...terminal,service:{...terminal.service,rows:[...terminal.service.rows].reverse()}});
+ assert.equal(inspect('--run-id',runId).evidence.confirmed.archivedLegacyTerminalBound,false);
+ put(archiveTerminal,terminal);writeFileSync(join(root,'leases',leaseName),heldLease);
+ const contradicted=inspect('--run-id',runId);
+ assert.equal(contradicted.evidence.confirmed.archivedLegacyTerminalBound,false);
+ assert.ok(contradicted.recoveryPlan.conflicts.includes('released-lease-still-present'));
+ assert.equal(contradicted.recoveryPlan.verifiedJobs,804);
+ rmSync(join(root,'leases',leaseName));
+ const logPath=join(dir,'generation-068.log'),log=readFileSync(logPath,'utf8');
+ writeFileSync(logPath,log.replace('"answerPresent":true','"answerPresent":false'));
+ assert.equal(inspect('--run-id',runId).recoveryPlan.state,'evidence-corrupt');
 });
 
 test('run, lease and request are correlated, with active and absent process observations kept distinct',t=>{

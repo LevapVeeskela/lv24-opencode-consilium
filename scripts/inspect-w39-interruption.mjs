@@ -14,7 +14,7 @@ export function inspectInterruption(dir,pin,options={}){
  const verified=verifyEndurance(dir,pin,{allowIncomplete:true,copyOf:options.copyOf,collectIdentity:v=>{context=v;}});
  const receipts=new Set(names.filter(n=>/^generation-\d{3}\.json$/.test(n)));
  const unreceiptedLogs=names.filter(n=>/^generation-\d{3}\.log$/.test(n)&&!receipts.has(n.replace(/\.log$/,'.json'))).sort();
- const evidence=verified.enduranceCompleted?null:correlateInterruption(dir,unreceiptedLogs,context,options);
+ const evidence=verified.enduranceCompleted?null:correlateInterruption(dir,unreceiptedLogs,context,{...options,archived:options.copyOf!==undefined});
  if(JSON.stringify(names)!==JSON.stringify(inventory(dir))){
   const error=new Error('Campaign inventory changed');error.code='EBUSY';throw error;
  }
@@ -36,7 +36,7 @@ function campaignState(report){
  if(v?.status==='verified-prefix-of-failed-campaign')return 'confirmed-failed';
  if(e?.confirmed.generationBound&&e.confirmed.terminalCleanupRecorded&&
     (e.confirmed.terminalStatus==='cancelled'||['operator-stop','deadline-or-cancelled'].includes(e.confirmed.terminalReason)&&['completed','partial'].includes(e.confirmed.terminalStatus)))return 'confirmed-interrupted';
- if(e?.requests.some(r=>r.state==='recorded-completed'))return 'partial-execution';
+ if(e?.requests.some(r=>['recorded-completed','recorded-legacy-terminal-completed'].includes(r.state)))return 'partial-execution';
  return 'execution-unconfirmed';
 }
 

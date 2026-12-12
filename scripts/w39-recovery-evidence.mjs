@@ -32,6 +32,7 @@ function readLog(raw,generation){
    break;
   }
   assert.ok(i<12&&value.index===i+1&&runUuid(value.requestId)&&statuses.includes(value.status)&&typeof value.answerPresent==='boolean','Invalid request row');
+  assert.ok(value.status!=='completed'||value.answerPresent,'Completed client row lacks an answer');
   rows.push({generation,requestId:value.requestId,clientStatus:value.status});
  }
  // The log's paths are hints only. Never read an unreceipted path supplied by it.
@@ -58,7 +59,7 @@ function inspectObservation(observe,ports,hints){
  return {status:'observed',processes,listeners};
 }
 
-export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operatorRunId,observe}={}){
+export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operatorRunId,observe,archived=false}={}){
  const {plan,manifest,profile,service,leaseDir,runIds,requests:verifiedRequests}=context;
  const conflicts=new Set(),missing=new Set(),unavailable=new Set(),corrupt=new Set();
  const notes={conflicts,missing,unavailable,corrupt};
@@ -182,20 +183,6 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
   if(seen.has(requestId))conflicts.add('duplicate-request-id');
   rows.push({generation,requestId,clientStatus:null,ledger:readRequest(requestId)});
  }
- let generationBound=false;
- const requests=rows.map(({ledger,duplicate,...row})=>{
-  const terminalStatus=terminalRows.get(row.requestId)??null,workerObserved=workers.has(row.requestId);
-  const bindingMatches=ledger&&journal&&['runId','leaseId','deviceId','configurationHash','caseHash'].every(k=>ledger[k]===journal[k]);
-  if(row.clientStatus!==null&&(bindingMatches||logRuns.has(runId)&&terminalStatus!==null))generationBound=true;
-  const disagrees=duplicate||ledger&&journal&&!bindingMatches||row.clientStatus==='completed'&&terminal&&terminalStatus!=='completed'||
-   terminalStatus&&ledger&&terminalStatus!==ledger.status||ledger?.status==='completed'&&journal?.requestLedgerVersion===1&&!workerObserved||
-   bindingMatches&&ledger.status==='skipped'&&workerObserved||row.clientStatus==='completed'&&ledger?.status!=null&&ledger.status!=='completed';
-  if(disagrees)conflicts.add('request-evidence-mismatch');
-  if(!ledger)missing.add('durable-request-identity');
-  const state=disagrees?'contradictory':bindingMatches&&ledger.status==='completed'&&workerObserved?'recorded-completed':
-   bindingMatches&&ledger.status==='skipped'?'recorded-skipped':ledger||row.clientStatus==='completed'||workerObserved?'execution-unconfirmed':'unverified';
-  return {...row,state,terminalStatus,workerObserved,ledgerStatus:ledger?.status??null};
- });
  for(const [path,{raw,limit}] of snapshots){
   try{if(readEvidence(path,limit)!==raw)unavailable.add('snapshot-changed');}
   catch(e){if(raw!==null||e?.code!=='ENOENT')unavailable.add('snapshot-changed');}
@@ -209,13 +196,36 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
   try{if(!same(lease,inspectDeviceLease(leaseDir,plan.deviceId)))unavailable.add('snapshot-changed');}
   catch{unavailable.add('snapshot-changed');}
  }
+ // Legacy receipts did not carry worker request IDs or ledger claims. Only
+ // an explicit archived candidate and its complete ordered terminal rows can
+ // link such a generation. The linkage never creates a campaign checkpoint.
+ const archivedLegacyTerminalBound=archived&&operatorRunId!==undefined&&runId===operatorRunId&&
+  journal!==undefined&&journal.requestLedgerVersion===undefined&&terminal!==undefined&&
+  conflicts.size===0&&corrupt.size===0&&unavailable.size===0&&rows.length>0&&
+  rows.every(row=>!row.ledger)&&same([...terminalRows],rows.map(row=>[row.requestId,row.clientStatus]));
+ let generationBound=archivedLegacyTerminalBound;
+ const requests=rows.map(({ledger,duplicate,...row})=>{
+  const terminalStatus=terminalRows.get(row.requestId)??null,workerObserved=workers.has(row.requestId);
+  const bindingMatches=ledger&&journal&&['runId','leaseId','deviceId','configurationHash','caseHash'].every(k=>ledger[k]===journal[k]);
+  if(row.clientStatus!==null&&(bindingMatches||logRuns.has(runId)&&terminalStatus!==null))generationBound=true;
+  const disagrees=duplicate||ledger&&journal&&!bindingMatches||row.clientStatus==='completed'&&terminal&&terminalStatus!=='completed'||
+   terminalStatus&&ledger&&terminalStatus!==ledger.status||ledger?.status==='completed'&&journal?.requestLedgerVersion===1&&!workerObserved||
+   bindingMatches&&ledger.status==='skipped'&&workerObserved||row.clientStatus==='completed'&&ledger?.status!=null&&ledger.status!=='completed';
+  if(disagrees)conflicts.add('request-evidence-mismatch');
+  if(!ledger)missing.add('durable-request-identity');
+  const state=disagrees?'contradictory':bindingMatches&&ledger.status==='completed'&&workerObserved?'recorded-completed':
+   bindingMatches&&ledger.status==='skipped'?'recorded-skipped':
+   archivedLegacyTerminalBound&&terminalStatus==='completed'?'recorded-legacy-terminal-completed':
+   ledger||row.clientStatus==='completed'||workerObserved||archivedLegacyTerminalBound?'execution-unconfirmed':'unverified';
+  return {...row,state,terminalStatus,workerObserved,ledgerStatus:ledger?.status??null};
+ });
  if(!generationBound)missing.add('generation-run-binding');
  const coordinator=observations.processes?.find(p=>p.role==='coordinator');
  const live=coordinator?.status==='identity-matches'&&lease?.status==='present'&&lease.leaseId===journal?.leaseId&&
   !observations.listeners.some(p=>p.ownerUnavailable)&&observations.listeners.some(p=>p.port===service.port&&same(p.owners,[coordinator.pid]));
  return {generation,runId,leaseId:runUuid(journal?.leaseId)?journal.leaseId:null,
   configurationHash:digest(journal?.configurationHash)?journal.configurationHash:null,caseHash:digest(journal?.caseHash)?journal.caseHash:null,
-  requests,confirmed:{generationBound,intentObserved:!!journal,terminalObserved:!!terminal,terminalCleanupRecorded:cleanup,terminalStatus:typeof terminal?.status==='string'?terminal.status:null,terminalReason,lease:lease??null,observations},
+  requests,confirmed:{generationBound,archivedLegacyTerminalBound,intentObserved:!!journal,terminalObserved:!!terminal,terminalCleanupRecorded:cleanup,terminalStatus:typeof terminal?.status==='string'?terminal.status:null,terminalReason,lease:lease??null,observations},
   assumptions:[...(operatorRunId?['operator-run-id-is-a-candidate']:[]),...(logRuns.size?['log-run-id-is-unqualified']:[])],
   conflicts:[...conflicts],missing:[...missing],unavailable:[...unavailable],corrupt:[...corrupt],live};
 }

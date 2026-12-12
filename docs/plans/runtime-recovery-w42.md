@@ -22,6 +22,8 @@ node scripts/inspect-w39-interruption.mjs <absolute-copy-directory> <plan-sha256
 
 Use the original path syntax of the host platform. Keep the copy in an operator-owned directory and use real directories for the staged subfolders. In this mode the inspector reads the staged files, validates the original path correlations, and refuses `--observe-local`. Copied lease and journal data describe the archived snapshot. The standalone verifier also accepts `--historical-copy-of`.
 
+For a legacy archive without a durable request ledger, provide `--run-id <UUID>` once the archived candidate journal has been identified. The inspector binds an unreceipted generation to that candidate only when the complete ordered client request IDs and statuses agree with the terminal receipt and the journal and lease checks yield no contradiction. Requests marked `recorded-legacy-terminal-completed` have matching archived client and terminal records. They remain outside the qualified prefix. If the receipt is incomplete, the order differs, or the copied lease contradicts the cleanup claim, leave the generation open for reconciliation.
+
 The JSON report includes the pinned campaign, manifest digest, generation, durable run and lease IDs, case and configuration hashes, classified requests, and observed terminal and cleanup evidence. A valid read-only inspection can report active, partial, unresolved or contradictory execution. Exit code 2 reports a problem opening or validating the campaign itself. Check `recoveryPlan.state` and `recoveryPlan.disposition` on every invocation, including exit code 0.
 
 | State | Evidence |
