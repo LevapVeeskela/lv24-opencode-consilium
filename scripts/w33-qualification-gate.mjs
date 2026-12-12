@@ -5,8 +5,8 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {readBoundedRegularFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
+import {readEvidenceBytes} from './read-evidence-bytes.mjs';
 
 export const STRATA=Object.freeze(['coding','code-review','debugging','architecture','security-review','mathematics','planning','dependency-analysis','translation','writing','rag','structured-output','tool-selection','multi-step-workflow']);
 export const ARMS=Object.freeze(['single','self-review','independent-vote','reviewer','chair','mixed-chair','adaptive']);
@@ -22,6 +22,7 @@ const cellKey=(rep,arm,caseId)=>JSON.stringify([rep,arm,caseId]);
 const fixedCalls={'single':1,'self-review':2,'independent-vote':3,'reviewer':2,'chair':3,'mixed-chair':3};
 function document(text){
  assert.equal(typeof text,'string');assert.ok(Buffer.byteLength(text)<=1024*1024,'Document too large');
+ assert.ok(!text.startsWith('\uFEFF'),'W33 metadata must be UTF-8 without BOM');
  return {value:parseStrictJson(text),sha256:digest(text)};
 }
 /** Hash the exact ordered, normalized case inventory, not hidden prompts. */
@@ -111,15 +112,17 @@ function evaluateSplit(commitmentText,scoreText,split,selected){
 
 /** Inputs are metadata and scores only. Gate cannot establish independence,
  * correctness of labels, real execution safety, or custody by itself. */
-export function evaluateQualification(expectedValidationSha256,validationCommitment,validationScores,holdoutCommitment,holdoutScores){
+export function evaluateQualification(expectedValidationSha256,validationCommitment,validationScores,{expectedSelectionSha256,holdoutCommitment,holdoutScores}={}){
  assert.ok(hash(expectedValidationSha256),'Caller-pinned validation commitment SHA-256 required');
  const precommit=inspectValidationCommitment(validationCommitment);
  assert.equal(precommit.validationCommitmentSha256,expectedValidationSha256,'Validation commitment differs from externally pinned precommitment');
  const v=evaluateSplit(validationCommitment,validationScores,'validation');
  const selection={schemaVersion:2,validationCommitmentSha256:v.commitmentSha256,validationScoreSha256:v.scoreSha256,configurationSha256:v.commitment.configurationSha256,holdoutCorpusSha256:v.commitment.holdoutCorpusSha256,holdoutCaseInventorySha256:v.commitment.holdoutCaseInventorySha256,candidate:v.candidate};
  const result={schemaVersion:2,precommitmentTimingVerified:false,execution:false,network:false,qualification:false,independenceVerified:false,validation:{results:v.results,selection,selectionSha256:digest(JSON.stringify(selection))},limitations:['custodian-supplied-labels-and-metrics','case-id-disjointness-not-semantic-independence','external-pin-not-timestamp-or-custodian-authentication','no-inference-or-safety-attestation','no-automatic-production-configuration']};
- if(holdoutCommitment===undefined&&holdoutScores===undefined)return {...result,status:v.candidate?'candidate-eligible-on-submitted-scores':'validation-failed'};
+ if(expectedSelectionSha256===undefined&&holdoutCommitment===undefined&&holdoutScores===undefined)return {...result,status:v.candidate?'candidate-eligible-on-submitted-scores':'validation-failed'};
  assert.ok(v.candidate&&typeof holdoutCommitment==='string'&&typeof holdoutScores==='string','Holdout requires frozen eligible candidate and both documents');
+ assert.ok(hash(expectedSelectionSha256),'Caller-pinned selection SHA-256 required for holdout');
+ assert.equal(result.validation.selectionSha256,expectedSelectionSha256,'Selection differs from externally pinned validation result');
  const h=evaluateSplit(holdoutCommitment,holdoutScores,'holdout',selection);
  assert.equal(h.commitment.configurationSha256,v.commitment.configurationSha256,'Configuration changed');
  assert.notEqual(h.commitment.corpusSha256,v.commitment.corpusSha256,'Corpus reused');
@@ -131,7 +134,8 @@ export function evaluateQualification(expectedValidationSha256,validationCommitm
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const [mode,...args]=process.argv.slice(2);
- const read=f=>{assert.ok(typeof f==='string'&&isAbsolute(f),'Absolute file path required');return readBoundedRegularFile(f,1024*1024).text;};
+ const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+ const read=f=>{assert.ok(typeof f==='string'&&isAbsolute(f),'Absolute file path required');return decoder.decode(readEvidenceBytes(f,1024*1024));};
  if(mode==='--inventory'){
   assert.equal(args.length,1);
   console.log(JSON.stringify({caseInventorySha256:caseInventorySha256(document(read(args[0])).value),execution:false,qualification:false}));
@@ -139,9 +143,11 @@ if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
   assert.equal(args.length,1);
   console.log(JSON.stringify(inspectValidationCommitment(read(args[0])),null,2));
  }else{
-  if(mode!=='--expected-validation-sha256'||![3,5].includes(args.length))throw Error('Usage: --inventory <cases.json> | --precommit <validation commitment> | --expected-validation-sha256 <pinned sha256> <validation commitment> <validation scores> [<holdout commitment> <holdout scores>]');
-  const [pin,...files]=args;
-  const r=evaluateQualification(pin,...files.map(read));
+  const [pin,validation,scores,flag,selection,holdout,holdoutScores]=args;
+  const withHoldout=args.length===7&&flag==='--expected-selection-sha256'&&hash(selection);
+  if(mode!=='--expected-validation-sha256'||(args.length!==3&&!withHoldout))throw Error('Usage: --inventory <cases.json> | --precommit <validation commitment> | --expected-validation-sha256 <pinned sha256> <validation commitment> <validation scores> [--expected-selection-sha256 <frozen selection sha256> <holdout commitment> <holdout scores>]');
+  const r=evaluateQualification(pin,read(validation),read(scores),withHoldout?
+   {expectedSelectionSha256:selection,holdoutCommitment:read(holdout),holdoutScores:read(holdoutScores)}:undefined);
   console.log(JSON.stringify(r,null,2));
   if(['validation-failed','holdout-failed'].includes(r.status))process.exitCode=2;
  }

@@ -8,7 +8,7 @@ The original [frozen protocol](runtime-quality-w33-protocol.md) is unchanged. Th
 2. Before scoring, the custodian records a timestamped commitment to the validation corpus and a separate precommitted digest of the withheld holdout corpus (including rubric and labels). Record case IDs and safety flags, paired order, model/runtime file fingerprints, settings, prompt templates, execution environment, and frozen code/configuration revision. The configuration digest identifies the entire comparable plan. This tool cannot authenticate a custodian or prove the timing of those commitments.
 3. An operator runs the fixed validation plan only after resource admission. Use the same seven arms and two repetitions, no retries, with measured end-to-end latency including relevant model loads, queue waits, inference and cleanup. Use actual deterministic coding tests and safe tool fixtures where applicable, not text-only approximations of execution safety.
 4. Custodian scores the answers under the rubric independently. Export only the commitment metadata and score grid described below to the CPU gate. Keep raw prompts, labels, responses, detailed safety traces and usage receipts in the custodian-controlled evidence store. Confirm raw evidence before accepting reported scores.
-5. Freeze the selected candidate, exact validation report digest and entire configuration digest. If no candidate is eligible, do not open the holdout for tuning. If eligible, score only the frozen candidate and the single-model comparator (one arm if single was selected) on the withheld, previously committed corpus. No new tuning or substitute candidate after failure.
+5. Before opening the holdout, store the emitted `validation.selectionSha256` in the same independent, time-recorded evidence system as the validation commitment. It binds the chosen candidate, exact validation score bytes, and configuration. If a candidate is eligible, score it and the single-model comparator on the previously committed corpus. A single-model selection needs one arm. If no candidate is eligible, keep the holdout sealed.
 
 ## Metadata format (JSON, UTF-8 without BOM)
 
@@ -63,9 +63,9 @@ After validation scoring, use the previously recorded pin:
 
     node scripts/w33-qualification-gate.mjs --expected-validation-sha256 <pinned-validation-sha256> <absolute-validation-commitment.json> <absolute-validation-scores.json>
 
-After selection freeze and independent holdout scoring:
+After selection freeze and independent holdout scoring, retrieve both retained pins. Use the original selection pin even if the submitted validation packet now produces a different digest.
 
-    node scripts/w33-qualification-gate.mjs --expected-validation-sha256 <same-pinned-validation-sha256> <absolute-validation-commitment.json> <absolute-validation-scores.json> <absolute-holdout-commitment.json> <absolute-holdout-scores.json>
+    node scripts/w33-qualification-gate.mjs --expected-validation-sha256 <same-pinned-validation-sha256> <absolute-validation-commitment.json> <absolute-validation-scores.json> --expected-selection-sha256 <retained-selection-sha256> <absolute-holdout-commitment.json> <absolute-holdout-scores.json>
 
 The commitment and result schema advance to 2; score files remain schema 1. The old unpinned CLI syntax fails closed. No thresholds, arms, repetitions or scoring rules have changed, and the frozen protocol is untouched. No independent validation or holdout results have yet been received. The gate cannot prove time of precommitment, identity of the custodian, correspondence of hidden content to its digest, or actual independent scoring.
 

@@ -28,25 +28,30 @@ function fixture(split='validation',selection){
  return {c,rows};
 }
 const encode=({c,rows})=>{const text=JSON.stringify(c);return [text,JSON.stringify({schemaVersion:1,commitmentSha256:hash(text),rows})];};
+const holdout=(expectedSelectionSha256,fixture)=>{
+ const [holdoutCommitment,holdoutScores]=encode(fixture);
+ return {expectedSelectionSha256,holdoutCommitment,holdoutScores};
+};
 test('validation selects best eligible paired arm; holdout binds the exact choice and configuration',()=>{
  const v=fixture(),args=encode(v),r=evaluateQualification(...args);
  assert.equal(r.status,'candidate-eligible-on-submitted-scores');
  assert.equal(r.validation.selection.candidate,'reviewer');
  assert.equal(r.qualification,false);assert.equal(r.independenceVerified,false);assert.equal(r.execution,false);assert.equal(r.network,false);
  const h=fixture('holdout',r.validation.selection);
- assert.equal(evaluateQualification(...args,...encode(h)).status,'both-score-gates-pass');
+ const qualify=()=>evaluateQualification(...args,holdout(r.validation.selectionSha256,h));
+ assert.equal(qualify().status,'both-score-gates-pass');
  h.c.configurationSha256='d'.repeat(64);
- assert.throws(()=>evaluateQualification(...args,...encode(h)),/Configuration changed/);
+ assert.throws(qualify,/Configuration changed/);
  h.c.configurationSha256=v.c.configurationSha256;
  h.c.selectionSha256='d'.repeat(64);
- assert.throws(()=>evaluateQualification(...args,...encode(h)),/not bound/);
+ assert.throws(qualify,/not bound/);
  h.c.selectionSha256=r.validation.selectionSha256;
  h.c.corpusSha256=v.c.corpusSha256;
- assert.throws(()=>evaluateQualification(...args,...encode(h)),/Corpus reused/);
+ assert.throws(qualify,/Corpus reused/);
  h.c.corpusSha256='c'.repeat(64);
  const old=h.c.cases[0].id;h.c.cases[0].id=v.c.cases[0].id;
  for(const row of h.rows)if(row.caseId===old)row.caseId=h.c.cases[0].id;
- assert.throws(()=>evaluateQualification(...args,...encode(h)),/Overlapping case/);
+ assert.throws(qualify,/Overlapping case/);
 });
 test('accuracy, usage, safety and end-to-end p95 independently disqualify candidates',()=>{
  const v=fixture();
@@ -77,10 +82,10 @@ test('holdout cannot substitute a candidate after scores fail; missing baseline 
  const v=fixture(),args=encode(v),r=evaluateQualification(...args);
  const h=fixture('holdout',r.validation.selection);
  for(const row of h.rows)if(row.arm===r.validation.selection.candidate&&row.rep===2)row.correct=false;
- const out=evaluateQualification(...args,...encode(h));assert.equal(out.status,'holdout-failed');assert.equal(out.holdout.candidate,'reviewer');assert.equal(out.qualification,false);
+ const out=evaluateQualification(...args,holdout(r.validation.selectionSha256,h));assert.equal(out.status,'holdout-failed');assert.equal(out.holdout.candidate,'reviewer');assert.equal(out.qualification,false);
  for(const row of v.rows)if(row.arm==='single'&&row.rep===1)row.metrics=null;
  const denied=evaluateQualification(...encode(v));assert.equal(denied.status,'validation-failed');assert.equal(denied.validation.selection.candidate,null);
- assert.throws(()=>evaluateQualification(...encode(v),...encode(h)),/eligible candidate/);
+ assert.throws(()=>evaluateQualification(...encode(v),holdout(r.validation.selectionSha256,h)),/eligible candidate/);
 });
 test('missing usage is conservatively counted in token tie-break, not rewarded',()=>{
  const v=fixture();
@@ -104,14 +109,26 @@ test('precommit inspection and pinned validation reject coherent post-hoc corpus
  assert.equal(r.validation.selection.holdoutCaseInventorySha256,pre.holdoutCaseInventorySha256);
  const h=fixture('holdout',r.validation.selection);
  h.c.corpusSha256='f'.repeat(64);
- assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...args,...encode(h)),/Holdout corpus differs/);
+ const qualify=()=>evaluatePinned(pre.validationCommitmentSha256,...args,holdout(r.validation.selectionSha256,h));
+ assert.throws(qualify,/Holdout corpus differs/);
  h.c.corpusSha256=v.c.holdoutCorpusSha256;
  const previous=h.c.cases[0].id;h.c.cases[0].id='substituted';
  for(const row of h.rows)if(row.caseId===previous)row.caseId='substituted';
- assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...args,...encode(h)),/case inventory differs/);
+ assert.throws(qualify,/case inventory differs/);
  v.c.holdoutCorpusSha256='f'.repeat(64);
  assert.throws(()=>evaluatePinned(pre.validationCommitmentSha256,...encode(v)),/externally pinned/);
  assert.throws(()=>evaluatePinned('',...args),/Caller-pinned/);
+});
+test('a coherently rehashed score and holdout packet cannot replace externally frozen selection',()=>{
+ const v=fixture(),original=evaluateQualification(...encode(v));
+ // Leave the winning arm unchanged so checking just the arm would miss this.
+ v.rows.find(row=>row.arm==='reviewer').metrics.inputTokens++;
+ const revised=encode(v),updated=evaluateQualification(...revised);
+ assert.equal(updated.validation.selection.candidate,original.validation.selection.candidate);
+ assert.notEqual(updated.validation.selectionSha256,original.validation.selectionSha256);
+ const h=fixture('holdout',updated.validation.selection);
+ assert.throws(()=>evaluateQualification(...revised,holdout(undefined,h)),/Caller-pinned selection/);
+ assert.throws(()=>evaluateQualification(...revised,holdout(original.validation.selectionSha256,h)),/externally pinned validation result/);
 });
 test('schema 2 requires precommitted holdout corpus and inventory before selection',()=>{
  const v=fixture();
@@ -136,4 +153,15 @@ test('real CPU-only CLI supports precommit inspection and requires the retained 
  const result=cli('--expected-validation-sha256',pin,files[0],files[1]);assert.equal(result.status,0);assert.equal(JSON.parse(result.stdout).qualification,false);
  assert.notEqual(cli(files[0],files[1]).status,0);
  assert.notEqual(cli('--expected-validation-sha256','0'.repeat(64),files[0],files[1]).status,0);
+ const {selection,selectionSha256}=JSON.parse(result.stdout).validation;
+ const holdoutFiles=['holdout.json','holdout-scores.json'].map(f=>join(dir,f));
+ encode(fixture('holdout',selection)).forEach((value,i)=>writeFileSync(holdoutFiles[i],value));
+ const withHoldout=cli('--expected-validation-sha256',pin,files[0],files[1],'--expected-selection-sha256',selectionSha256,...holdoutFiles);
+ assert.equal(withHoldout.status,0,withHoldout.stderr);
+ assert.equal(JSON.parse(withHoldout.stdout).status,'both-score-gates-pass');
+ assert.notEqual(cli('--expected-validation-sha256',pin,files[0],files[1],...holdoutFiles).status,0);
+ writeFileSync(files[1],'\uFEFF'+args[1]);
+ const withBom=cli('--expected-validation-sha256',pin,files[0],files[1],'--expected-selection-sha256',selectionSha256,...holdoutFiles);
+ assert.notEqual(withBom.status,0);
+ assert.match(withBom.stderr,/without BOM/);
 });

@@ -2,29 +2,18 @@
  * network requests or release authority; trusted evidence directory required. */
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {constants,closeSync,readSync,fstatSync,lstatSync,realpathSync} from 'node:fs';
+import {lstatSync,realpathSync} from 'node:fs';
 import {join,isAbsolute} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {openCheckedFile,sameFile} from '../dist/infrastructure/bounded-regular-file.js';
 import {parseStrictJson} from '../dist/shared/strict-json.js';
 import {parseTapSummary,parsePythonSummary,EXTERNAL_GATES} from './release-readiness.mjs';
+import {readEvidenceBytes} from './read-evidence-bytes.mjs';
+export {readEvidenceBytes} from './read-evidence-bytes.mjs';
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const hex=s=>typeof s==='string'&&/^[a-f0-9]{64}$/.test(s);
 const int=(n,min,max)=>Number.isSafeInteger(n)&&n>=min&&n<=max;
 const exact=(v,ks)=>v!==null&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).length===ks.length&&ks.every(k=>Object.hasOwn(v,k));
 const stages=['build','javascript','python','architecture','package','mcp-stdio'];
-const equalStat=(a,b)=>sameFile(a,b)&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
-export function readEvidenceBytes(path,limit=16*1024*1024){
- assert.ok(int(limit,1,16*1024*1024),'Invalid evidence bound');
- const {fd,stat}=openCheckedFile(path,constants.O_RDONLY,limit);
- try{
-  const b=Buffer.alloc(Number(stat.size)+1);let n=0;
-  while(n<b.length){const got=readSync(fd,b,n,b.length-n,null);if(!got)break;n+=got;}
-  const end=fstatSync(fd,{bigint:true}),named=lstatSync(path,{bigint:true});
-  assert.ok(n===Number(stat.size)&&named.isFile()&&equalStat(stat,end)&&equalStat(end,named),'Evidence changed');
-  return b.subarray(0,n);
- }finally{closeSync(fd);}
-}
 const decode=b=>new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(b);
 const lastJson=s=>parseStrictJson(s.trim().split(/\r?\n/).at(-1));
 const quantile=(a,f)=>[...a].sort((x,y)=>x-y)[Math.ceil(a.length*f)-1];
