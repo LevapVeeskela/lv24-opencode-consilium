@@ -382,11 +382,16 @@ test('telemetry-bound receipts require valid resource samples, queue sequence an
 
 test('W39 telemetry verifies cadence and full duration and derives coordinator memory growth',t=>{
  const {dir,pin,rows,save}=telemetryFixture(t,2);
+ const runningSample=rows.find(row=>row.phase==='running').sample;
+ Object.assign(runningSample,{ramFreeMiB:40,vramFreeMiB:30,hostCpuPercent:75,gpuTempC:72});
+ Object.assign(rows.at(-1).sample,{ramFreeMiB:120,vramFreeMiB:90});
  save();
  const report=verifyEndurance(dir,pin);
+ const hostResources={ramFree:{startMiB:100,minMiB:40,endMiB:120,peakConsumptionDeltaMiB:60,endConsumptionDeltaMiB:-20},
+  vramFree:{startMiB:100,minMiB:30,endMiB:90,peakConsumptionDeltaMiB:70,endConsumptionDeltaMiB:10},peakHostCpuPercent:75,peakGpuTempC:72};
  assert.deepEqual(report.telemetry,{generations:[{generation:1,startSeconds:0,endSeconds:61,samples:3,maxGapMs:31000,
-  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}}],
-  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000}});
+  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000},hostResources}],
+  coordinatorRss:{startBytes:40000000,peakBytes:70000000,endBytes:50000000,peakGrowthBytes:30000000,retainedGrowthBytes:10000000},hostResources});
  const running=rows.find(row=>row.phase==='running'),terminal=rows.at(-1);
  running.elapsedSeconds=1;save();assert.throws(()=>verifyEndurance(dir,pin),/Host telemetry gap/);
  running.elapsedSeconds=15;terminal.elapsedSeconds=30;save();assert.throws(()=>verifyEndurance(dir,pin),/does not cover the drill duration/);
@@ -394,8 +399,20 @@ test('W39 telemetry verifies cadence and full duration and derives coordinator m
  save();assert.throws(()=>verifyEndurance(dir,pin),/Invalid host telemetry sample/);
 });
 
+test('W39 empty verified prefix reports unavailable resource summaries, not zero measurements',t=>{
+ const f=telemetryFixture(t,2);
+ rmSync(f.receiptPath);rmSync(f.resultPath);
+ const report=verifyEndurance(f.dir,f.pin,{allowIncomplete:true});
+ assert.equal(report.verifiedJobs,0);
+ assert.deepEqual(report.telemetry,{generations:[],coordinatorRss:null,hostResources:null});
+});
+
 test('W39 checkpoint and verification reject overlapping generation telemetry and premature campaign terminal time',t=>{
  const first=telemetryFixture(t,2),second=telemetryFixture(t,2);
+ Object.assign(first.rows.find(row=>row.phase==='running').sample,{ramFreeMiB:60,vramFreeMiB:70,hostCpuPercent:80,gpuTempC:50});
+ Object.assign(second.rows[0].sample,{ramFreeMiB:130,vramFreeMiB:110});
+ Object.assign(second.rows.find(row=>row.phase==='running').sample,{ramFreeMiB:20,vramFreeMiB:40,hostCpuPercent:65,gpuTempC:78});
+ Object.assign(second.rows.at(-1).sample,{ramFreeMiB:90,vramFreeMiB:120});
  first.save();second.save();
  const campaign=JSON.parse(readFileSync(first.resultPath)),receipt=JSON.parse(readFileSync(second.receiptPath));
  rmSync(first.resultPath);
@@ -418,7 +435,12 @@ test('W39 checkpoint and verification reject overlapping generation telemetry an
  put(join(first.dir,'generation-002.json'),receipt);
  Object.assign(campaign,{rows:[...campaign.rows,receipt],generations:2,completedJobs:24,elapsedSeconds:122});
  put(first.resultPath,campaign);
- assert.equal(verifyEndurance(first.dir,first.pin).verifiedJobs,24);
+ const verified=verifyEndurance(first.dir,first.pin);
+ assert.equal(verified.verifiedJobs,24);
+ assert.deepEqual(verified.telemetry.hostResources,{
+  ramFree:{startMiB:100,minMiB:20,endMiB:90,peakConsumptionDeltaMiB:80,endConsumptionDeltaMiB:10},
+  vramFree:{startMiB:100,minMiB:40,endMiB:120,peakConsumptionDeltaMiB:60,endConsumptionDeltaMiB:-20},
+  peakHostCpuPercent:80,peakGpuTempC:78});
  save(60);put(join(first.dir,'generation-002.json'),receipt);put(first.resultPath,campaign);
  assert.throws(()=>verifyEndurance(first.dir,first.pin),/overlaps the previous generation/);
  save(61);put(join(first.dir,'generation-002.json'),receipt);

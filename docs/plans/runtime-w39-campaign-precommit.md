@@ -61,9 +61,15 @@ must begin at or after the previous generation's last sample. The campaign
 summary must cover its last recorded terminal sample. The verifier reports the
 coordinator's initial, peak and terminal RSS and the corresponding growth
 per generation and across the verified prefix. These readings cover the
-coordinator process. Model processes and other host workloads are reflected
-in the host and GPU free-memory readings. Legacy plans remain readable with
-their original evidence requirements.
+coordinator process. The report also summarizes initial, minimum and final
+free RAM/VRAM, peak and final consumption deltas relative to the initial
+sample, peak host CPU utilization and peak GPU temperature, per generation
+and across the verified prefix. These are sampled host-wide values, not
+continuous maxima or model/worker attribution. Negative final consumption
+deltas indicate more free memory than at baseline, not a negative allocation.
+Model processes and other host workloads are reflected in the host and GPU
+free-memory readings. Legacy plans remain readable with their original
+evidence requirements.
 
 Reconcile the original W39 interruption and obtain operator authorization
 before any live stage. The live runner has not yet been qualified on hardware.
