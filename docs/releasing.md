@@ -46,21 +46,32 @@ first release creates the project. Details: [`docs/pypi.md`](pypi.md).
    `python/tests/test_cli.py` (expected `__version__`), README/ru/zh (container
    tag, agent card, changelog) and the changelog entry.
 
-3. Verify and push:
+3. Commit the candidate and check the exact SHA from a clean checkout.
 
    ```bash
-   npm test
-   npm run package:verify
-   python -m unittest discover -s python/tests
-   git status --short            # review every path first
-   git add <the files of this release>   # explicit paths, not "git add -A"
-   git commit -m "*[OC] - vX.Y.Z: ..."
-   git push origin master
-   git tag vX.Y.Z
-   git push origin vX.Y.Z
+   git status --short
+   git rev-parse HEAD
+   npm run release:readiness -- --execute
+   node scripts/verify-release-readiness.mjs <absolute-evidence-directory> <candidate-sha>
    ```
 
-4. Create a GitHub release and publish it. Publishing the release triggers
+   Use separate clean work directories on Windows and WSL. Retain the report,
+   log digests, npm tarball and MCP evidence for the same SHA on both hosts.
+   Record the native OpenCode smoke, reciprocal offline upgrade, rollback and
+   Python distribution results alongside those receipts. The local gate leaves
+   hosted, independent, live and release-authorization checks open.
+
+4. Confirm the GitHub Actions and Packages limits block paid overage. Verify
+   applicable push integrations, including Snyk, have zero additional cost.
+   Inspect the remote `develop` and `master` tips and confirm both can
+   fast-forward. Once synchronized to the qualified SHA, run
+   `runtime-qualification.yml`, `worktree-tests.yml` and `python-test.yml`.
+   Check that each run reports the same candidate SHA and that all required jobs
+   passed. Stop if the SHA, permissions, billing settings or workflow results
+   differ from the approved release plan.
+
+5. After the owner authorizes publication, tag the qualified SHA and publish
+   the GitHub release. Publishing the release triggers
    `.github/workflows/npm-publish.yml` and `.github/workflows/pypi-publish.yml`,
    which build, test and publish the same version with provenance / OIDC.
    Already-published versions are skipped. The PyPI workflow waits (up to 30
@@ -72,20 +83,21 @@ first release creates the project. Details: [`docs/pypi.md`](pypi.md).
    > workflow files must already exist at that tag. Tag releases created after
    > the workflows were merged; for older tags, use the manual dispatch below.
 
-5. Manual fallback:
+6. Manual fallback for an authorized release:
 
    ```bash
    gh workflow run npm-publish.yml -f version=X.Y.Z
    gh workflow run pypi-publish.yml -f version=X.Y.Z
    ```
 
-6. Container image (manual, GHCR):
+7. Container image (manual, GHCR):
 
    ```bash
    gh workflow run container.yml -f version=X.Y.Z
    ```
 
-7. Verify:
+8. Verify the published versions, then apply the project's approved rollout and
+   verify the running version on each applicable installation.
 
    ```bash
    npm view lv24-opencode-consilium version
