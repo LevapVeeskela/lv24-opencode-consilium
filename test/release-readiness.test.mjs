@@ -39,6 +39,13 @@ test('Python gate checks actual named outcomes and the exact POSIX-only skip all
  assert.deepEqual(parsePythonSummary(win,'win32'),{tests:16,pass:16,failures:0,skipped:0});
  assert.deepEqual(parsePythonSummary(linux,'linux'),{tests:16,pass:15,failures:0,skipped:1});
  assert.deepEqual(parsePythonSummary(linux,'darwin'),{tests:16,pass:15,failures:0,skipped:1});
+ const toPython39=text=>text.replace(/\(test_cli\.MainTests\.\w+\)/g,'(test_cli.MainTests)');
+ assert.deepEqual(parsePythonSummary(toPython39(win),'win32'),{tests:16,pass:16,failures:0,skipped:0});
+ const legacyLinux=toPython39(linux);
+ assert.deepEqual(parsePythonSummary(legacyLinux,'linux'),{tests:16,pass:15,failures:0,skipped:1});
+ assert.throws(()=>parsePythonSummary(legacyLinux.replace('test_1 (','test_0 ('),'linux'),/Duplicate unittest identity/);
+ assert.throws(()=>parsePythonSummary(legacyLinux.replace(name,name+'_other'),'linux'),/platform skip/);
+ assert.throws(()=>parsePythonSummary(linux.replace('test_1 (','test_other ('),'linux'),/Mismatched qualified unittest identity/);
  for(const bad of [linux.replaceAll(name,'test_safety'),linux.replace('Windows .cmd shims only','missing Node.js'),linux.replace('skipped=1','skipped=2'),linux.replace('test_1 ('+prefix+'test_1)','test_0 ('+prefix+'test_0)')])assert.throws(()=>parsePythonSummary(bad,'linux'));
  assert.throws(()=>parsePythonSummary(linux,'win32'));assert.throws(()=>parsePythonSummary(win,'linux'));
  const compact='................\n----------------------------------------------------------------------\nRan 16 tests in 0.1s\n\nOK\n';

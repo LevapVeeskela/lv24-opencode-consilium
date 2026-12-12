@@ -130,9 +130,16 @@ export function parsePythonSummary(text,platform=process.platform,allowLegacyWin
   return {tests,failures:0};
  }
  assert.equal(rows.length,tests,'Missing or unexpected unittest outcomes');
- assert.equal(new Set(rows.map(r=>r[2])).size,tests,'Duplicate unittest identity');
- assert.ok(rows.every(r=>r[2].endsWith('.'+r[1])));
- const skipRows=rows.filter(r=>r[3]!=='ok').map(r=>[r[2],r[3]]);
+ // Python 3.9 prints the method separately from its class. Newer versions
+ // include the method in the descriptor as well.
+ const methodNames=new Set(rows.map(r=>r[1]));
+ const qualified=rows.some(r=>methodNames.has(r[2].split('.').at(-1)));
+ const outcomes=rows.map(([,method,descriptor,status])=>{
+  if(qualified)assert.ok(descriptor.endsWith('.'+method),'Mismatched qualified unittest identity');
+  return [qualified?descriptor:descriptor+'.'+method,status];
+ });
+ assert.equal(new Set(outcomes.map(([id])=>id)).size,tests,'Duplicate unittest identity');
+ const skipRows=outcomes.filter(([,status])=>status!=='ok');
  const expected=platform==='win32'?[]:[['test_cli.MainTests.test_windows_shim_preserves_cmd_metacharacters',"skipped 'Windows .cmd shims only'"]];
  assert.equal(skipped,skipRows.length);
  assert.deepEqual(skipRows,expected,'Unexpected or missing unittest platform skip');
