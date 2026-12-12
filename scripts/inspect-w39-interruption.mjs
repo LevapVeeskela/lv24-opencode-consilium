@@ -1,5 +1,5 @@
 import {verifyEndurance} from './verify-w39-endurance.mjs';
-import {readdirSync} from 'node:fs';
+import {lstatSync,readdirSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import assert from 'node:assert/strict';
 import {correlateInterruption,evidenceFailure} from './w39-recovery-evidence.mjs';
@@ -7,9 +7,11 @@ import {observeLocalLinux,observeLocalWindows} from './w39-local-observations.mj
 
 const inventory=dir=>readdirSync(dir).filter(n=>n==='result.json'||/^generation-\d{3}\.(json|log)$/.test(n)).sort();
 export function inspectInterruption(dir,pin,options={}){
+ assert.ok(options.copyOf===undefined||!options.observe,'Historical copies cannot be combined with live observations');
+ if(options.copyOf!==undefined)assert.ok(lstatSync(dir).isDirectory(),'Historical campaign must be a real directory');
  const names=inventory(dir);
  let context;
- const verified=verifyEndurance(dir,pin,{allowIncomplete:true,collectIdentity:v=>{context=v;}});
+ const verified=verifyEndurance(dir,pin,{allowIncomplete:true,copyOf:options.copyOf,collectIdentity:v=>{context=v;}});
  const receipts=new Set(names.filter(n=>/^generation-\d{3}\.json$/.test(n)));
  const unreceiptedLogs=names.filter(n=>/^generation-\d{3}\.log$/.test(n)&&!receipts.has(n.replace(/\.log$/,'.json'))).sort();
  const evidence=verified.enduranceCompleted?null:correlateInterruption(dir,unreceiptedLogs,context,options);
@@ -60,13 +62,15 @@ export function planRecovery(report){
 
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const [dir,pin,...args]=process.argv.slice(2), options={};
- const usage='Usage: inspect-w39-interruption.mjs <absolute-directory> <plan-sha256> [--run-id <UUID>] [--observe-local]';
+ const usage='Usage: inspect-w39-interruption.mjs <absolute-directory> <plan-sha256> [--run-id <UUID>] [--observe-local | --historical-copy-of <absolute-original-directory>]';
  assert.ok(dir&&pin,usage);
  for(let i=0;i<args.length;i++){
   if(args[i]==='--run-id'&&options.runId===undefined&&args[i+1])options.runId=args[++i];
   else if(args[i]==='--observe-local'&&!options.observe)options.observe=process.platform==='linux'?observeLocalLinux:observeLocalWindows;
+  else if(args[i]==='--historical-copy-of'&&options.copyOf===undefined&&args[i+1])options.copyOf=args[++i];
   else assert.fail(usage);
  }
+ assert.ok(options.copyOf===undefined||!options.observe,usage);
  let report;
  try{report=inspectInterruption(dir,pin,options);}
  catch(e){

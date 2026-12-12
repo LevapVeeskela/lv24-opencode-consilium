@@ -38,6 +38,24 @@ function containedPath(root,p){
  assert.ok(rel&&rel!=='..'&&!rel.startsWith('..'+sep)&&!isAbsolute(rel),'Evidence path outside campaign parent');
  return resolve(p);
 }
+function evidenceLocation(dir,plan,copyOf){
+ if(copyOf===undefined)return {originalDir:dir,manifest:plan.manifest,leaseDir:plan.leaseDir,serviceReceipt:path=>path};
+ assert.ok(isAbsolute(copyOf)&&resolve(copyOf)!==resolve(dir),'Expected a distinct absolute original campaign directory');
+ const archiveDirectory=(parent,name)=>{
+  const path=join(parent,name);
+  assert.ok(lstatSync(path).isDirectory(),'Historical evidence directory must be a real directory');
+  return path;
+ };
+ const archive=archiveDirectory(dir,'historical-evidence');
+ const soaks=archiveDirectory(archive,'soaks');
+ const originalDir=resolve(copyOf);
+ return {originalDir,manifest:join(archive,'manifest.json'),leaseDir:archiveDirectory(archive,'leases'),
+  serviceReceipt(recorded){
+   const folder=relative(dirname(originalDir),dirname(recorded));
+   assert.ok(folder,'Historical service receipt must be in a separate directory');
+   return join(folder.split(sep).reduce(archiveDirectory,soaks),'result.json');
+  }};
+}
 function summarizeCoordinatorRss(startBytes,peakBytes,endBytes){
  return {startBytes,peakBytes,endBytes,peakGrowthBytes:peakBytes-startBytes,retainedGrowthBytes:endBytes-startBytes};
 }
@@ -80,15 +98,15 @@ function verifyTelemetry(dir,receipt,p,result){
  return {generation:receipt.generation,samples:hosts.length,maxGapMs:Math.round(maxGapMs),
   coordinatorRss:summarizeCoordinatorRss(rss[0],Math.max(...rss),rss.at(-1))};
 }
-function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,latencies,requests){
+function verifyGeneration(dir,receipt,index,{plan:p,manifest,profile,service,location},runs,ids,latencies,requests){
  assert.equal(receipt.generation,index);
  assert.ok(uuid(receipt.runId)&&!runs.has(receipt.runId),'Repeated or invalid run ID');
  assert.equal(receipt.jobs,12);assert.equal(receipt.cleanupVerified,true);
  assert.ok(num(receipt.elapsedSeconds,55,300),'Generation duration outside declared service bounds');
  assert.ok(hash(receipt.evidenceSha256)&&hash(receipt.logSha256));
- const evidencePath=containedPath(dirname(dir),receipt.evidence);
- assert.ok(basename(evidencePath)==='result.json'&&basename(dirname(evidencePath)).startsWith('consilium-service-soak-'),'Unexpected service evidence path');
- const evidence=read(evidencePath),log=read(join(dir,'generation-'+String(index).padStart(3,'0')+'.log'));
+ const recordedEvidence=containedPath(dirname(location.originalDir),receipt.evidence);
+ assert.ok(basename(recordedEvidence)==='result.json'&&basename(dirname(recordedEvidence)).startsWith('consilium-service-soak-'),'Unexpected service evidence path');
+ const evidence=read(location.serviceReceipt(recordedEvidence)),log=read(join(dir,'generation-'+String(index).padStart(3,'0')+'.log'));
  assert.equal(sha(evidence),receipt.evidenceSha256,'Service receipt digest mismatch');
  assert.equal(sha(log),receipt.logSha256,'Generation log digest mismatch');
  const r=parseStrictJson(evidence);
@@ -117,15 +135,15 @@ function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,
  const telemetry=p.telemetryVersion===undefined?undefined:verifyTelemetry(dir,receipt,p,r);
  const output=lines(log);
  assert.equal(output.length,14,'Unexpected generation log shape');
- assert.equal(resolve(output[0].slice('EVIDENCE_DIR='.length)),dirname(evidencePath));
+ assert.equal(resolve(output[0].slice('EVIDENCE_DIR='.length)),dirname(recordedEvidence));
  assert.ok(output[0].startsWith('EVIDENCE_DIR='));
  assert.deepEqual(output.slice(1,13).map(parseStrictJson),r.rows,'Logged requests differ from receipt');
  const tail=parseStrictJson(output[13]);
- assert.equal(resolve(tail.evidenceDir),dirname(evidencePath));
+ assert.equal(resolve(tail.evidenceDir),dirname(recordedEvidence));
  assert.equal(tail.status,'completed');assert.equal(tail.completed,12);assert.equal(tail.elapsedMs,r.elapsedMs);
  assert.equal(tail.duplicate,r.duplicate);assert.equal(tail.unauthorized,r.unauthorized);assert.deepEqual(tail.terminal,t);
  // Verify historical journal, never infer current lease ownership from it.
- const journal=join(p.leaseDir,'managed-council-'+receipt.runId+'.json');
+ const journal=join(location.leaseDir,'managed-council-'+receipt.runId+'.json');
  const j=json(journal,8192),terminal=json(journal+'.result',131072);
  assert.equal(j.schemaVersion,1);assert.equal(terminal.schemaVersion,1);
  assert.equal(j.runId,receipt.runId);assert.equal(terminal.runId,receipt.runId);
@@ -157,15 +175,16 @@ function verifyGeneration(dir,receipt,index,p,manifest,profile,service,runs,ids,
   assert.equal(j.caseHash,identity.caseHash);assert.equal(j.configurationHash,identity.configurationHash);
   assert.deepEqual(events.slice(1).map(e=>e.requestId),r.rows.map(row=>row.requestId),'Worker request identity mismatch');
   for(const {requestId} of r.rows){
-   assert.deepEqual(inspectServiceRequest(p.leaseDir,p.deviceId,requestId),{runId:j.runId,leaseId:j.leaseId,deviceId:j.deviceId,...identity,status:'completed'},'Request ledger mismatch');
+   assert.deepEqual(inspectServiceRequest(location.leaseDir,p.deviceId,requestId),{runId:j.runId,leaseId:j.leaseId,deviceId:j.deviceId,...identity,status:'completed'},'Request ledger mismatch');
   }
  }
  runs.add(receipt.runId);
  requests.push(...r.rows.map(({requestId})=>({requestId,generation:index,runId:j.runId,leaseId:j.leaseId,state:'qualified-in-prefix'})));
  return telemetry;
 }
-export function readEndurancePlan(dir,expectedPlanSha256){
+export function readEndurancePlan(dir,expectedPlanSha256,copyOf){
  assert.ok(isAbsolute(dir)&&hash(expectedPlanSha256),'Absolute directory and externally retained plan digest required');
+ if(copyOf!==undefined)assert.ok(lstatSync(dir).isDirectory(),'Historical campaign must be a real directory');
  const planText=read(join(dir,'plan.json'),32768);
  assert.equal(sha(planText),expectedPlanSha256,'Plan digest mismatch');
  const p=parseStrictJson(planText);
@@ -179,7 +198,8 @@ export function readEndurancePlan(dir,expectedPlanSha256){
  }
  assert.ok(hash(p.manifestSha256)&&hash(p.runnerSha256)&&isAbsolute(p.manifest)&&isAbsolute(p.leaseDir));
  assert.ok(typeof p.deviceId==='string'&&/^[A-Za-z0-9._:-]{1,128}$/.test(p.deviceId));
- const manifestText=read(p.manifest,128*1024);
+ const location=evidenceLocation(dir,p,copyOf);
+ const manifestText=read(location.manifest,128*1024);
  assert.equal(sha(manifestText),p.manifestSha256,'Service manifest digest mismatch');
  const m=parseStrictJson(manifestText),c=m.council,service=c.service;
  assert.equal(m.maxStarts,1);assert.equal(c.launches.length,1);assert.equal(c.experts.length,1);
@@ -188,11 +208,11 @@ export function readEndurancePlan(dir,expectedPlanSha256){
  assert.equal(profile.leaseDir,p.leaseDir);assert.equal(profile.deviceId,p.deviceId);
  assert.equal(service.maxJobs,12);assert.ok(int(service.jobTimeoutMs,15000,120000));
  assert.ok(int(m.deadlineMs,120000,240000)&&int(c.deadlineMs,120000,m.deadlineMs));
- return {plan:p,manifest:m,profile,service};
+ return {plan:p,manifest:m,profile,service,location};
 }
-function readVerifiedPrefix(dir,expectedPlanSha256){
- const context=readEndurancePlan(dir,expectedPlanSha256);
- const {plan:p,manifest,profile,service}=context;
+function readVerifiedPrefix(dir,expectedPlanSha256,copyOf){
+ const context=readEndurancePlan(dir,expectedPlanSha256,copyOf);
+ const {plan:p}=context;
  // Snapshot names first: never read the active generation's mutable log.
  const names=readdirSync(dir);
  const completed=names.filter(x=>/^generation-\d{3}\.json$/.test(x)).sort();
@@ -201,7 +221,7 @@ function readVerifiedPrefix(dir,expectedPlanSha256){
  for(const [i,name] of completed.entries()){
   const index=i+1;assert.equal(name,'generation-'+String(index).padStart(3,'0')+'.json','Noncontiguous generations');
   const r=json(join(dir,name),32768);
-  const observation=verifyGeneration(dir,r,index,p,manifest,profile,service,runs,ids,latencies,requests);
+  const observation=verifyGeneration(dir,r,index,context,runs,ids,latencies,requests);
   if(observation)telemetry.push(observation);
   rows.push(r);
  }
@@ -210,23 +230,28 @@ function readVerifiedPrefix(dir,expectedPlanSha256){
 
 /** Validate an unpublished candidate against the committed prefix. */
 export function verifyNextEnduranceGeneration(dir,pin,receipt){
- const {plan,manifest,profile,service,names,runs,ids,latencies,rows,requests}=readVerifiedPrefix(dir,pin);
+ const prefix=readVerifiedPrefix(dir,pin);
+ const {plan,names,runs,ids,latencies,rows,requests}=prefix;
  assert.ok(!names.includes('result.json')&&rows.length<plan.maxGenerations,'Campaign is closed or at its generation limit');
- verifyGeneration(dir,receipt,rows.length+1,plan,manifest,profile,service,runs,ids,latencies,requests);
+ verifyGeneration(dir,receipt,rows.length+1,prefix,runs,ids,latencies,requests);
 }
 
-export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity}={}){
- const {plan:p,manifest,profile,service,names,completed,runs,ids,latencies,rows,requests,telemetry}=readVerifiedPrefix(dir,expectedPlanSha256);
+export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,collectIdentity,copyOf}={}){
+ const {plan:p,manifest,profile,service,location,names,completed,runs,ids,latencies,rows,requests,telemetry}=readVerifiedPrefix(dir,expectedPlanSha256,copyOf);
  const terminalPresent=names.includes('result.json');
  const sumSeconds=rows.reduce((n,r)=>n+r.elapsedSeconds,0);
  const report={schemaVersion:1,head:p.head,planSha256:expectedPlanSha256,verifiedGenerations:rows.length,verifiedJobs:ids.size,generationSeconds:Math.round(sumSeconds*1000)/1000,p50Ms:quantile(latencies,.5),p95Ms:quantile(latencies,.95),status:'verified-prefix',enduranceCompleted:false,releaseReady:false,releaseAuthorized:false,limitations:['recorded-evidence-correlation-not-execution-attestation','multi-generation-not-continuous-residency','not-answer-quality','no-model-launch-or-mutation']};
+ if(copyOf!==undefined){
+  report.evidenceSource='historical-copy';
+  report.limitations.push('copied-lease-and-journal-do-not-describe-live-state');
+ }
  if(p.telemetryVersion===w39TelemetryVersion){
   const rss=telemetry.map(row=>row.coordinatorRss);
   report.telemetry={generations:telemetry,coordinatorRss:rss.length?
    summarizeCoordinatorRss(rss[0].startBytes,Math.max(...rss.map(sample=>sample.peakBytes)),rss.at(-1).endBytes):null};
  }
  // Expose only identities from the verified prefix for cross-generation duplicate detection.
- collectIdentity?.({plan:p,manifest,profile,service,runIds:[...runs],requests,receipts:rows});
+ collectIdentity?.({plan:p,manifest,profile,service,leaseDir:location.leaseDir,runIds:[...runs],requests,receipts:rows});
  if(!terminalPresent){
   assert.ok(allowIncomplete,'Campaign has no terminal result; use --allow-incomplete for prefix inspection');
   return report;
@@ -249,6 +274,12 @@ export function verifyEndurance(dir,expectedPlanSha256,{allowIncomplete=false,co
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const [dir,pin,...flags]=process.argv.slice(2);
- assert.ok(flags.length===0||flags.length===1&&flags[0]==='--allow-incomplete','Usage: verify-w39-endurance.mjs <absolute-directory> <plan-sha256> [--allow-incomplete]');
- console.log(JSON.stringify(verifyEndurance(dir,pin,{allowIncomplete:flags.length===1}),null,2));
+ const options={};
+ const usage='Usage: verify-w39-endurance.mjs <absolute-directory> <plan-sha256> [--allow-incomplete] [--historical-copy-of <absolute-original-directory>]';
+ for(let i=0;i<flags.length;i++){
+  if(flags[i]==='--allow-incomplete'&&!options.allowIncomplete)options.allowIncomplete=true;
+  else if(flags[i]==='--historical-copy-of'&&options.copyOf===undefined&&flags[i+1])options.copyOf=flags[++i];
+  else assert.fail(usage);
+ }
+ console.log(JSON.stringify(verifyEndurance(dir,pin,options),null,2));
 }

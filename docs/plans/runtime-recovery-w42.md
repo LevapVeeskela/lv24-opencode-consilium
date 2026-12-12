@@ -1,12 +1,26 @@
 # W42 recovery guide
 
-Run the diagnostic from a built checkout on an operator-owned copy of the campaign. Keep the externally retained SHA-256 of `plan.json`. The plan pins the manifest and identifies the device. Paths inside historical evidence refer to the original manifest, lease directory and generation receipts. Preserve these references when preparing a read-only copy.
+Run the diagnostic from a built checkout. Keep the externally retained SHA-256 of `plan.json`. The plan pins the manifest and identifies the device.
 
 ```bash
 node scripts/inspect-w39-interruption.mjs <absolute-campaign-directory> <plan-sha256>
 ```
 
 `--run-id <UUID>` supplies a candidate durable council run when legacy logs cannot identify it. `--observe-local` optionally samples process creation identities before and after the TCP owner query. Use it on the campaign's host only. Windows uses `Get-Process` and `Get-NetTCPConnection`. Linux uses `/proc`, `ps` and `ss` and may hide the owner of another user's socket. A launcher PID can belong to a wrapper around the actual listener. Inspect such ownership with the supported host tools before drawing a conclusion. Offline reports mark live observations unavailable. There is no live observer on macOS.
+
+For a verified copy on a different path, preserve the original bytes of the campaign, its manifest, lease directory, journals, request ledger, and each referenced service receipt. Keep the original absolute paths in every record. Stage the dependencies under the copied campaign directory as follows.
+
+| Copy location | Original evidence |
+|---|---|
+| `historical-evidence/manifest.json` | Manifest at the path recorded in `plan.json` |
+| `historical-evidence/leases/` | Contents of the lease directory recorded in `plan.json`, including any retained lease |
+| `historical-evidence/soaks/<relative-path>/result.json` | Each referenced service receipt at its original path relative to the original campaign's parent directory |
+
+```bash
+node scripts/inspect-w39-interruption.mjs <absolute-copy-directory> <plan-sha256> --historical-copy-of <absolute-original-campaign-directory>
+```
+
+Use the original path syntax of the host platform. Keep the copy in an operator-owned directory and use real directories for the staged subfolders. In this mode the inspector reads the staged files, validates the original path correlations, and refuses `--observe-local`. Copied lease and journal data describe the archived snapshot. The standalone verifier also accepts `--historical-copy-of`.
 
 The JSON report includes the pinned campaign, manifest digest, generation, durable run and lease IDs, case and configuration hashes, classified requests, and observed terminal and cleanup evidence. A valid read-only inspection can report active, partial, unresolved or contradictory execution. Exit code 2 reports a problem opening or validating the campaign itself. Check `recoveryPlan.state` and `recoveryPlan.disposition` on every invocation, including exit code 0.
 

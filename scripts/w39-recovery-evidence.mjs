@@ -59,7 +59,7 @@ function inspectObservation(observe,ports,hints){
 }
 
 export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operatorRunId,observe}={}){
- const {plan,manifest,profile,service,runIds,requests:verifiedRequests}=context;
+ const {plan,manifest,profile,service,leaseDir,runIds,requests:verifiedRequests}=context;
  const conflicts=new Set(),missing=new Set(),unavailable=new Set(),corrupt=new Set();
  const notes={conflicts,missing,unavailable,corrupt};
  const ledgerSnapshots=new Map();
@@ -74,7 +74,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  const read=(name,fn)=>{
   try{return fn();}catch(e){(e?.code==='ENOENT'?missing:notes[evidenceFailure(e)]).add(name);return undefined;}
  };
- const inspectRequest=requestId=>inspectServiceRequest(plan.leaseDir,plan.deviceId,requestId);
+ const inspectRequest=requestId=>inspectServiceRequest(leaseDir,plan.deviceId,requestId);
  const readRequest=requestId=>{
   if(!ledgerSnapshots.has(requestId))ledgerSnapshots.set(requestId,read('request-ledger',()=>inspectRequest(requestId)));
   return ledgerSnapshots.get(requestId);
@@ -102,13 +102,13 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
  if(runId&&logRuns.size&&!logRuns.has(runId))conflicts.add('log-run-id-mismatch');
  if(runId&&runIds.includes(runId))conflicts.add('duplicate-run-id');
 
- const lease=read('device-lease',()=>inspectDeviceLease(plan.leaseDir,plan.deviceId));
+ const lease=read('device-lease',()=>inspectDeviceLease(leaseDir,plan.deviceId));
  if(lease?.status==='invalid')unavailable.add('device-lease');
  const ports=[profile.port,service.port], hints=[], workers=new Set(), terminalRows=new Map();
  let journal,terminal,terminalReason=null,cleanup=false,observations={status:'unavailable'};
  if(!runId)missing.add('run-id-binding');
  else{
-  const path=join(plan.leaseDir,`managed-council-${runId}.json`);
+  const path=join(leaseDir,`managed-council-${runId}.json`);
   const record=(file,limit)=>{
    const value=parseStrictJson(snapshot(file,limit));
    assert.ok(value&&typeof value==='object'&&!Array.isArray(value),'Invalid journal record');
@@ -206,7 +206,7 @@ export function correlateInterruption(dir,unreceiptedLogs,context,{runId:operato
   catch{unavailable.add('snapshot-changed');}
  }
  if(lease!==undefined){
-  try{if(!same(lease,inspectDeviceLease(plan.leaseDir,plan.deviceId)))unavailable.add('snapshot-changed');}
+  try{if(!same(lease,inspectDeviceLease(leaseDir,plan.deviceId)))unavailable.add('snapshot-changed');}
   catch{unavailable.add('snapshot-changed');}
  }
  if(!generationBound)missing.add('generation-run-binding');

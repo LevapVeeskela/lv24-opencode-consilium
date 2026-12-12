@@ -3,9 +3,9 @@ import {test} from 'node:test';
 import {createHash,randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {appendFileSync,mkdtempSync,mkdirSync,writeFileSync,readFileSync,readdirSync,renameSync,rmSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {basename,dirname,join} from 'node:path';
 import {verifyEndurance} from '../scripts/verify-w39-endurance.mjs';
 import {openEnduranceJournal} from '../scripts/w39-campaign-journal.mjs';
 import {managedCouncilIdentity,parseManagedCouncil} from '../dist/infrastructure/managed-council.js';
@@ -44,7 +44,7 @@ function fixture(t){
   put(resultPath,{schemaVersion:1,head:plan.head,planSha256:pin,status:'completed',failure:null,elapsedSeconds:62,generations:1,completedJobs:12,p50Ms:105,p95Ms:111,rows:[receipt],releaseAuthorized:false});
  };
  refresh();
- return {dir,pin,planPath,manifest,council,lease,evidence,evidencePath,logPath,receiptPath,resultPath,journalPath,disk,refresh};
+ return {dir,pin,planPath,manifest,council,lease,leaseDir:lease,evidence,evidencePath,logPath,receiptPath,resultPath,journalPath,disk,refresh};
 }
 test('verifies correlated complete W39 evidence and computes nearest-rank latency',t=>{
  const f=fixture(t),r=verifyEndurance(f.dir,f.pin);
@@ -211,6 +211,45 @@ function interrupted(t,{completed=false}={}){
 }
 const absent=()=>({status:'observed',processes:[],listeners:[]});
 const listening=f=>({status:'observed',processes:[{pid:20,startedAt:f.startedAt,identity:f.identity}],listeners:[{port:12346,pid:20}]});
+
+function moveToHistoricalArchive(f){
+ const dir=join(dirname(f.dir),'historical-campaign');
+ renameSync(f.dir,dir);
+ const root=join(dir,'historical-evidence'),soaks=join(root,'soaks'),leases=join(root,'leases');
+ mkdirSync(soaks,{recursive:true});
+ renameSync(f.manifest,join(root,'manifest.json'));
+ renameSync(f.leaseDir,leases);
+ const soak=join(soaks,basename(dirname(f.evidencePath)));
+ renameSync(dirname(f.evidencePath),soak);
+ return {dir,root,soak,options:{copyOf:f.dir}};
+}
+
+test('historical copy verifies pinned original bytes and correlates archived requests without live inputs',t=>{
+ const f=interrupted(t,{completed:true});
+ assert.ok(f.lease.release());put(f.journal+'.result',f.terminal);
+ const {dir,options}=moveToHistoricalArchive(f);
+ assert.throws(()=>verifyEndurance(dir,f.pin,{allowIncomplete:true}),{code:'ENOENT'});
+ const report=inspectInterruption(dir,f.pin,options),recovery=planRecovery(report);
+ assert.equal(report.verified.evidenceSource,'historical-copy');
+ assert.equal(recovery.state,'confirmed-interrupted');
+ assert.equal(recovery.verifiedJobs,12);assert.equal(recovery.generation,2);
+ assert.equal(recovery.requests.at(-1).state,'recorded-completed');
+ assert.equal(recovery.retryAuthorized,false);assert.equal(recovery.leaseReleaseAuthorized,false);
+ assert.throws(()=>inspectInterruption(dir,f.pin,{...options,observe:()=>assert.fail('live observer invoked')}),/cannot be combined/);
+ const cli=fileURLToPath(new URL('../scripts/inspect-w39-interruption.mjs',import.meta.url));
+ const child=spawnSync(process.execPath,[cli,dir,f.pin,'--historical-copy-of',f.dir],{encoding:'utf8'});
+ assert.equal(child.status,0,child.stderr);
+ assert.deepEqual(JSON.parse(child.stdout).recoveryPlan,recovery);
+});
+
+test('historical copy rejects original paths outside the pinned campaign parent and linked evidence folders',t=>{
+ const f=fixture(t),{dir,soak,options}=moveToHistoricalArchive(f);
+ assert.equal(verifyEndurance(dir,f.pin,options).status,'verified-completed');
+ assert.throws(()=>verifyEndurance(dir,f.pin,{copyOf:join(dir,'not-the-original')}),/outside campaign parent/);
+ const actual=soak+'-relocated';renameSync(soak,actual);
+ symlinkSync(actual,soak,process.platform==='win32'?'junction':'dir');
+ assert.throws(()=>verifyEndurance(dir,f.pin,options),/must be a real directory/);
+});
 
 test('run, lease and request are correlated, with active and absent process observations kept distinct',t=>{
  const f=interrupted(t);
